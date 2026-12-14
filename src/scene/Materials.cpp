@@ -7,6 +7,7 @@ namespace graphics::scene
 {
     namespace
     {
+        constexpr std::uint8_t FirstPerson = 0x20; ///< Visible pixels from the viewmodel list.
         constexpr std::uint8_t Transparent = 0x80; ///< Exclude cutouts and blended depth from occlusion.
         constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
         constexpr std::uint32_t Linear = 0x2601;   ///< Kelvin linear fog function.
@@ -36,11 +37,14 @@ namespace graphics::scene
         auto& state = call.State;
         if (!state.DepthTest || !state.DepthWrite)
             return;
-        if (motionRequested.load(std::memory_order_relaxed))
-            poses.Capture(host.Renderer->GetFrameIndex(), registers, call);
-        if (!classify.load(std::memory_order_relaxed))
+        const bool motion = motionRequested.load(std::memory_order_relaxed);
+        const bool materials = classify.load(std::memory_order_relaxed);
+        if (!motion && !materials)
             return;
-        CaptureFog(registers, atmosphere);
+        if (motion)
+            poses.Capture(host.Renderer->GetFrameIndex(), registers, call);
+        if (materials && !foreground)
+            CaptureFog(registers, atmosphere);
         if (state.Stencil.Enable || call.Pipeline.DepthFormat != Format::Depth24Stencil8)
             return;
         std::uint8_t reference = 0;
@@ -48,7 +52,9 @@ namespace graphics::scene
             reference = Transparent;
         else if (std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end())
             reference = Reflective;
-        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = Transparent | Reflective };
+        if (foreground)
+            reference |= FirstPerson;
+        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = Transparent | Reflective | FirstPerson };
         atmosphere.Classified = true;
     }
 }

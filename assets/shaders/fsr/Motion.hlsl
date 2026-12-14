@@ -1,6 +1,7 @@
-// The first pass retains the world depth. The second sees the completed viewmodel.
 Texture2D<float> Depth : register(t0);
-Texture2D<float> World : register(t1);
+#ifndef DEPTH_ONLY
+Texture2D<uint> Stencil : register(t1);
+#endif
 RWTexture2D<float2> Velocity : register(u0);
 RWTexture2D<float> Stored : register(u1);
 cbuffer Motion : register(b0)
@@ -15,15 +16,6 @@ cbuffer Motion : register(b0)
 };
 
 [numthreads(8, 8, 1)]
-void keep(uint3 id : SV_DispatchThreadID)
-{
-    uint2 dimensions;
-    Depth.GetDimensions(dimensions.x, dimensions.y);
-    if (all(id.xy < dimensions))
-        Stored[id.xy] = Depth.Load(int3(id.xy, 0));
-}
-
-[numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= Size))
@@ -31,7 +23,10 @@ void main(uint3 id : SV_DispatchThreadID)
     const float depth = Depth.Load(int3(id.xy, 0));
     Stored[id.xy] = depth;
     float2 motion = 0;
-    if (depth == World.Load(int3(id.xy, 0)))
+#ifndef DEPTH_ONLY
+    // Alpha-tested world geometry can draw after the first-person list.
+    if ((Stencil.Load(int3(id.xy, 0)) & 0x20u) == 0)
+#endif
     {
         const float2 uv = (id.xy + 0.5 - Jitter) / Size;
         const float2 ndc = uv * float2(2, -2) + float2(-1, 1);

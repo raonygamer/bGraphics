@@ -110,6 +110,7 @@ namespace graphics::scene
         std::span<const std::byte> RecordMarker(std::span<const std::byte> bytes) noexcept override;
         raster::Environment atmosphere; ///< GPU-thread observations since the previous marker.
         std::unique_ptr<Marker> packet; ///< Storage for a completed marker until the renderer copies it.
+        bool foreground = false;        ///< Recording the viewmodel list, independent of world list order.
         bool observing = false;         ///< Owns the GPU scene observer slot.
         /// Records the world before first-person and interface geometry.
         void Capture();

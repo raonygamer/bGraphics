@@ -17,9 +17,9 @@ namespace graphics::fsr
         float Delta;                 ///< Time since the previous frame in seconds.
         float Sharpness;             ///< RCAS strength, zero to skip sharpening.
 
-        /// @param world Preserved depth before foreground geometry.
+        /// @param stencil Final per-pixel surface classification, null on depth-only targets.
         /// @param depth Current resolved depth.
-        void Motion(VkImageView world, VkImageView depth) const;
+        void Motion(VkImageView stencil, VkImageView depth) const;
         /// Runs the selected SDK passes and composites once.
         void Run() const;
     };

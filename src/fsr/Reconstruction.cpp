@@ -83,7 +83,7 @@ namespace graphics::fsr
         static_assert(sizeof(Second) == 128 && sizeof(Third) == 148);
     }
 
-    void Reconstruction::Motion(VkImageView world, VkImageView depth) const
+    void Reconstruction::Motion(VkImageView stencil, VkImageView depth) const
     {
         const auto& previous = Images.Age ? Images.Previous : Camera;
 
@@ -95,7 +95,10 @@ namespace graphics::fsr
             VkExtent2D Size;
         } motion = { Camera.ViewToWorld, previous.WorldToView, Camera.Projection, previous.Projection, Camera.Depth, Jitter, Images.Input };
 
-        Programs.Run(Pass, "Motion", Groups(Images.Input), { { 8, depth, ReadOnly }, { 9, world }, { 36, Images.Velocity.View }, { 37, Images.Depth.View } }, Programs.Write(Bytes(motion)));
+        if (stencil)
+            Programs.Run(Pass, "Motion", Groups(Images.Input), { { 8, depth, ReadOnly }, { 9, stencil, ReadOnly }, { 36, Images.Velocity.View }, { 37, Images.Depth.View } }, Programs.Write(Bytes(motion)));
+        else
+            Programs.Run(Pass, "MotionDepth", Groups(Images.Input), { { 8, depth, ReadOnly }, { 36, Images.Velocity.View }, { 37, Images.Depth.View } }, Programs.Write(Bytes(motion)));
     }
 
     void Reconstruction::Run() const

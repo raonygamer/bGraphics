@@ -40,28 +40,13 @@ namespace graphics::fsr
         }
 
     private:
-        /// Saved world depth for comparison with the completed foreground.
-        struct Snapshot
-        {
-            gpu::Image World;            ///< Depth before first-person geometry.
-            runner::render::Extent Size; ///< Image extent.
-        };
-
-        /// Keeps referenced images until their queue slot is reused.
-        struct Pending
-        {
-            std::shared_ptr<Snapshot> Depth;  ///< Captured world.
-            std::shared_ptr<History> Signals; ///< Current signal set.
-        };
-
-        gpu::Device device;                     ///< Physical limits and device memory.
-        gpu::Dispatch programs;                 ///< Descriptors and pipelines.
-        SkinMotion motion;                      ///< Per-instance skinned motion.
-        std::vector<Pending> frames;            ///< Outstanding submissions.
-        std::shared_ptr<Snapshot> world;        ///< Last raster size.
-        std::shared_ptr<History> history;       ///< Last temporal signal set.
-        runner::render::PassInfo captured = {}; ///< Earlier depth attachment this frame.
-        scene::Camera camera = {};              ///< Associated world transform.
-        Options selected;                       ///< Quality at capture.
+        gpu::Device device;                           ///< Physical limits and device memory.
+        gpu::Dispatch programs;                       ///< Descriptors and pipelines.
+        SkinMotion motion;                            ///< Per-instance skinned motion.
+        std::vector<std::shared_ptr<History>> frames; ///< Outstanding submissions.
+        std::shared_ptr<History> history;             ///< Last temporal signal set.
+        runner::render::PassInfo captured = {};       ///< Earlier depth attachment this frame.
+        scene::Camera camera = {};                    ///< Associated world transform.
+        Options selected;                             ///< Quality at capture.
     };
 }

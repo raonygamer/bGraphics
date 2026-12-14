@@ -35,6 +35,13 @@ namespace graphics::scene
         /// @note Display submits list 5 before or after the alpha world list, depending on game state.
         /// List 2 is the final blended world group in the USA sorted draw path at 0x176F60.
         constexpr std::size_t AlphaWorld = 2;
+
+        /// Ordered boundaries of the first-person list on the recording thread.
+        enum class Layer : std::uint8_t
+        {
+            World,     ///< Project through the level camera.
+            Foreground ///< Screen-relative geometry.
+        };
     }
 
     Effects::Effects(const foundry::ModContext& context) :
@@ -49,9 +56,19 @@ namespace graphics::scene
         {
             const auto* display = (shading.Active() && CanShade()) || (requested.Enabled && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
             const bool alpha = display && list.Get() == &display->SceneLists[AlphaWorld];
-            if (display && list.Get() == &display->Viewmodel)
+            const bool viewmodel = display && list.Get() == &display->Viewmodel;
+            const bool mark = viewmodel && reconstruction.Major && CanReconstruct() && observing;
+            const auto select = [&](Layer layer)
+            {
+                host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&layer, 1)));
+            };
+            if (viewmodel)
                 Capture();
+            if (mark)
+                select(Layer::Foreground);
             original(list);
+            if (mark)
+                select(Layer::World);
             if (alpha)
                 Capture();
         });
@@ -133,6 +150,11 @@ namespace graphics::scene
     std::span<const std::byte> Effects::RecordMarker(std::span<const std::byte> bytes) noexcept
     {
         static_assert(std::is_trivially_copyable_v<Marker>);
+        if (bytes.size() == sizeof(Layer))
+        {
+            foreground = bytes.front() == std::byte(Layer::Foreground);
+            return {};
+        }
         if (bytes.size() != sizeof(Marker))
             return bytes;
         std::memcpy(packet.get(), bytes.data(), bytes.size());

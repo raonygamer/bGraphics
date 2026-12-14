@@ -52,7 +52,7 @@ temporal_shader(Skin "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hls
 temporal_shader(Grass "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Grass)
 temporal_shader(Rigid "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Rigid)
 temporal_shader(SkinMotion "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" ps Motion)
-temporal_shader(Keep "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Motion.hlsl" cs keep)
+temporal_shader(MotionDepth "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Motion.hlsl" cs main -DDEPTH_ONLY)
 temporal_shader(Motion "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Motion.hlsl" cs main)
 temporal_shader(Picture "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Picture.hlsl" ps main)
 if(NOT WIN32)
