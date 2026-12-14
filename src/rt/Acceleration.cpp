@@ -72,29 +72,41 @@ namespace graphics::rt
             owner.Destroy(owner.Handle, Handle, nullptr);
     }
 
-    void Acceleration::Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, std::deque<gpu::Buffer>& scratch)
+    void Acceleration::Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, gpu::Buffer& temporary, bool changing)
     {
         const bool top = geometry.geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR;
         VkAccelerationStructureBuildGeometryInfoKHR info = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
             .type = top ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-            .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+            .flags = static_cast<VkBuildAccelerationStructureFlagsKHR>(changing ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR),
             .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
             .geometryCount = 1,
             .pGeometries = &geometry,
         };
         VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
         owner.Measure(owner.Handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &count, &sizes);
-        storage.Create(owner, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false, owner.Locate);
-        const VkAccelerationStructureCreateInfoKHR create = {
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-            .buffer = storage.Handle,
-            .size = sizes.accelerationStructureSize,
-            .type = info.type,
-        };
-        gpu::Check(owner.Create(owner.Handle, &create, nullptr, &Handle), "vkCreateAccelerationStructureKHR");
-        auto& temporary = scratch.emplace_back();
-        temporary.Create(owner, sizes.buildScratchSize + owner.Alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, owner.Locate);
+        if (storage.Size < sizes.accelerationStructureSize)
+        {
+            gpu::Buffer fresh;
+            fresh.Create(owner, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false, owner.Locate);
+            if (Handle)
+                owner.Destroy(owner.Handle, Handle, nullptr);
+            Handle = VK_NULL_HANDLE;
+            storage.Swap(fresh);
+            const VkAccelerationStructureCreateInfoKHR create = {
+                .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+                .buffer = storage.Handle,
+                .size = storage.Size,
+                .type = info.type,
+            };
+            gpu::Check(owner.Create(owner.Handle, &create, nullptr, &Handle), "vkCreateAccelerationStructureKHR");
+        }
+        if (temporary.Size < sizes.buildScratchSize + owner.Alignment)
+        {
+            gpu::Buffer fresh;
+            fresh.Create(owner, sizes.buildScratchSize + owner.Alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, owner.Locate);
+            temporary.Swap(fresh);
+        }
         info.dstAccelerationStructure = Handle;
         info.scratchData.deviceAddress = (temporary.Address + owner.Alignment - 1) & ~(owner.Alignment - 1);
         const VkAccelerationStructureBuildRangeInfoKHR range = { .primitiveCount = count };
@@ -107,11 +119,58 @@ namespace graphics::rt
         }
     }
 
+    void Acceleration::BuildTriangles(VkCommandBuffer commands, const gpu::Buffer& positions, const gpu::Buffer& indices, std::uint32_t count, gpu::Buffer& temporary, bool changing)
+    {
+        VkAccelerationStructureGeometryKHR geometry = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+            .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+            .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
+        };
+        geometry.geometry.triangles = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+            .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+            .vertexData = { .deviceAddress = positions.Address },
+            .vertexStride = 3 * sizeof(float),
+            .maxVertex = static_cast<std::uint32_t>(positions.Size / (3 * sizeof(float)) - 1),
+            .indexType = VK_INDEX_TYPE_UINT32,
+            .indexData = { .deviceAddress = indices.Address },
+        };
+        Build(commands, geometry, count, temporary, changing);
+    }
+
+    void Acceleration::BuildScene(VkCommandBuffer commands, VkDeviceAddress list, std::uint32_t count, gpu::Buffer& temporary, bool changing)
+    {
+        Publish(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
+        VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR };
+        geometry.geometry.instances = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR, .data = { .deviceAddress = list } };
+        Build(commands, geometry, count, temporary, changing);
+        Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+
+    std::uint32_t World::Instances(std::span<VkAccelerationStructureInstanceKHR, 3> instances, VkDeviceAddress actors) const
+    {
+        std::uint32_t count = 0;
+        for (std::size_t i = 0; i <= Units.size(); ++i)
+        {
+            if (i < Units.size() && !Units[i])
+                continue;
+            const auto address = i == Units.size() ? actors : Units[i]->Triangles.Address;
+            if (!address)
+                continue;
+            auto& instance = instances[count++];
+            instance = {};
+            for (unsigned axis = 0; axis < 3; ++axis)
+                instance.transform.matrix[axis][axis] = 1.f;
+            instance.instanceCustomIndex = static_cast<unsigned>(i);
+            instance.mask = 0xff;
+            instance.accelerationStructureReference = address;
+        }
+        return count;
+    }
+
     void World::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch)
     {
         Revision = data.Revision;
-        std::array<VkAccelerationStructureInstanceKHR, 2> instances = {};
-        std::uint32_t count = 0;
         for (std::size_t i = 0; i < Units.size(); ++i)
         {
             const auto& mesh = data.Units[i];
@@ -126,37 +185,15 @@ namespace graphics::rt
                 unit.Source = mesh;
                 Upload(device, unit.Positions, std::as_bytes(std::span(mesh->Positions)));
                 Upload(device, unit.Indices, std::as_bytes(std::span(mesh->Indices)));
-                VkAccelerationStructureGeometryKHR geometry = {
-                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
-                    .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-                    .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
-                };
-                geometry.geometry.triangles = {
-                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
-                    .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
-                    .vertexData = { .deviceAddress = unit.Positions.Address },
-                    .vertexStride = sizeof(mesh->Positions.front()),
-                    .maxVertex = static_cast<std::uint32_t>(mesh->Positions.size() - 1),
-                    .indexType = VK_INDEX_TYPE_UINT32,
-                    .indexData = { .deviceAddress = unit.Indices.Address },
-                };
-                unit.Triangles.Build(commands, geometry, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch);
+                unit.Triangles.BuildTriangles(commands, unit.Positions, unit.Indices, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
             }
-            auto& instance = instances[count++];
-            for (unsigned axis = 0; axis < 3; ++axis)
-                instance.transform.matrix[axis][axis] = 1.f;
-            instance.instanceCustomIndex = static_cast<unsigned>(i);
-            instance.mask = 0xff;
-            instance.accelerationStructureReference = Units[i]->Triangles.Address;
         }
+        std::array<VkAccelerationStructureInstanceKHR, 3> instances;
+        const auto count = Instances(instances, 0);
         if (!count)
             return;
         auto& list = scratch.emplace_back();
         Upload(device, list, std::as_bytes(std::span(instances).first(count)));
-        Publish(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
-        VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR };
-        geometry.geometry.instances = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR, .data = { .deviceAddress = list.Address } };
-        Scene.Build(commands, geometry, count, scratch);
-        Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        Scene.BuildScene(commands, list.Address, count, scratch.emplace_back(), false);
     }
 }

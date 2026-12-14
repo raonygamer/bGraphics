@@ -81,6 +81,7 @@ namespace graphics
                 Row::Choice("rt_debug_view", "DEBUG VIEW", { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
                 Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
+                Row::Choice("rt_trace_mode", "TRACING", { "LEVEL", "FULL", "CACHED" }),
                 Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
                 Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
                 Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
@@ -222,6 +223,7 @@ namespace graphics
         tuning->Title = "AMBIENT OCCLUSION";
         tuning->Add(page.MakeRow(Strength), 0);
         tuning->Add(page.MakeRow(Radius), 1);
+        tuning->Add(page.MakeRow(TracingMode), 2);
         auto effect = page.MakeRow(Occlusion);
         effect.SetDetails(std::move(tuning));
         auto tracing = std::make_shared<foundry::ui::options::OptionPage>();
@@ -258,7 +260,7 @@ namespace graphics
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         const bool shaders = page.IsEnabled(Shaders);
         effects.Configure(GetShading());
-        effects.Configure(rt::Options{ AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
+        effects.Configure(rt::Options{ AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)) });
         const std::uint8_t count = shaders ? samples[page.Value(MSAA)] : 1;
         filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -307,7 +309,7 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
-        if ((row == Quality || row == Strength || row == Radius) && !page.IsEnabled(Occlusion))
+        if ((row == Quality || row == Strength || row == Radius || row == TracingMode) && !page.IsEnabled(Occlusion))
             return false;
         if (row >= RayTracing)
             return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));

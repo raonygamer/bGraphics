@@ -36,6 +36,8 @@ namespace graphics::rt
 
     void Submission::Reset()
     {
+        Combined = VK_NULL_HANDLE;
+        Visibility.reset();
         Scratch.clear();
         Geometry.reset();
         Targets.reset();
@@ -74,7 +76,7 @@ namespace graphics::rt
         const VkWriteDescriptorSetAccelerationStructureKHR acceleration = {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
             .accelerationStructureCount = 1,
-            .pAccelerationStructures = &Geometry->Scene.Handle,
+            .pAccelerationStructures = Combined ? &Combined : &Geometry->Scene.Handle,
         };
         bind(3, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext = &acceleration;
         const auto samples = pass.DepthSamples.View;
@@ -91,8 +93,19 @@ namespace graphics::rt
             images[i] = { .imageView = views[i]->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
             bind(6 + i, i < 5 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &images[i];
         }
+        const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        if (inputs.Mask)
+            bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
-        if (!inputs.Guides && !inputs.Output)
+        if (stage == Stage::Cached)
+        {
+            streams[0] = { Visibility->Handle, 0, VK_WHOLE_SIZE };
+            streams[1] = { Nearby->Handle, 0, VK_WHOLE_SIZE };
+            auto& entry = bind(13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            entry.descriptorCount = 2;
+            entry.pBufferInfo = streams.data();
+        }
+        else if (stage == Stage::DebugView)
         {
             for (unsigned i = 0; i < 2; ++i)
             {

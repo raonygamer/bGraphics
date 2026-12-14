@@ -28,6 +28,7 @@ namespace graphics::scene
         fsr::Options Upscaling;         ///< Reconstruction and sampling choices.
         raster::Options Shading;        ///< Raster effects at the world boundary.
         raster::Environment Atmosphere; ///< Recording-side data.
+        bool ActorsReady;               ///< Includes the last depth-writing character draws.
         rt::Options Settings;           ///< User's selection when drawing this frame.
     };
 
@@ -73,14 +74,14 @@ namespace graphics::scene
                 host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&layer, 1)));
             };
             if (viewmodel)
-                Capture();
+                Capture(false);
             if (mark)
                 select(Layer::Foreground);
             original(list);
             if (mark)
                 select(Layer::World);
             if (alpha)
-                Capture();
+                Capture(true);
         });
 #ifdef _WIN32
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
@@ -130,6 +131,7 @@ namespace graphics::scene
         if (!options.Active() && requested.Active() && !shading.NeedsLevel())
             level.Clear();
         requested = options;
+        UpdateCapture();
         tracing.store(requested.Active() && Available(), std::memory_order_relaxed);
     }
 
@@ -147,9 +149,12 @@ namespace graphics::scene
     {
         const bool motion = reconstruction.Major && CanReconstruct();
         const bool masks = shading.Active() && CanShade();
+        const bool actors = requested.NeedsActors() && Available();
+        const bool wasCapturing = actorsRequested.load(std::memory_order_relaxed) || motionRequested.load(std::memory_order_relaxed);
+        actorsRequested.store(actors, std::memory_order_relaxed);
         motionRequested.store(motion, std::memory_order_relaxed);
         classify.store(masks, std::memory_order_relaxed);
-        if (motion || masks || (shading.ChangesMaterials() && CanShade()))
+        if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
                 observing = host.GPU->AttachScene(*this);
@@ -158,6 +163,12 @@ namespace graphics::scene
         {
             host.GPU->DetachScene(*this);
             observing = false;
+        }
+        if (wasCapturing && !motion && !actors)
+        {
+            if (host.GPUThread)
+                host.GPUThread->Finish();
+            poses.Release();
         }
     }
 
@@ -185,10 +196,14 @@ namespace graphics::scene
         return std::as_bytes(std::span(packet.get(), 1));
     }
 
-    void Effects::Capture()
+    void Effects::Capture(bool actorsReady)
     {
         const auto frame = *black::GameTimer::Frame;
-        if (frame == submitted)
+        const bool models = requested.NeedsActors() && Available();
+        const bool live = models && actorsReady;
+        if ((frame == submitted && !live) || frame == submittedActors)
+            return;
+        if (models && !actorsReady && !shading.Active() && !reconstruction.Major)
             return;
         const auto* display = black::Display::Get();
         if (!display || !display->Camera.Render)
@@ -201,7 +216,9 @@ namespace graphics::scene
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
-        const Marker marker = { revision, *camera, reconstruction, shading, {}, requested };
+        if (live)
+            submittedActors = frame;
+        const Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
         host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
     }
 
@@ -260,15 +277,19 @@ namespace graphics::scene
 
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
     {
-        if (drawn == pass.Frame || !pass.BackBuffer || !pass.Depth || data.size() != sizeof(Marker))
+        if (!pass.BackBuffer || !pass.Depth || data.size() != sizeof(Marker))
             return;
         Marker marker = {};
         std::memcpy(&marker, data.data(), sizeof(marker));
+        const bool first = drawn != pass.Frame;
+        const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
+        if (!first && !trace)
+            return;
         const auto recording = runner::render::vulkan::Pass::Open(backend, pass);
         if (!recording)
             return;
         drawn = pass.Frame;
-        if (CanReconstruct())
+        if (first && CanReconstruct())
         {
             if (marker.Upscaling.Major == 1 || marker.Upscaling.Major == 4)
                 marker.Upscaling.Major = HasFSR4() ? 4 : 3;
@@ -288,12 +309,13 @@ namespace graphics::scene
                 }
             }
         }
+        const auto lens = marker.Camera.Projection;
         marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
         marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
         auto geometry = marker.Revision ? level.Get() : nullptr;
         if (geometry && geometry->Revision != marker.Revision)
             geometry.reset();
-        if (marker.Shading.Active() && CanShade())
+        if (first && marker.Shading.Active() && CanShade())
         {
             try
             {
@@ -309,13 +331,13 @@ namespace graphics::scene
                 foundry::Logger::Warn("raster: {}", error.what());
             }
         }
-        if (!marker.Settings.Active() || !geometry || !Available())
+        if (!trace || !geometry || !Available())
             return;
         try
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
-            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry);
+            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens);
             traced = pass.Frame;
         }
         catch (const std::exception& e)

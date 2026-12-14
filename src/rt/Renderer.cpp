@@ -1,4 +1,6 @@
 #include <cmath>
+#include <cstring>
+#include <foundry/Logger.hpp>
 #include <graphics/rt/Renderer.hpp>
 
 namespace graphics::rt
@@ -116,6 +118,9 @@ namespace graphics::rt
         frames[slot % frames.size()].Reset();
         if (idle)
         {
+            frames[slot % frames.size()].Models.reset();
+            frames[slot % frames.size()].Nearby.reset();
+            visibility.reset();
             world.reset();
             targets.reset();
         }
@@ -124,7 +129,29 @@ namespace graphics::rt
         return idle && lastSlot == UINT32_MAX;
     }
 
-    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data)
+    void Renderer::PrepareVisibility(const gpu::Pass& pass, Submission& frame, const Options& options)
+    {
+        constexpr VkDeviceSize Bytes = (1u << 22) * sizeof(std::uint32_t);
+        if (!frame.Nearby)
+        {
+            frame.Nearby = std::make_unique<gpu::Buffer>();
+            frame.Nearby->Create(device, sizeof(actors.Nearby), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+        }
+        if (!visibility || reach != options.Radius || revision != world->Revision)
+        {
+            visibility = std::make_shared<gpu::Buffer>();
+            visibility->Create(device, Bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+            vkCmdFillBuffer(pass.Commands, visibility->Handle, 0, Bytes, 0);
+            const VkMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = Access };
+            vkCmdPipelineBarrier(pass.Commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            reach = options.Radius;
+            revision = world->Revision;
+        }
+        frame.Visibility = visibility;
+        std::memcpy(frame.Nearby->Mapping, actors.Nearby.data(), sizeof(actors.Nearby));
+    }
+
+    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens)
     {
         lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
@@ -139,6 +166,52 @@ namespace graphics::rt
             frame.Geometry = world;
         if (!world->Scene.Handle)
             return;
+        const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
+        if (options.Tracing != Mode::Cached)
+            cacheFailed = false;
+        bool cached = mask && options.Tracing == Mode::Cached && !cacheFailed;
+        if (options.NeedsActors())
+        {
+            auto original = camera;
+            original.Projection = lens;
+            poses.CopyActors(info.Frame, instances);
+            actors.Assemble(instances, original, cached ? options.Radius : 0);
+            instances.clear();
+            if (!actors.Indices.empty())
+            {
+                if (!frame.Models)
+                    frame.Models = std::make_unique<LiveScene>(device);
+                frame.Models->Build(pass.Commands, *world, actors);
+                frame.Combined = frame.Models->GetScene();
+            }
+        }
+        else
+        {
+            frame.Models.reset();
+            if (actors.Positions.capacity() || instances.capacity())
+            {
+                actors = {};
+                std::vector<scene::Instance>().swap(instances);
+            }
+        }
+        if (cached)
+        {
+            try
+            {
+                PrepareVisibility(pass, frame, options);
+            }
+            catch (const std::exception& error)
+            {
+                cacheFailed = true;
+                cached = false;
+                foundry::Logger::Warn("rt: visibility cache unavailable, using full tracing, {}", error.what());
+            }
+        }
+        if (!cached)
+        {
+            frame.Nearby.reset();
+            visibility.reset();
+        }
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View) } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
@@ -157,7 +230,7 @@ namespace graphics::rt
         frame.Targets = targets;
         auto& t = *targets;
         const bool valid = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
-                           t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
+                           t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
         const auto& previous = valid ? t.Previous : camera;
         const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
@@ -174,7 +247,7 @@ namespace graphics::rt
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
         dispatch(Stage::Guides, { .Output = guides });
-        dispatch(Stage::Occlusion, { .Guides = guides, .Output = &t.Noisy });
+        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Output = &t.Noisy, .Mask = mask });
         dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
         dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
         auto* input = &t.Work[1];
@@ -188,7 +261,8 @@ namespace graphics::rt
         }
         if (half)
             dispatch(Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index] });
-        pass.Draw(programs.Get(Stage::Composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, Stage::Composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides }));
+        const auto composite = mask ? Stage::Masked : Stage::Composite;
+        pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
         t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;

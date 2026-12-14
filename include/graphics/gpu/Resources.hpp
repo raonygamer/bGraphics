@@ -34,6 +34,7 @@ namespace graphics::gpu
     struct Buffer
     {
         VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
+        VkDeviceSize Size = 0;                  ///< Bound storage available for reuse.
         VkBuffer Handle = VK_NULL_HANDLE;       ///< Bound storage.
         VkDeviceMemory Memory = VK_NULL_HANDLE; ///< Exclusive allocation.
         void* Mapping = nullptr;                ///< Persistent mapping when requested.
@@ -44,6 +45,8 @@ namespace graphics::gpu
         Buffer(const Buffer&) = delete;
         /// Buffers cannot be overwritten.
         Buffer& operator=(const Buffer&) = delete;
+        /// @param other Exchange storage after the last reader has completed.
+        void Swap(Buffer& other) noexcept;
         /// Releases buffer and backing storage.
         ~Buffer();
         /// @param device Owner and memory type information.

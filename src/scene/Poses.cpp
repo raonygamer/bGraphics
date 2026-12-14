@@ -124,9 +124,9 @@ namespace graphics::scene
         return mesh;
     }
 
-    void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw) noexcept
+    void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion) noexcept
     {
-        if (!Animated(registers, draw))
+        if ((!motion && (foreground || draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade))) || !Animated(registers, draw))
             return;
         try
         {
@@ -143,11 +143,12 @@ namespace graphics::scene
                 batch.Index = frame;
             }
             for (const auto& other : batch.Draws)
-                if (other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
+                if (other.Foreground == foreground && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
                     return;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
             instance.Count = draw.Count;
+            instance.Foreground = foreground;
             auto& pose = instance.Transform;
             if (instance.Geometry->Kind == Animation::Grass)
             {
@@ -164,6 +165,24 @@ namespace graphics::scene
         {
             // The underlying draw still has camera motion.
         }
+    }
+
+    void Poses::Release()
+    {
+        std::scoped_lock lock(mutex);
+        batches = {};
+        meshes.clear();
+    }
+
+    void Poses::CopyActors(std::uint64_t frame, std::vector<Instance>& instances)
+    {
+        instances.clear();
+        std::scoped_lock lock(mutex);
+        const auto& batch = batches[frame % batches.size()];
+        if (batch.Index == frame)
+            for (const auto& draw : batch.Draws)
+                if (!draw.Foreground && draw.Geometry->Kind != Animation::Grass)
+                    instances.push_back(draw);
     }
 
     void Poses::Take(std::uint64_t frame, std::vector<Instance>& instances)

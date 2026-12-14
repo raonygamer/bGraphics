@@ -20,7 +20,7 @@ namespace graphics::rt
         explicit RayDevice(const gpu::Pass& pass);
     };
 
-    /// One immutable build result, retained by every frame slot that can still refer to it.
+    /// A build result retained until the last frame referring to it retires.
     class Acceleration
     {
     public:
@@ -30,13 +30,27 @@ namespace graphics::rt
         {
         }
 
+        /// @param commands Current queue recording.
+        /// @param positions Float triples in world coordinates.
+        /// @param indices Triangle list of 32-bit indices.
+        /// @param count Number of triangles.
+        /// @param temporary Scratch storage for this build.
+        /// @param changing Prefer fast builds over traversal performance.
+        void BuildTriangles(VkCommandBuffer commands, const gpu::Buffer& positions, const gpu::Buffer& indices, std::uint32_t count, gpu::Buffer& temporary, bool changing);
+        /// @param commands Queue recording with all referenced builds.
+        /// @param list Device address of the instance array.
+        /// @param count Number of valid instances.
+        /// @param temporary Scratch storage for this build.
+        /// @param changing Prefer fast builds over traversal performance.
+        void BuildScene(VkCommandBuffer commands, VkDeviceAddress list, std::uint32_t count, gpu::Buffer& temporary, bool changing);
         /// Releases the structure before its buffer.
         ~Acceleration();
         /// @param commands Playback command buffer.
         /// @param geometry One batch of triangles or one array of instances.
         /// @param count Primitive or instance count.
-        /// @param scratch Temporary buffers retired with the submission.
-        void Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, std::deque<gpu::Buffer>& scratch);
+        /// @param temporary Scratch buffer retained until submission retires.
+        /// @param changing Prefer fast construction for geometry rebuilt in each frame slot.
+        void Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, gpu::Buffer& temporary, bool changing = false);
         VkAccelerationStructureKHR Handle = VK_NULL_HANDLE; ///< Ray query descriptor.
         VkDeviceAddress Address = 0;                        ///< Instance reference for a bottom-level structure.
     private:
@@ -74,6 +88,10 @@ namespace graphics::rt
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
+        /// @param instances Output for two streamed units and one optional dynamic batch.
+        /// @param actors Address of this frame's opaque models or zero.
+        /// @return Number of instances written.
+        std::uint32_t Instances(std::span<VkAccelerationStructureInstanceKHR, 3> instances, VkDeviceAddress actors) const;
         std::uint64_t Revision = 0;                 ///< Unit membership used for this build.
         std::array<std::shared_ptr<Unit>, 2> Units; ///< Geometry in instance ID order.
         Acceleration Scene;                         ///< Top-level structure referencing the live units.

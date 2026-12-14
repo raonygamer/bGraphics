@@ -45,6 +45,7 @@ namespace graphics
         DebugView,               ///< Diagnostic display.
         Strength,                ///< Occlusion contrast.
         Radius,                  ///< Search radius in metres.
+        TracingMode,             ///< Level-only, full or cached hemisphere tracing.
         Upscaler,                ///< Temporal provider.
         UpscaleQuality,          ///< Rendering ratio.
         Sharpness,               ///< RCAS intensity.

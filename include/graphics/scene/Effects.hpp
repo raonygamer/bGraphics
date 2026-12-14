@@ -97,6 +97,7 @@ namespace graphics::scene
         /// Subscribes only when a feature needs world draw data.
         void UpdateCapture();
         scene::Poses poses;                            ///< Pose data retained across the two renderer queues.
+        std::atomic<bool> actorsRequested = { false }; ///< Capture opaque models for ray queries.
         std::atomic<bool> motionRequested = { false }; ///< Capture animated draws for temporal reconstruction.
         std::atomic<bool> classify = { false };        ///< Collect stencil and fog for screen-space effects.
         struct Marker;
@@ -114,8 +115,8 @@ namespace graphics::scene
         std::unique_ptr<Marker> packet;             ///< Storage for a completed marker until the renderer copies it.
         bool foreground = false;                    ///< Recording the viewmodel list, independent of world list order.
         bool observing = false;                     ///< Owns the GPU scene observer slot.
-        /// Records the world before first-person and interface geometry.
-        void Capture();
+        /// @param actorsReady Whether all world actors have contributed to the depth target.
+        void Capture(bool actorsReady);
         /// @param backend Playback backend after waiting on this frame's completion slot.
         /// @param frame Frame number in the title stream.
         void FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame) override;
@@ -143,6 +144,7 @@ namespace graphics::scene
         std::atomic<bool> unavailable = { false };    ///< Reconstruction failure on this device.
         std::atomic<bool> tracing = { false };        ///< Retain programs during pauses only while queries are enabled.
         rt::Options requested;                        ///< Settings on the title thread.
+        std::uint32_t submittedActors = UINT32_MAX;   ///< Last title tick with a completed actor list.
         std::uint32_t submitted = UINT32_MAX;         ///< Last title tick submitted.
         std::uint64_t reconstructed = UINT64_MAX;     ///< Last frame with temporal reconstruction requested.
         std::uint64_t traced = UINT64_MAX;            ///< Last frame using the acceleration structures.

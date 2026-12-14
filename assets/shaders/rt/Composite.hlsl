@@ -1,6 +1,10 @@
 // Darkens the game's picture by the filtered occlusion, upsampled along the surfaces of each sample.
 #include "Upsample.hlsli"
 
+#ifdef WORLD_MASK
+Texture2D<uint> Stencil : register(t4);
+#endif
+
 // where texels stand for several pixels: each pixel's openness, view depth, frames traced and 1
 Texture2D<float4> Refined : register(t6);
 
@@ -22,6 +26,10 @@ float openness(float2 pixel, uint index, float depth)
 
 float shade(float2 pixel, uint index)
 {
+#ifdef WORLD_MASK
+    if (Stencil.Load(int3(pixel, 0)) & 0xa0u)
+        discard;
+#endif
     const float stored = storedDepth(int2(pixel), index);
     if (isSky(stored))
         discard;

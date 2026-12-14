@@ -77,6 +77,7 @@ namespace graphics::scene
     {
         std::shared_ptr<const Skin> Geometry; ///< Immutable streams.
         std::uint32_t Count = 0;              ///< Visible strip prefix in this frame.
+        bool Foreground = false;              ///< First-person model outside the world camera.
         Pose Transform;                       ///< Per-draw constants.
         std::array<float, 3> Position;        ///< World-space pivot used when associating frames.
     };
@@ -88,7 +89,14 @@ namespace graphics::scene
         /// @param frame Renderer frame being recorded.
         /// @param registers Vertex program constants.
         /// @param draw Assembled primitive, borrowed for this call only.
-        void Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw) noexcept;
+        /// @param foreground Whether the model belongs to the first-person camera.
+        /// @param motion Whether temporal reconstruction needs all draw types.
+        void Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion) noexcept;
+        /// Releases retained CPU meshes once neither reconstruction nor tracing needs them.
+        void Release();
+        /// @param frame World pass about to trace.
+        /// @param instances Matching opaque actors, preserving the subsequent reconstruction batch.
+        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances);
         /// @param frame Frame reaching reconstruction.
         /// @param instances Output vector, exchanged to reuse the previous frame's storage.
         void Take(std::uint64_t frame, std::vector<Instance>& instances);

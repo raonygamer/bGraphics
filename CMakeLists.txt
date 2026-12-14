@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.14.0 LANGUAGES C CXX)
+project(bGraphics VERSION 0.15.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -16,6 +16,7 @@ add_library(graphics STATIC
     src/raster/Lighting.cpp
     src/scene/Camera.cpp
     src/scene/Poses.cpp
+    src/scene/Actors.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
@@ -39,6 +40,7 @@ add_library(bGraphics SHARED
     src/rt/Submission.cpp
     src/rt/Programs.cpp
     src/rt/Acceleration.cpp
+    src/rt/LiveScene.cpp
     src/gpu/Resources.cpp
     src/gpu/Programs.cpp
     src/gpu/Dispatch.cpp
@@ -89,5 +91,8 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsSamplingTests tests/SamplingTest.cpp)
     target_link_libraries(bGraphicsSamplingTests PRIVATE graphics)
     add_test(NAME graphics-sampling COMMAND bGraphicsSamplingTests)
-    add_dependencies(bGraphicsTests bGraphicsCameraTests bGraphicsSamplingTests)
+    add_executable(bGraphicsActorTests tests/ActorTest.cpp)
+    target_link_libraries(bGraphicsActorTests PRIVATE graphics)
+    add_test(NAME graphics-actors COMMAND bGraphicsActorTests)
+    add_dependencies(bGraphicsTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

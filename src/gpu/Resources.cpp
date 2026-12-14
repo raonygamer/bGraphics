@@ -45,11 +45,22 @@ namespace graphics::gpu
             vkFreeMemory(Owner, Memory, nullptr);
     }
 
+    void Buffer::Swap(Buffer& other) noexcept
+    {
+        std::swap(Owner, other.Owner);
+        std::swap(Handle, other.Handle);
+        std::swap(Memory, other.Memory);
+        std::swap(Mapping, other.Mapping);
+        std::swap(Address, other.Address);
+        std::swap(Size, other.Size);
+    }
+
     void Buffer::Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address)
     {
         Owner = device.Handle;
         if (address)
             usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        Size = size;
         const VkBufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage, .sharingMode = VK_SHARING_MODE_EXCLUSIVE };
         Check(vkCreateBuffer(Owner, &info, nullptr, &Handle), "vkCreateBuffer");
         VkMemoryRequirements requirements = {};

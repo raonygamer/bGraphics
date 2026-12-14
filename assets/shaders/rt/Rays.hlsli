@@ -28,12 +28,17 @@ float3 cosineDirection(float3 normal, float2 random)
     return normalize(normal + float3(radius * cos(angle), radius * sin(angle), height) * 0.999);
 }
 
+float3 rayOrigin(float3 position, float3 normal, float depth)
+{
+    return position + normal * (0.01 + depth * 0.002);
+}
+
 // The share of rays from a surface point that leave the occlusion radius without meeting the level. The
 // sequence is carried on from the given index, shifted differently for every seed.
 float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays)
 {
     RayDesc ray;
-    ray.Origin = position + normal * (0.01 + depth * 0.002);
+    ray.Origin = rayOrigin(position, normal, depth);
     ray.TMin = 0;
     ray.TMax = Settings.x;
     float open = 0;

@@ -52,7 +52,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Fullscreen" };
+        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Cached", "Masked", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;
@@ -63,7 +63,7 @@ namespace graphics::rt
 
     VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool show)
     {
-        const bool graphics = stage == Stage::Composite || stage == Stage::DebugView;
+        const bool graphics = stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView;
         const bool multi = pass.DepthSamples.View != VK_NULL_HANDLE;
         const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
         auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, show }];

@@ -54,10 +54,11 @@ namespace graphics::scene
             return;
         const bool motion = motionRequested.load(std::memory_order_relaxed);
         const bool materials = classify.load(std::memory_order_relaxed);
-        if (!motion && !materials)
+        const bool actors = actorsRequested.load(std::memory_order_relaxed);
+        if (motion || actors)
+            poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion);
+        if (!actors && !motion && !materials)
             return;
-        if (motion)
-            poses.Capture(host.Renderer->GetFrameIndex(), registers, call);
         if (materials && !foreground)
             CaptureFog(registers, atmosphere);
         if (state.Stencil.Enable || call.Pipeline.DepthFormat != Format::Depth24Stencil8)

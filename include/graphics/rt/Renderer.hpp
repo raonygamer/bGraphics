@@ -6,7 +6,7 @@
 
 namespace graphics::rt
 {
-    /// Playback-only static world ray queries, temporal accumulation and edge-aware filtering.
+    /// Playback-only world ray queries, temporal accumulation and edge-aware filtering.
     class Renderer
     {
     public:
@@ -24,14 +24,26 @@ namespace graphics::rt
         /// @param camera Current world and projection transforms.
         /// @param options Active user preferences.
         /// @param data World meshes captured for this frame.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data);
+        /// @param poses Animated draw data shared with reconstruction.
+        /// @param lens Original projection before subpixel jitter.
+        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens);
 
     private:
-        std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
-        RayDevice device;                    ///< Dispatch functions and immutable limits.
-        Programs programs;                   ///< Lazily created pipelines.
-        std::deque<Submission> frames;       ///< Transient references retained until the renderer reuses that slot.
-        std::shared_ptr<World> world;        ///< Rebuilt only when a unit changes.
-        std::shared_ptr<Signals> targets;    ///< Reused frame history and working images.
+        /// @param pass Active device recording.
+        /// @param frame Completed slot to prepare.
+        /// @param options Selected tracing mode and search radius.
+        void PrepareVisibility(const gpu::Pass& pass, Submission& frame, const Options& options);
+        bool cacheFailed = false;                ///< Use full tracing after an allocation failure until the mode changes.
+        std::vector<scene::Instance> instances;  ///< Temporary snapshot taken before reconstruction consumes poses.
+        scene::Actors actors;                    ///< Reused CPU geometry and receiver cells.
+        std::shared_ptr<gpu::Buffer> visibility; ///< Static visibility for this exact world and radius.
+        float reach = 0;                         ///< Query distance used to populate the cache.
+        std::uint64_t revision = 0;              ///< Stream generation of cached samples.
+        std::uint32_t lastSlot = UINT32_MAX;     ///< Most recent use. Empty after its completion fence.
+        RayDevice device;                        ///< Dispatch functions and immutable limits.
+        Programs programs;                       ///< Lazily created pipelines.
+        std::deque<Submission> frames;           ///< Transient references retained until the renderer reuses that slot.
+        std::shared_ptr<World> world;            ///< Rebuilt only when a unit changes.
+        std::shared_ptr<Signals> targets;        ///< Reused frame history and working images.
     };
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <graphics/rt/Acceleration.hpp>
+#include <graphics/rt/LiveScene.hpp>
 #include <graphics/rt/Programs.hpp>
 
 namespace graphics::rt
@@ -16,6 +16,7 @@ namespace graphics::rt
         const gpu::Image* History = nullptr;  ///< Integrated visibility or per-pixel refinement.
         const gpu::Image* Moments = nullptr;  ///< Running statistics.
         const gpu::Image* Output = nullptr;   ///< First UAV.
+        VkImageView Mask = VK_NULL_HANDLE;    ///< Resolved stencil for late actor tracing.
         const gpu::Image* Second = nullptr;   ///< Second UAV.
     };
 
@@ -39,12 +40,16 @@ namespace graphics::rt
         VkDescriptorSet Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step = 0);
         /// Recovers transient storage after bRunner's completion fence.
         void Reset();
-        std::shared_ptr<World> Geometry;  ///< Keeps both acceleration levels alive.
-        std::shared_ptr<Signals> Targets; ///< History and scratch images referenced by this submission.
-        std::deque<gpu::Buffer> Scratch;  ///< Temporary acceleration build storage.
+        std::unique_ptr<LiveScene> Models;                    ///< Per-slot acceleration storage, only in full or cached mode.
+        VkAccelerationStructureKHR Combined = VK_NULL_HANDLE; ///< Set only after a combined build this frame.
+        std::shared_ptr<gpu::Buffer> Visibility;              ///< World samples retained until this dispatch retires.
+        std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
+        std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
+        std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.
+        std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.
 
     private:
-        static constexpr std::uint32_t MaxSets = 12;    ///< Seven fixed stages and five wavelet iterations.
+        static constexpr std::uint32_t MaxSets = 14;    ///< Nine fixed stages and five wavelet iterations.
         VkDevice owner;                                 ///< Renderer device.
         VkDescriptorPool pool = VK_NULL_HANDLE;         ///< All sets allocated once.
         std::array<VkDescriptorSet, MaxSets> sets = {}; ///< One per operation.

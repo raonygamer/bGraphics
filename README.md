@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with [bRunner c9f806d](https://github.com/raonygamer/bRunner/commit/c9f806d) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.14.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner c9f806d](https://github.com/raonygamer/bRunner/commit/c9f806d) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.15.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -30,7 +30,7 @@ Windows uses the signed AMD Vulkan frame generation provider and requires linear
 
 ## Ray tracing
 
-Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Ambient Occlusion** and **Debug View**. With **Ambient Occlusion** selected, Settings opens **Strength** and **Radius**.
+Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Ambient Occlusion** and **Debug View**. With **Ambient Occlusion** selected, Settings opens **Strength**, **Radius** and **Tracing**.
 
 This ports the static-world ray tracing experiment from [Blackout RT](https://github.com/raonygamer/blackout-mods/tree/main/packages/blackout-rt). It needs a supported game revision and Vulkan ray queries. It starts off. Medium traces two rays per half-resolution texel and refines thin surfaces at full resolution. High and Ultra trace at full resolution. The filter reprojects history between frames and uses depth, normals and variance to preserve edges.
 
@@ -38,7 +38,9 @@ This ports the static-world ray tracing experiment from [Blackout RT](https://gi
 * **Alignment** compares ray hits with the game's depth. Green means agreement. Red marks a nearer ray hit, yellow a nearer raster surface and blue an unmatched raster surface.
 * **Occlusion** shows filtered visibility before multiplication into the scene.
 
-Moving objects can receive occlusion from static geometry. They are absent from the acceleration structures. The viewmodel and HUD draw after the effect. Lightmaps remain independently selectable.
+**Tracing** defaults to **Level**, the original static geometry pass. **Full** includes visible characters and rigid items. **Cached** keeps live queries near those objects and stores converged world-space visibility elsewhere. This experimental mode uses 16 MiB for the table and can save little in close quarters. The first-person model and HUD are excluded. Lightmaps remain independently selectable.
+
+See [visibility reuse and measurements](docs/Visibility.md) for the limits of the cache and [lighting on the USA disc](docs/lighting/README.md) for the local catalog generator.
 
 ## Generate textures
 
