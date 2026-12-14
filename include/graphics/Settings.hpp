@@ -6,6 +6,13 @@
 #include <chrono>
 #include <foundry/ui/options/ModSettingsPage.hpp>
 #include <runner/render/DrawTypes.hpp>
+#include <vector>
+
+/// bRunner graphics resources owned by the running title.
+namespace runner::nv2a
+{
+    class GPU;
+}
 
 namespace graphics
 {
@@ -34,6 +41,8 @@ namespace graphics
         std::string Describe(std::size_t row) const;
         /// @param row Action chosen in the menu.
         void Activate(std::size_t row);
+        runner::nv2a::GPU& gpu;                                  ///< Presentation state shared with the scene and HUD.
+        std::vector<std::uint8_t> samples;                       ///< Counts supported by both depth and colour.
         visibility::Visibility visibility;                       ///< Owns title visibility probes.
         TextureSource& textures;                                 ///< Outlives the page.
         bool supportsBC7;                                        ///< Active backend accepts compressed uploads.

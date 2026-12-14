@@ -42,6 +42,7 @@ namespace graphics
             ~Graphics()
             {
                 gpu.SetTextureSampling(nullptr);
+                gpu.SetSamples(1, 1);
             }
 
         private:

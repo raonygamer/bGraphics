@@ -1,12 +1,14 @@
 # bGraphics
 
-bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
+bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds multisample anti-aliasing, anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
 
 ## Install
 
-Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.2.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 28 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.3.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
+
+**MSAA** offers the sample counts supported by the device, up to 8×. **AA UI** includes the foreground in anti-aliasing. Both start off. Changes take effect on the next frame.
 
 ## Generate textures
 

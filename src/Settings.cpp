@@ -4,6 +4,7 @@
 #include <foundry/ui/options/OptionCatalog.hpp>
 #include <foundry/ui/options/SharedPages.hpp>
 #include <graphics/Settings.hpp>
+#include <runner/nv2a/GPU.hpp>
 #include <runner/render/Renderer.hpp>
 
 namespace graphics
@@ -16,6 +17,8 @@ namespace graphics
         /// Stable order of the definitions furnished to the shared options page.
         enum Setting : std::size_t
         {
+            MSAA,        ///< Multisample rasterization.
+            Foreground,  ///< Include interface elements in anti-aliasing.
             Distance,    ///< Scene and particle visibility range.
             Anisotropy,  ///< Mipmapped sampling.
             Blur,        ///< Reload post-effect.
@@ -49,16 +52,33 @@ namespace graphics
             End          ///< Upper bound of the texture page.
         };
 
+        /// @param mask Counts available on both depth and colour attachments.
+        /// @return Supported menu choices with single sampling first.
+        std::vector<std::uint8_t> SampleCounts(std::uint32_t mask)
+        {
+            std::vector<std::uint8_t> counts{ 1 };
+            for (unsigned count = 2; count <= 8; count *= 2)
+                if (mask & count)
+                    counts.push_back(static_cast<std::uint8_t>(count));
+            return counts;
+        }
+
+        /// @param counts Supported sample counts.
         /// @param limit Hardware filtering limit.
         /// @param supported Whether BC7 is available.
         /// @return Root settings followed by each subpage and its controls.
-        std::vector<foundry::ui::options::ModSetting> Definitions(float limit, bool supported)
+        std::vector<foundry::ui::options::ModSetting> Definitions(std::span<const std::uint8_t> counts, float limit, bool supported)
         {
             using Row = foundry::ui::options::ModSetting;
+            std::vector<std::string> levels{ "OFF" };
+            for (const auto count : counts.subspan(1))
+                levels.push_back(std::to_string(count) + "X");
             std::vector<std::string> filters = { "GAME DEFAULT" };
             for (unsigned ratio = 2; ratio <= 16 && ratio <= limit; ratio *= 2)
                 filters.push_back(std::to_string(ratio) + "X");
             return {
+                Row::Choice("msaa", "MSAA", std::move(levels)),
+                Row::Toggle("aa_ui", "AA UI"),
                 Row::Choice("draw_distance", "DRAW DISTANCE", { "GAME DEFAULT", "2X", "4X", "8X", "12X", "16X" }),
                 Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
                 Row::Toggle("reload_blur", "RELOAD BLUR", true),
@@ -94,12 +114,14 @@ namespace graphics
     }
 
     Settings::Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur) :
+        gpu(*context.Runner.GPU),
+        samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
         visibility(context),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
-        page(context, Definitions(maxFilter, supportsBC7), [this](std::size_t)
+        page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t)
     {
         Apply();
     }, { [this](std::size_t row)
@@ -119,6 +141,8 @@ namespace graphics
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
+        graphics->Add(page.MakeRow(MSAA), 47);
+        graphics->Add(page.MakeRow(Foreground), 49);
         graphics->Add(page.MakeRow(Anisotropy), 50);
         graphics->Add(page.MakeRow(Distance), 51);
         graphics->Add(page.MakeRow(Blur), 52);
@@ -140,6 +164,8 @@ namespace graphics
 
     void Settings::Apply()
     {
+        const auto count = samples[page.Value(MSAA)];
+        gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
         visibility.SetDistance(Distances[page.Value(Distance)]);
         constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
@@ -171,6 +197,8 @@ namespace graphics
     {
         if (row == State)
             return true;
+        if (row == MSAA || row == Foreground)
+            return samples.size() > 1;
         if (row == Distance)
             return visibility.IsSupported();
         if (row == Anisotropy)
