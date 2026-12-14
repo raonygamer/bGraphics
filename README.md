@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 32 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.6.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 32 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.7.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
@@ -15,6 +15,10 @@ The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan comp
 Open **Display → Monitor → Upscaler** to select Off, Auto, FSR 3 or FSR 2. The setting starts off. Auto selects FSR 4 when the signed AMD Vulkan provider reports it on Windows. Otherwise it selects FSR 3. The menu skips unavailable choices. Press **Settings** for Quality and Sharpness. Render Scale follows the selected render height, Native AA uses the output height, and the remaining presets range from Quality to Ultra Performance. The game renders its 4∶3 scene before reconstruction to the fitted output. The interface retains its own resolution.
 
 FSR 2 and FSR 3 use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) compute passes. Windows packages also ship the signed AMD loader and upscaler under `assets/fidelityfx` with AMD’s notice in `assets/licenses/FidelityFX.md`. The FSR 4 path needs Vulkan 1.2 and an eligible adapter and driver. A failed FSR 4 context or dispatch returns to FSR 3. The game supplies camera transforms and depth. The mod reconstructs camera motion for the world and isolates the first-person foreground. Moving objects lack individual motion vectors and can leave trails. Changing resolution or algorithm discards the previous history.
+
+**Frame Gen.** is directly below Upscaler. It needs an active upscaler, the Windows SDK, linear compute derivatives and independent Vulkan drawing, presentation and image-acquisition queues. Its default is Off. The SDK receives the depth, camera motion and reconstructed picture before the HUD. It interpolates gameplay when the picture fills the swapchain and suspends interpolation for menu frames and mismatched extents. The game FPS counter measures source frames. The log reports source and presented frame counts when the generation swapchain closes.
+
+Frame generation is experimental. The signed Vulkan provider reports storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames. Leave Frame Gen. off for regular play.
 
 ## Ray tracing
 

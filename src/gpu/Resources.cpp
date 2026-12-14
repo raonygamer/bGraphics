@@ -85,11 +85,11 @@ namespace graphics::gpu
             vkFreeMemory(Owner, Memory, nullptr);
     }
 
-    void Image::Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels, bool clearable)
+    void Image::Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels, VkImageUsageFlags transfer)
     {
         Owner = device.Handle;
         const VkImageCreateInfo info{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | (clearable ? VkImageUsageFlags(VK_IMAGE_USAGE_TRANSFER_DST_BIT) : 0u), .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | transfer, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
         };
         Check(vkCreateImage(Owner, &info, nullptr, &Handle), "vkCreateImage");
         VkMemoryRequirements requirements = {};

@@ -35,7 +35,12 @@ namespace graphics::fsr
         std::uint32_t count = 0;
         const auto make = [&](gpu::Image& image, VkExtent2D size, VkFormat format, std::uint32_t levels = 1)
         {
-            image.Create(device, size, format, levels, true);
+            VkImageUsageFlags transfer = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+#ifdef _WIN32
+            if (&image == &Picture)
+                transfer |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+#endif
+            image.Create(device, size, format, levels, transfer);
             barriers.at(count++) = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image.Handle, .subresourceRange = All };
         };
         make(Velocity, Input, Pair);

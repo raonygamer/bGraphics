@@ -60,7 +60,8 @@ namespace graphics
             Radius,         ///< Search radius in metres.
             Upscaler,       ///< Temporal provider.
             UpscaleQuality, ///< Rendering ratio.
-            Sharpness       ///< RCAS intensity.
+            Sharpness,      ///< RCAS intensity.
+            FrameGeneration ///< Interpolation on the presentation queue.
         };
 
         /// @param mask Counts available on both depth and colour attachments.
@@ -130,6 +131,7 @@ namespace graphics
                 Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
                 Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
                 Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
+                Row::Toggle("upscalers_frame_generation", "FRAME GEN."),
             };
         }
     }
@@ -185,6 +187,7 @@ namespace graphics
         details->Add(page.MakeRow(Sharpness), 1);
         upscaler.SetDetails(std::move(details));
         monitor->Add(std::move(upscaler), 5);
+        monitor->Add(page.MakeRow(FrameGeneration), 6);
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
         graphics->Add(page.MakeRow(MSAA), 47);
         graphics->Add(page.MakeRow(SMAA), 48);
@@ -226,7 +229,7 @@ namespace graphics
     {
         constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
-        effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.Value(Sharpness) * 0.2f });
+        effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         effects.Configure(rt::Options{ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
         const auto count = samples[page.Value(MSAA)];
         filter.Configure(page.IsEnabled(SMAA), page.IsEnabled(Foreground));
@@ -260,6 +263,8 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if (row == FrameGeneration)
+            return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
         if (row >= RayTracing)
@@ -298,6 +303,8 @@ namespace graphics
     std::string Settings::Describe(std::size_t row) const
     {
         if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && !effects.CanReconstruct()))
+            return "UNSUPPORTED";
+        if (row == FrameGeneration && !effects.CanGenerate())
             return "UNSUPPORTED";
         if (row == Upscaler && page.Value(row) == 4 && !effects.HasFSR4())
             return "FSR 3";

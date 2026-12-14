@@ -26,6 +26,7 @@ namespace graphics::fsr
 {
     class Upscaler;
     class Provider;
+    class Generation;
 }
 
 namespace graphics::scene
@@ -51,6 +52,12 @@ namespace graphics::scene
             return fourth.load(std::memory_order_relaxed);
         }
 
+        /// @return Whether the SDK and independent presentation queues are available.
+        bool CanGenerate() const noexcept
+        {
+            return generationAvailable.load(std::memory_order_relaxed) && CanReconstruct();
+        }
+
         /// @return Whether this game revision and device support ray queries.
         bool Available() const noexcept;
 
@@ -59,9 +66,12 @@ namespace graphics::scene
         /// @param backend Renderer supplying the device for provider discovery.
         /// @param pass Attachment available after the first pass ends.
         void PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass) override;
-        std::unique_ptr<fsr::Provider> provider; ///< Signed Windows libraries outlive all frame slots.
+        std::unique_ptr<fsr::Provider> provider;     ///< Signed Windows libraries outlive all frame slots.
+        std::unique_ptr<fsr::Generation> generation; ///< Presentation functions retained until observer removal.
 #endif
-        std::atomic<bool> fourth = { false }; ///< Device capability published to the title thread.
+        std::atomic<bool> generationAvailable = { false }; ///< Availability of accelerated presentation.
+        std::atomic<bool> generationRequested = { false }; ///< Presentation choice for the next frame.
+        std::atomic<bool> fourth = { false };              ///< Device capability published to the title thread.
         /// Records the world before first-person and interface geometry.
         void Capture();
         /// @param backend Playback backend after waiting on this frame's completion slot.

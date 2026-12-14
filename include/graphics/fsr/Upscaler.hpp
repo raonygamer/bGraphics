@@ -27,9 +27,15 @@ namespace graphics::fsr
         /// @param backend Active playback backend.
         /// @param scene Colour and jitter at scene density.
         /// @param target Destination for interface drawing.
-        /// @return Whether the output is ready.
         /// @param provider Optional signed provider on supported platforms.
+        /// @return Whether the output is ready.
         bool Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, Provider* provider);
+
+        /// @return Most recent scene signals. Only valid on the render thread.
+        const History* GetHistory() const noexcept
+        {
+            return history.get();
+        }
 
     private:
         /// Saved world depth for comparison with the completed foreground.

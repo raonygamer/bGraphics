@@ -39,6 +39,12 @@ namespace graphics::fsr
         /// @param error Reason for reverting to the compute implementation.
         void Disable(std::string_view error);
 
+        /// @return Whether the frame interpolation and swapchain entry points are available.
+        bool CanGenerate() const noexcept
+        {
+            return derivatives && generator && device.vkDevice && api.Configure;
+        }
+
         /// @return Chosen signed version identifier.
         std::uint64_t GetVersion() const noexcept
         {
@@ -58,11 +64,13 @@ namespace graphics::fsr
         }
 
     private:
+        HMODULE generator = nullptr; ///< Frame interpolation and swapchain provider.
         HMODULE upscaler = nullptr;  ///< Loaded before the dispatcher resolves its providers.
         HMODULE loader = nullptr;    ///< Dispatcher.
         ffxFunctions api = {};       ///< API entry points.
         VkDeviceContext device = {}; ///< Renderer-owned device.
         std::uint64_t version = 0;   ///< Preferred supported 4.x release.
+        bool derivatives = false;    ///< Required by the interpolation shader.
         bool ready = false;          ///< Complete even if the optional provider is missing.
     };
 }

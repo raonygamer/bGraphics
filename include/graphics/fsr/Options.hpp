@@ -6,9 +6,10 @@ namespace graphics::fsr
     /// Choices copied with the camera into the render stream.
     struct Options
     {
-        int Major = 0;          ///< Zero for ordinary scaling.
-        int Quality = 2;        ///< Render scale, native AA, quality through ultra performance.
-        float Sharpness = 0.4f; ///< RCAS strength.
+        int Major = 0;           ///< Zero for ordinary scaling.
+        int Quality = 2;         ///< Render scale, native AA, quality through ultra performance.
+        bool Generation = false; ///< Interpolate between reconstructed frames.
+        float Sharpness = 0.4f;  ///< RCAS strength.
     };
 
     /// @param options Selections for sample planning. Zero major releases the override.

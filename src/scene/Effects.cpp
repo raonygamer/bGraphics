@@ -5,7 +5,7 @@
 #include <foundry/black/Game.hpp>
 #include <graphics/fsr/Upscaler.hpp>
 #ifdef _WIN32
-#include <graphics/fsr/windows/Provider.hpp>
+#include <graphics/fsr/windows/Generation.hpp>
 #endif
 #include <graphics/rt/Renderer.hpp>
 #include <graphics/scene/Effects.hpp>
@@ -54,6 +54,7 @@ namespace graphics::scene
         });
 #ifdef _WIN32
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
+        generation = std::make_unique<fsr::Generation>(*provider);
 #endif
         host.Renderer->AddObserver(*this);
         listening = true;
@@ -85,6 +86,7 @@ namespace graphics::scene
     void Effects::Configure(fsr::Options options)
     {
         reconstruction = options;
+        generationRequested.store(options.Major && options.Generation, std::memory_order_relaxed);
     }
 
     void Effects::Configure(rt::Options options)
@@ -130,6 +132,13 @@ namespace graphics::scene
 
     void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
     {
+#ifdef _WIN32
+        generation->SetSignals(nullptr);
+        const bool available = provider->CanGenerate() && !generation->HasFailed() && generation->IsAvailable(backend);
+        const bool wanted = available && generationRequested.load(std::memory_order_relaxed) && CanReconstruct();
+        const auto accepted = generation->Select(backend, *this, wanted ? generation.get() : nullptr);
+        generationAvailable.store(available && accepted, std::memory_order_relaxed);
+#endif
         if (upscaler)
         {
             const bool idle = reconstructed + 1 != frame.Index;
@@ -208,6 +217,8 @@ namespace graphics::scene
 #ifdef _WIN32
             const auto resolved = upscaler->Resolve(backend, source, target, provider.get());
             fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+            if (resolved)
+                generation->SetSignals(upscaler->GetHistory());
             return resolved;
 #else
             return upscaler->Resolve(backend, source, target, nullptr);

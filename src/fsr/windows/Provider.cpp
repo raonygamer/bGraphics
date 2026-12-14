@@ -21,6 +21,7 @@ namespace graphics::fsr
     Provider::Provider(const std::filesystem::path& directory)
     {
         const auto folder = std::filesystem::absolute(directory);
+        generator = Load(folder, L"amd_fidelityfx_framegeneration_vk.dll");
         upscaler = Load(folder, L"amd_fidelityfx_upscaler_vk.dll");
         loader = Load(folder, L"amd_fidelityfx_loader_vk.dll");
         if (loader)
@@ -36,6 +37,8 @@ namespace graphics::fsr
             FreeLibrary(loader);
         if (upscaler)
             FreeLibrary(upscaler);
+        if (generator)
+            FreeLibrary(generator);
     }
 
     void Provider::Discover(const gpu::Pass& pass)
@@ -43,6 +46,7 @@ namespace graphics::fsr
         ready = true;
         if (pass.GetAPIVersion() < VK_API_VERSION_1_2)
             return;
+        derivatives = pass.HasLinearDerivatives();
         device = { pass.Device, pass.PhysicalDevice, pass.GetDeviceProcAddr };
         std::uint64_t count = 0;
         ffxQueryDescGetVersions query = {};

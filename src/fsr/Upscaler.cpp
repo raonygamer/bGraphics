@@ -103,6 +103,8 @@ namespace graphics::fsr
 #endif
             frame.Run();
         h.Time = now;
+        h.Delta = frame.Delta;
+        h.Cut = reset;
         h.Last = scene.Frame;
         h.Previous = camera;
         h.Jitter = frame.Jitter;

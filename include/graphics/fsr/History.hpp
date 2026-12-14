@@ -37,6 +37,8 @@ namespace graphics::fsr
         const int Major;                          ///< Provider owning the history.
         std::uint64_t Last = UINT64_MAX;          ///< Previous renderer frame.
         std::uint32_t Age = 0;                    ///< Frames since a cut.
+        float Delta = 0;                          ///< Time used by this resolve in seconds.
+        bool Cut = true;                          ///< No usable predecessor for interpolation.
         Clock::time_point Time = {};              ///< Previous frame timestamp.
         scene::Camera Previous = {};              ///< Previous world transform.
         std::array<float, 2> Jitter = {};         ///< Previous sample position.
