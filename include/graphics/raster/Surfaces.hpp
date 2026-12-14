@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <graphics/raster/Options.hpp>
+#include <graphics/raster/ParticleLighting.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <runner/nv2a/Kelvin.hpp>
 #include <runner/render/Renderer.hpp>
@@ -31,8 +32,10 @@ namespace graphics::raster
     {
     public:
         /// @param recorder Command queue used by the GPU.
+        /// @param source Title image mapped by the runner.
+        /// @param textures Recorded texture identities.
         /// @param path Directory containing the compiled material programs.
-        Surfaces(runner::render::Renderer& recorder, const std::filesystem::path& path);
+        Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path);
         /// Releases shader handles after the final draw has been recorded.
         ~Surfaces();
         /// @param options Published material settings.
@@ -40,6 +43,8 @@ namespace graphics::raster
         void Configure(const Options& options, runner::nv2a::GPUThread* worker);
         /// @param view Camera data ahead of the draw list.
         void Begin(View view) noexcept;
+        /// @param lights Shader slots at the first-person boundary.
+        void Illuminate(LightSet& lights) noexcept;
         /// @param registers State of the texture units and input streams.
         /// @param key Combiner configuration after texture binding.
         /// @param draw Command receiving the substituted program and constants.
@@ -63,14 +68,17 @@ namespace graphics::raster
             Vector Smoke;                ///< Intersection range, opacity and original alpha reference.
         };
 
-        std::filesystem::path directory;       ///< Packaged material programs.
-        runner::render::Renderer& renderer;    ///< Shader owner.
-        runner::render::ShaderHandle water;    ///< Water and wave replacement.
-        runner::render::ShaderHandle glass;    ///< Reflective window material.
-        runner::render::ShaderHandle particle; ///< Depth-faded smoke.
-        std::uint64_t frame = UINT64_MAX;      ///< Only active for the scene that supplied the camera.
-        View active = {};                      ///< Current frame parameters.
-        Parameters uniforms = {};              ///< Copied with each modified draw.
-        std::uint32_t surface = 0;             ///< Physical stream used by the water pass.
+        const bjit::guest::Machine& machine;        ///< Owner of original texture memory.
+        const runner::nv2a::TextureCache& cache;    ///< Content identities.
+        std::unique_ptr<ParticleLighting> emitters; ///< Only allocated while collecting local lights.
+        std::filesystem::path directory;            ///< Packaged material programs.
+        runner::render::Renderer& renderer;         ///< Shader owner.
+        runner::render::ShaderHandle water;         ///< Water and wave replacement.
+        runner::render::ShaderHandle glass;         ///< Reflective window material.
+        runner::render::ShaderHandle particle;      ///< Depth-faded smoke.
+        std::uint64_t frame = UINT64_MAX;           ///< Only active for the scene that supplied the camera.
+        View active = {};                           ///< Current frame parameters.
+        Parameters uniforms = {};                   ///< Copied with each modified draw.
+        std::uint32_t surface = 0;                  ///< Physical stream used by the water pass.
     };
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <graphics/raster/LightSet.hpp>
 
 /// Screen-space and material effects.
 namespace graphics::raster
@@ -18,6 +19,7 @@ namespace graphics::raster
     {
         std::array<float, 4> Fade = {};   ///< Slope, intercept and upper limit of fog.
         std::array<float, 4> Colour = {}; ///< Normalized fog colour.
+        LightSet Lights;                  ///< Visible title and particle emitters.
         bool Classified = false;          ///< Material bits written by the scene.
     };
 
@@ -74,10 +76,16 @@ namespace graphics::raster
             return Enhanced && (Waves > 0 || Water > 0);
         }
 
+        /// @return Whether to collect emitters and shade their surroundings.
+        bool HasLights() const noexcept
+        {
+            return Enhanced && Lights > 0;
+        }
+
         /// @return Whether to observe translucent draws.
         bool ChangesMaterials() const noexcept
         {
-            return SoftParticles() || ReplacesWater() || (Enhanced && Reflections > 0);
+            return HasLights() || SoftParticles() || ReplacesWater() || (Enhanced && Reflections > 0);
         }
 
         /// @return Whether directional scattering needs visibility.
@@ -95,7 +103,7 @@ namespace graphics::raster
         /// @return Whether a unit's lighting or geometry is required.
         bool NeedsLevel() const noexcept
         {
-            return CastsShadows() || ReplacesWater() || (Enhanced && Lights > 0);
+            return CastsShadows() || ReplacesWater() || HasLights();
         }
 
         /// @return Whether the world needs a raster pass.

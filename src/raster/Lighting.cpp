@@ -60,17 +60,14 @@ namespace graphics::raster
             }
     }
 
-    Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry)
+    Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry, LightSet lights)
     {
         const auto& origin = camera.ViewToWorld[3];
-        const auto& view = camera.WorldToView;
         constexpr float Azimuth = -141.34f * std::numbers::pi_v<float> / 180;
         constexpr float Elevation = 51.325f * std::numbers::pi_v<float> / 180;
         Vector sun = { std::cos(Elevation) * std::sin(Azimuth), std::sin(Elevation), std::cos(Elevation) * std::cos(Azimuth), 0 };
         bool moon = false;
         float nearest = INFINITY;
-        std::array<float, 8> distance;
-        distance.fill(INFINITY);
         if (geometry)
             for (const auto& unit : geometry->Units)
             {
@@ -90,29 +87,22 @@ namespace graphics::raster
                             sun[i] = direction[i] / length;
                     }
                 }
-                if (options.Lights > 0)
+                if (options.HasLights())
                     for (const auto& point : unit->Bulbs)
-                    {
-                        Vector position = {};
-                        for (int i = 0; i < 3; ++i)
-                            position[i] = point[0] * view[0][i] + point[1] * view[1][i] + point[2] * view[2][i] + view[3][i];
-                        if (position[2] < -12 || position[2] > 100)
-                            continue;
-                        auto worst = std::ranges::max_element(distance);
-                        const auto score = Dot(position, position);
-                        if (score >= *worst)
-                            continue;
-                        const auto index = worst - distance.begin();
-                        if (!std::isfinite(*worst))
-                            ++Local[0];
-                        *worst = score;
-                        position[3] = 12;
-                        Positions[index] = position;
-                        Colours[index] = { 1, .82f, .58f, 1 };
-                        Cones[index] = { 0, 0, 0, -1 };
-                        Attenuation[index] = { 1, 0, 5.f / 144, 1 };
-                    }
+                        lights.Add(camera, { point[0], point[1], point[2], 12 }, { 1, .82f, .58f, 1 }, true);
             }
+        if (options.HasLights())
+        {
+            Local[0] = float(lights.Count);
+            for (unsigned i = 0; i < lights.Count; ++i)
+            {
+                const auto& source = lights.Sources[i];
+                Positions[i] = source.Position;
+                Colours[i] = source.Colour;
+                Cones[i] = source.Cone;
+                Attenuation[i] = source.Shape;
+            }
+        }
         for (int i = 0; i < 3; ++i)
             Light[i] = Dot(sun, camera.ViewToWorld[i]);
         Light[3] = 1;

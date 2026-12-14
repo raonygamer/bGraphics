@@ -1,0 +1,53 @@
+#pragma once
+
+#include <graphics/raster/LightSet.hpp>
+
+namespace graphics::raster
+{
+    /// Combines overlapping sprites and follows their world positions between observations.
+    class ParticleTracker
+    {
+    public:
+        using Vector = LightSet::Vector; ///< Four components.
+
+        /// @param position Centre and radius in metres.
+        /// @param tint Colour and intensity of this observation.
+        void Observe(Vector position, Vector tint) noexcept;
+        /// @param seconds Real time since the last camera.
+        /// @param camera Scene receiving the lights.
+        /// @param lights Selected light volumes for this view.
+        void Resolve(float seconds, const scene::Camera& camera, LightSet& lights) noexcept;
+        /// Discard live and pending observations at a camera discontinuity.
+        void Reset() noexcept;
+
+    private:
+        /// Position, appearance and total weight of one cluster.
+        struct Emitter
+        {
+            Vector Position; ///< World XYZ and radius.
+            Vector Tint;     ///< Normalized RGB and scalar energy.
+            float Weight;    ///< Summed intensity of overlapping quads.
+
+            /// @param other Candidate observation.
+            /// @return Squared distance within the shared radius, infinity outside.
+            float Distance(const Emitter& other) const noexcept;
+            /// @param other Current observation.
+            /// @param factor Fraction to incorporate.
+            void Blend(const Emitter& other, float factor) noexcept;
+        };
+
+        /// History retained for a single moving emitter.
+        struct Track
+        {
+            Emitter Light;         ///< Filtered position and intensity.
+            float Missing;         ///< Unseen duration in seconds.
+            unsigned Observations; ///< Frames contributing to this history.
+            bool Matched;          ///< Claimed by one observation this frame.
+        };
+
+        std::array<Emitter, 128> clusters; ///< Observations since the previous world pass.
+        std::array<Track, 128> tracks;     ///< Bounded history including fading lights.
+        unsigned count = 0;                ///< Number of pending observations.
+        unsigned live = 0;                 ///< Length of the active track prefix.
+    };
+}

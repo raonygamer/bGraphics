@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.15.0 LANGUAGES C CXX)
+project(bGraphics VERSION 0.16.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -14,6 +14,8 @@ include(cmake/Inference.cmake)
 add_library(graphics STATIC
     src/fsr/Sampling.cpp
     src/raster/Lighting.cpp
+    src/raster/LightSet.cpp
+    src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
     src/scene/Poses.cpp
     src/scene/Actors.cpp
@@ -45,6 +47,7 @@ add_library(bGraphics SHARED
     src/gpu/Programs.cpp
     src/gpu/Dispatch.cpp
     src/raster/Surfaces.cpp
+    src/raster/ParticleLighting.cpp
     src/raster/Renderer.cpp
     src/raster/Shadows.cpp
     src/raster/ShadowPipeline.cpp
@@ -94,5 +97,8 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsActorTests tests/ActorTest.cpp)
     target_link_libraries(bGraphicsActorTests PRIVATE graphics)
     add_test(NAME graphics-actors COMMAND bGraphicsActorTests)
-    add_dependencies(bGraphicsTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_executable(bGraphicsLocalLightTests tests/LocalLightTest.cpp)
+    target_link_libraries(bGraphicsLocalLightTests PRIVATE graphics)
+    add_test(NAME graphics-local-lights COMMAND bGraphicsLocalLightTests)
+    add_dependencies(bGraphicsTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

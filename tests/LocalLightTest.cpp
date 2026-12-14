@@ -1,0 +1,77 @@
+#include <graphics/raster/ParticleTracker.hpp>
+#include <runner/d3d/D3DLayout.hpp>
+
+#include <cmath>
+
+/// @return Zero if selection, spot cones, clustering and temporal response match the active view.
+int main()
+{
+    using namespace graphics::raster;
+    graphics::scene::Camera camera = {};
+    for (int i = 0; i < 4; ++i)
+        camera.WorldToView[i][i] = 1;
+    camera.WorldToView[3][0] = -5;
+    runner::d3d::layout::Light light = {};
+    light.Type = 2;
+    light.Diffuse = { 1, .5f, 0, 1 };
+    light.Position = { 5, 0, 3 };
+    light.Direction = { 0, 2, 0 };
+    light.Range = 42;
+    light.Theta = .4f;
+    light.Phi = .8f;
+    light.Attenuation = { 1, 0, 2 };
+    LightSet lights;
+    lights.Add(camera, light);
+    lights.Add(camera, light);
+    const auto& first = lights.Sources.front();
+    if (lights.Count != 1 || first.Position[0] != 0 || first.Position[3] != 30 || first.Cone[1] != 1 || std::abs(first.Cone[3] - std::cos(.4f)) > 1.e-5f || first.Shape[2] != 2)
+        return 1;
+    light.Position[2] = 4;
+    light.Phi = .1f;
+    lights.Add(camera, light);
+    light.Type = 3;
+    lights.Add(camera, light);
+    if (lights.Count != 1)
+        return 2;
+    light.Type = 1;
+    for (int i = 12; i > 0; --i)
+    {
+        light.Position[2] = float(i);
+        lights.Add(camera, light);
+    }
+    if (lights.Count != 8 || first.Position[2] != 1 || first.Cone[3] != -1 || lights.Sources.back().Position[2] != 7)
+        return 3;
+    lights.Add(camera, { 5, 0, 1.5f, 1 }, { 1, 1, 0, 4 });
+    if (first.Colour[0] != 4 || first.Shape[2] != 5)
+        return 4;
+
+    ParticleTracker tracker;
+    lights.Count = 0;
+    tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
+    tracker.Observe({ 5.25f, 0, 3, 2 }, { 0, 1, 0, 1 });
+    tracker.Resolve(.016f, camera, lights);
+    if (lights.Count != 1 || first.Position[0] != .125f || first.Colour[0] != .5f || first.Colour[1] != .5f)
+        return 5;
+    lights.Count = 0;
+    tracker.Resolve(.016f, camera, lights);
+    if (lights.Count)
+        return 6;
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        lights.Count = 0;
+        tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
+        tracker.Resolve(.016f, camera, lights);
+    }
+    lights.Count = 0;
+    tracker.Resolve(.06f, camera, lights);
+    if (lights.Count != 1 || std::abs(first.Colour[0] - std::exp(-1.f)) > 1.e-5f)
+        return 7;
+    lights.Count = 0;
+    tracker.Resolve(.1f, camera, lights);
+    if (lights.Count)
+        return 8;
+    tracker.Observe({ 5, 0, 3, 2 }, { 1, 1, 1, 1 });
+    tracker.Reset();
+    tracker.Resolve(.016f, camera, lights);
+    return lights.Count ? 9 : 0;
+}

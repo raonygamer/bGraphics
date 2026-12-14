@@ -41,7 +41,9 @@ namespace graphics::raster
         }
     }
 
-    Surfaces::Surfaces(runner::render::Renderer& recorder, const std::filesystem::path& path) :
+    Surfaces::Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path) :
+        machine(source),
+        cache(textures),
         directory(path),
         renderer(recorder)
     {
@@ -50,12 +52,16 @@ namespace graphics::raster
     void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
     {
         const bool reflective = options.Enhanced && options.Reflections > 0;
-        if (options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
+        if (options.HasLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
             return;
         // Handles and draw commands share the NV2A recorder. Join its outstanding batch before
         // switching programs. The backend retires the old objects after their completion fences.
         if (worker)
             worker->Finish();
+        if (options.HasLights() && !emitters)
+            emitters = std::make_unique<ParticleLighting>(machine, cache);
+        else if (!options.HasLights())
+            emitters.reset();
         const auto select = [&](bool wanted, ShaderHandle& program, const char* name)
         {
             if (wanted == bool(program))
@@ -91,6 +97,8 @@ namespace graphics::raster
     {
         frame = renderer.GetFrameIndex();
         active = view;
+        if (emitters)
+            emitters->Begin(frame, view.Time);
         surface = 0;
         const auto& settings = view.Shading;
         uniforms.Reflection = { settings.Reflections, settings.March, settings.Reach, 0 };
@@ -99,6 +107,12 @@ namespace graphics::raster
         for (int row = 0; row < 3; ++row)
             for (int i = 0; i < 4; ++i)
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
+    }
+
+    void Surfaces::Illuminate(LightSet& lights) noexcept
+    {
+        if (emitters && frame == renderer.GetFrameIndex())
+            emitters->Resolve(active.Camera, lights);
     }
 
     void Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level) noexcept
@@ -111,6 +125,11 @@ namespace graphics::raster
         const auto stride = p.Bindings[0].Stride;
         const auto src = p.Blend.SourceColor;
         const auto dst = p.Blend.DestinationColor;
+        if (emitters && !draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::One && key.Textures[0] == TextureKind::Normalized2D && Sprite(key, stride))
+        {
+            emitters->Capture(active.Camera, registers, draw);
+            return;
+        }
         ShaderHandle replacement;
         if (!draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::InverseSourceAlpha && key.Textures[0] == TextureKind::Normalized2D)
         {

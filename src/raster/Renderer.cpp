@@ -70,7 +70,7 @@ namespace graphics::raster
         VkImageView shadow = {};
         if (options.Enhanced && (options.CastsShadows() || options.Lights > 0))
         {
-            const auto rows = constants.Illuminate(camera, options, geometry);
+            const auto rows = constants.Illuminate(camera, options, geometry, atmosphere.Lights);
             if (!fallback && geometry && options.CastsShadows())
             {
                 try

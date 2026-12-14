@@ -3,7 +3,10 @@
 #include <foundry/Mod.hpp>
 #include <foundry/black/Display.hpp>
 #include <foundry/black/Game.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 #include <graphics/fsr/Upscaler.hpp>
+#include <runner/d3d/D3DLayout.hpp>
 #ifdef _WIN32
 #include <graphics/fsr/windows/Generation.hpp>
 #else
@@ -54,6 +57,19 @@ namespace graphics::scene
         const auto& caps = host.Renderer->GetCapabilities();
         if (caps.Backend != runner::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
             return;
+        // RenderWare has enabled this object's slots and has yet to clear them for the next draw.
+        constexpr foundry::game::CodeSite Lights[] = { { 0x00046E87, "83 3D ? ? ? ? 01 5E 74 72 A1 ? ? ? ? 0D 00 12 00 00" } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "local lights", Lights))
+            context.Hooks.HookInstruction(Lights[0].Address, [this](bjit::hook::InstructionContext&)
+            {
+                if (!lightCamera)
+                    return;
+                using namespace runner::d3d::layout;
+                const foundry::GPointer<const Device> device(Device::Instance);
+                for (auto address : device->Lights)
+                    if (const foundry::GPointer<const Light> light(address); light)
+                        enabled.Add(*lightCamera, *light);
+            });
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
             const auto* display = ((shading.Active() || shading.ChangesMaterials()) && CanShade()) || (requested.Active() && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
@@ -62,6 +78,11 @@ namespace graphics::scene
                 const auto* world = black::World::Get();
                 if (const auto view = scene::Camera::Capture(*display->Camera.Render); view && world)
                 {
+                    if (shading.HasLights())
+                    {
+                        enabled.Count = 0;
+                        lightCamera = view;
+                    }
                     const raster::View data = { *view, shading, world->Timer.Time };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
                 }
@@ -78,6 +99,8 @@ namespace graphics::scene
             if (mark)
                 select(Layer::Foreground);
             original(list);
+            if (lightCamera)
+                lightCamera.reset();
             if (mark)
                 select(Layer::World);
             if (alpha)
@@ -89,7 +112,7 @@ namespace graphics::scene
 #else
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
 #endif
-        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, directory / "raster");
+        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster");
         packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
         listening = true;
@@ -191,6 +214,11 @@ namespace graphics::scene
         if (bytes.size() != sizeof(Marker))
             return bytes;
         std::memcpy(packet.get(), bytes.data(), bytes.size());
+        if (!packet->ActorsReady && packet->Shading.HasLights())
+        {
+            atmosphere.Lights = packet->Atmosphere.Lights;
+            surfaces->Illuminate(atmosphere.Lights);
+        }
         packet->Atmosphere = atmosphere;
         atmosphere = {};
         return std::as_bytes(std::span(packet.get(), 1));
@@ -218,7 +246,12 @@ namespace graphics::scene
         submitted = frame;
         if (live)
             submittedActors = frame;
-        const Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
+        Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
+        if (!actorsReady && shading.HasLights())
+        {
+            marker.Atmosphere.Lights = enabled;
+            enabled.Count = 0;
+        }
         host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
     }
 

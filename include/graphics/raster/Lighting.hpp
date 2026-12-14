@@ -41,8 +41,9 @@ namespace graphics::raster
         /// @param camera Scene transform.
         /// @param options User-selected distance and resolution.
         /// @param geometry Active level units, if already loaded.
+        /// @param lights Lights from the draw stream, before level fixtures.
         /// @return Corresponding world-space to light-space projections.
-        Rows Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry);
+        Rows Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry, LightSet lights = {});
     };
 
     static_assert(sizeof(Lighting) == 69 * 16);
