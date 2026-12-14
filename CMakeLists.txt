@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.25)
+project(bGraphics VERSION 0.1.0 LANGUAGES C CXX)
+
+if(NOT TARGET bFoundry::SDK)
+    set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
+    set(RUNNER_MODS_DIR "${CMAKE_BINARY_DIR}/mods" CACHE PATH "Build packages here")
+    add_subdirectory("${BRUNNER_SOURCE_DIR}" bRunner EXCLUDE_FROM_ALL)
+    include("${BRUNNER_SOURCE_DIR}/packages/bFoundry/cmake/FoundryMod.cmake")
+endif()
+foundry_mods_dir(mods)
+set(package "${mods}/bgraphics")
+include(cmake/Inference.cmake)
+
+add_library(graphics STATIC
+    src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
+    src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
+target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
+target_compile_features(graphics PUBLIC cxx_std_23)
+# The upstream pre- and postprocessors use BGRA on Windows and RGBA elsewhere.
+target_compile_definitions(graphics PRIVATE BGRAPHICS_NETWORK_BGRA=$<BOOL:${WIN32}>)
+target_include_directories(graphics PUBLIC include)
+set_target_properties(graphics PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(NOT MSVC)
+    target_compile_options(graphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
+endif()
+
+add_library(bGraphics SHARED src/Mod.cpp src/Settings.cpp src/TextureSource.cpp src/Streaming.cpp src/upscale/Generation.cpp)
+target_link_libraries(bGraphics PRIVATE graphics)
+set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(NOT MSVC)
+    target_compile_options(bGraphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
+    target_link_options(bGraphics PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
+endif()
+foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2-9efd-1cf263771839
+    NAME bGraphics AUTHOR rydev DESCRIPTION "Lightmaps, anisotropy, reload blur and player-generated HD textures with Real-ESRGAN."
+    MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
+add_custom_command(TARGET bGraphics POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"
+        --format=zip mod.json "$<TARGET_FILE_NAME:bGraphics>" LICENSE assets
+    WORKING_DIRECTORY "${package}" VERBATIM)
+
+option(BGRAPHICS_BUILD_TESTS "Build bGraphics cache and material tests" ${PROJECT_IS_TOP_LEVEL})
+if(BGRAPHICS_BUILD_TESTS)
+    enable_testing()
+    add_executable(bGraphicsTests tests/CacheTest.cpp)
+    target_link_libraries(bGraphicsTests PRIVATE graphics)
+    add_test(NAME graphics-cache COMMAND bGraphicsTests)
+endif()

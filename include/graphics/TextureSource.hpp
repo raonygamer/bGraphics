@@ -1,0 +1,101 @@
+#pragma once
+
+#include <graphics/upscale/Cache.hpp>
+
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <unordered_set>
+
+namespace graphics
+{
+    /// Supplies baked-lighting overrides and player-generated images. Only the worker touches files.
+    class TextureSource final : public runner::nv2a::TextureProvider
+    {
+    public:
+        /// @param source Mounted game disc.
+        /// @param destination GPU-side texture cache.
+        /// @param package Mod directory.
+        /// @param data Writable mod data directory.
+        TextureSource(const runner::Disc& source, runner::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data);
+        /// Detaches from drawing before waiting for an in-flight inference.
+        ~TextureSource();
+        /// @param baked Whether to sample original lightmaps.
+        /// @param enhanced Whether to stream generated images.
+        /// @param settings Active recipe.
+        void Configure(bool baked, bool enhanced, const upscale::Options& settings);
+        /// Starts or resumes generation without waiting for any network or disc access.
+        void Generate();
+        /// Requests cancellation at the next image boundary.
+        void Stop();
+        /// Removes generated files from this mod's texture directory.
+        void Clear();
+        /// @return Task or cached image count for the settings page.
+        std::string Status() const;
+        /// @return Whether a generation or deletion is pending or running.
+        bool IsBusy() const;
+        /// Resolves one cached title image without waiting on the worker.
+        /// @param format Encoded Xbox format and dimensions.
+        /// @param hash Full native content fingerprint.
+        /// @param current ID still bound by the GPU, or zero.
+        /// @return A matching staged image, the resident ID, or the native fallback.
+        runner::nv2a::TextureChoice Resolve(std::uint32_t format, std::uint64_t hash, std::uint64_t current) noexcept override;
+
+    private:
+        /// Work for one recipe. All other actions are read-only lookups.
+        enum class Task
+        {
+            Idle,     ///< Wait for a cache read.
+            Generate, ///< Produce missing images.
+            Clear     ///< Remove the player's generated files.
+        };
+
+        /// A decoded image awaiting the next draw that samples this hash.
+        struct Upload
+        {
+            std::uint64_t Hash;                                      ///< Source fingerprint.
+            std::shared_ptr<const runner::nv2a::TextureImage> Image; ///< Validated upload data.
+        };
+
+        /// @param stop Shutdown token.
+        void Run(std::stop_token stop);
+        /// Services an immutable recipe until the player changes it.
+        /// @param stop Shutdown token.
+        /// @param version ID to discard stale work after changing settings.
+        /// @param settings Snapshot of inference parameters.
+        void Serve(std::stop_token stop, std::uint64_t version, const upscale::Options& settings);
+        /// Reads one requested DDS without holding the queue lock.
+        /// @param cache Active recipe.
+        /// @param hash Requested texture.
+        /// @param version Active recipe ID.
+        void Read(const upscale::Cache& cache, std::uint64_t hash, std::uint64_t version);
+        /// Discards old content and wakes the worker. Caller owns the mutex.
+        void Reset();
+        const runner::Disc& disc;                                        ///< Disc lives through Stop.
+        runner::nv2a::TextureCache& gpu;                                 ///< GPU cache receiving images.
+        const std::filesystem::path models;                              ///< Compute assets.
+        const std::filesystem::path root;                                ///< Per-player generated images.
+        const std::shared_ptr<const runner::nv2a::TextureImage> neutral; ///< Flat four-channel baked light response.
+        assets::Catalog catalog;                                         ///< Published once, never changed while visible.
+        std::atomic<bool> indexed = false;                               ///< Release after the last catalog mutation.
+        std::atomic<bool> lightmaps = true;                              ///< Runtime toggle.
+        std::atomic<bool> hd = false;                                    ///< Use cached images.
+        mutable std::mutex mutex;                                        ///< Protects the work queue, recipe and display state.
+        std::condition_variable_any wake;                                ///< Work, cancellation and timeout notifications.
+        std::uint64_t revision = 1;                                      ///< Wakes the worker for a new index, recipe or action.
+        std::uint64_t epoch = 2;                                         ///< Recipe ID. One is the neutral texel.
+        upscale::Options options;                                        ///< Next generation settings.
+        Task task = Task::Idle;                                          ///< Player request.
+        bool cancel = false;                                             ///< Finish current texture without starting another.
+        std::string status;                                              ///< Progress or failure reason.
+        std::size_t total = 0;                                           ///< Number of eligible entries.
+        std::unordered_set<std::uint64_t> available;                     ///< Present files for the current recipe.
+        std::deque<std::uint64_t> requests;                              ///< Deduplicated, bounded read queue.
+        std::deque<Upload> uploads;                                      ///< Bounded by staging bytes.
+        std::size_t staged = 0;                                          ///< Number of staged pixels.
+        std::size_t overrides = 0;                                       ///< Lightmap substitutions on the GPU thread.
+        std::size_t replacements = 0;                                    ///< HD images submitted on the GPU thread.
+        std::jthread worker;                                             ///< Last member so all state survives termination.
+    };
+}

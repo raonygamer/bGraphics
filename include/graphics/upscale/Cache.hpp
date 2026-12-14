@@ -1,0 +1,34 @@
+#pragma once
+#include <graphics/upscale/Engine.hpp>
+#include <runner/nv2a/TextureCache.hpp>
+
+/// Player-generated files and GPU inference.
+namespace graphics::upscale
+{
+    /// A BC7 or lossless BGRA8 DDS cache. All file operations run on workers.
+    class Cache
+    {
+    public:
+        /// @param root Per-mod cache root.
+        /// @param settings Generation recipe.
+        Cache(const std::filesystem::path& root, const Options& settings);
+        /// @param surface Source texture.
+        /// @return True for a complete, compatible DDS mip chain.
+        bool Contains(const assets::Surface& surface) const;
+        /// @param surface Source texture.
+        /// @return Validated replacement pixels, empty on a missing or malformed cache entry.
+        std::shared_ptr<const runner::nv2a::TextureImage> Load(const assets::Surface& surface) const;
+        /// Builds and publishes the mip chain atomically.
+        /// @param surface Disc dimensions and native mip count.
+        /// @param pixels Enlarged BGRA base level.
+        /// @return True after the complete file was renamed into place.
+        bool Write(const assets::Surface& surface, Pixels pixels) const;
+
+    private:
+        /// @param surface Indexed content.
+        /// @return Its DDS path for this recipe.
+        std::filesystem::path File(const assets::Surface& surface) const;
+        std::filesystem::path directory; ///< Per-recipe subdirectory.
+        Options options;                 ///< Determines output shape.
+    };
+}

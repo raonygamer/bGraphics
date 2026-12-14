@@ -1,0 +1,91 @@
+# The same upstream ncnn, shaders and weights used by blackout-texture-upscaler.
+include(FetchContent)
+set(esrgan "${CMAKE_CURRENT_SOURCE_DIR}/vendor/Real-ESRGAN-ncnn-vulkan")
+if(NOT EXISTS "${esrgan}/src/ncnn/glslang/CMakeLists.txt")
+    message(FATAL_ERROR "Initialize Real-ESRGAN, ncnn and glslang as described in README.md")
+endif()
+set(BGRAPHICS_MODELS_URL "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" CACHE STRING "Upstream model archive or local copy")
+FetchContent_Declare(esrgan_models URL "${BGRAPHICS_MODELS_URL}"
+    URL_HASH SHA256=e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE SOURCE_SUBDIR none)
+FetchContent_Declare(bc7enc GIT_REPOSITORY https://github.com/richgel999/bc7enc.git
+    GIT_TAG f66c2e489b07138f2673a2fb3d27c1aa1d565c48 SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(esrgan_models bc7enc)
+add_library(compression STATIC "${bc7enc_SOURCE_DIR}/bc7enc.c")
+set_target_properties(compression PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(compression SYSTEM PUBLIC "${bc7enc_SOURCE_DIR}")
+configure_file("${bc7enc_SOURCE_DIR}/LICENSE" "${package}/assets/licenses/bc7enc.txt" COPYONLY)
+function(add_inference_backend)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    set(CMAKE_WARN_DEPRECATED OFF)
+    foreach(option NCNN_VULKAN NCNN_VULKAN_ONLINE_SPIRV)
+        set(${option} ON)
+    endforeach()
+    foreach(option NCNN_INSTALL_SDK NCNN_PIXEL_ROTATE NCNN_PIXEL_AFFINE NCNN_PIXEL_DRAWING NCNN_BUILD_BENCHMARK NCNN_BUILD_TESTS NCNN_BUILD_TOOLS
+            NCNN_BUILD_EXAMPLES NCNN_OPENMP NCNN_PYTHON NCNN_C_API NCNN_DISABLE_RTTI NCNN_DISABLE_EXCEPTION NCNN_RUNTIME_CPU NCNN_AVX2 NCNN_AVX NCNN_FMA
+            NCNN_F16C NCNN_XOP NCNN_AVX512 NCNN_AVXVNNI ENABLE_GLSLANG_BINARIES ENABLE_HLSL ENABLE_CTEST BUILD_TESTING)
+        set(${option} OFF)
+    endforeach()
+    set(SKIP_GLSLANG_INSTALL ON)
+    # the layers the Real-ESRGAN networks use
+    set(layers absval argmax batchnorm bias bnll concat convolution crop deconvolution dropout eltwise elu embed exp flatten innerproduct input log lrn
+        memorydata mvn pooling power prelu proposal reduction relu reshape roipooling scale sigmoid slice softmax split spp tanh threshold binaryop unaryop
+        convolutiondepthwise padding squeezenet expanddims normalize permute priorbox detectionoutput interp deconvolutiondepthwise shufflechannel
+        instancenorm clip reorg yolodetectionoutput quantize dequantize yolov3detectionoutput psroipooling roialign packing requantize cast hardsigmoid
+        selu hardswish noop pixelshuffle deepcopy mish statisticspooling swish gemm groupnorm layernorm softplus)
+    set(used concat convolution crop eltwise flatten innerproduct input prelu relu split binaryop padding interp packing cast pixelshuffle)
+    foreach(layer IN LISTS layers)
+        if(layer IN_LIST used)
+            set(WITH_LAYER_${layer} ON)
+        else()
+            set(WITH_LAYER_${layer} OFF)
+        endif()
+    endforeach()
+    add_subdirectory("${esrgan}/src/ncnn" "${CMAKE_CURRENT_BINARY_DIR}/ncnn" EXCLUDE_FROM_ALL SYSTEM)
+endfunction()
+add_inference_backend()
+# ncnn takes both <intrin.h> and <cpuid.h> from clang, whose macro then hides the intrinsic it calls under _MSC_VER;
+# keeping <cpuid.h> out leaves the Microsoft one
+if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_compile_definitions(ncnn PRIVATE __CPUID_H)
+endif()
+
+find_program(glslang_validator NAMES glslangValidator HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin" NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+set(shader_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+file(MAKE_DIRECTORY "${shader_directory}")
+set(shader_headers)
+foreach(shader realesrgan_preproc realesrgan_postproc realesrgan_preproc_tta realesrgan_postproc_tta)
+    foreach(variant "" _fp16s _int8s)
+        set(definitions)
+        if(variant STREQUAL _fp16s)
+            set(definitions -DNCNN_fp16_storage=1)
+        elseif(variant STREQUAL _int8s)
+            set(definitions -DNCNN_fp16_storage=1 -DNCNN_int8_storage=1)
+        endif()
+        set(header "${shader_directory}/${shader}${variant}.spv.hex.h")
+        add_custom_command(OUTPUT "${header}"
+            COMMAND "${glslang_validator}" ${definitions} -V -s -x -o "${header}" "${esrgan}/src/${shader}.comp"
+            DEPENDS "${esrgan}/src/${shader}.comp" VERBATIM)
+        list(APPEND shader_headers "${header}")
+    endforeach()
+endforeach()
+
+add_library(inference STATIC "${esrgan}/src/realesrgan.cpp" ${shader_headers})
+set_target_properties(inference PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 17)
+target_include_directories(inference SYSTEM PUBLIC "${esrgan}/src")
+target_include_directories(inference PRIVATE "${shader_directory}")
+target_link_libraries(inference PUBLIC ncnn)
+foreach(model realesrgan-x4plus realesrgan-x4plus-anime realesr-animevideov3-x2 realesr-animevideov3-x3 realesr-animevideov3-x4)
+    foreach(ext param bin)
+        configure_file("${esrgan_models_SOURCE_DIR}/models/${model}.${ext}" "${package}/assets/models/${model}.${ext}" COPYONLY)
+    endforeach()
+endforeach()
+configure_file(assets/licenses/Real-ESRGAN-models.txt "${package}/assets/licenses/Real-ESRGAN-models.txt" COPYONLY)
+configure_file("${esrgan}/LICENSE" "${package}/assets/licenses/Real-ESRGAN-ncnn-vulkan.txt" COPYONLY)
+configure_file("${esrgan}/src/ncnn/LICENSE.txt" "${package}/assets/licenses/ncnn.txt" COPYONLY)
+configure_file("${esrgan}/src/ncnn/glslang/LICENSE.txt" "${package}/assets/licenses/glslang.txt" COPYONLY)
+configure_file(assets/licenses/Vulkan-Headers.txt "${package}/assets/licenses/Vulkan-Headers.txt" COPYONLY)
+configure_file(LICENSE "${package}/LICENSE" COPYONLY)

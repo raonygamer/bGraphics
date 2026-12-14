@@ -1,0 +1,43 @@
+#pragma once
+
+#include <graphics/TextureSource.hpp>
+
+#include <chrono>
+#include <foundry/ui/options/ModSettingsPage.hpp>
+#include <runner/render/DrawTypes.hpp>
+
+namespace graphics
+{
+    /// The bFoundry settings page and its task controls.
+    class Settings
+    {
+    public:
+        /// @param context bFoundry registration and data directories.
+        /// @param source Texture worker owned by this mod.
+        /// @param supportsBlur Whether both code sites matched this title.
+        Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur);
+        /// @return Whether the original transient blur should run.
+        bool IsBlurEnabled() const;
+        /// @param sampler Original filter description for a cached title image.
+        /// @param levels Available mip chain length.
+        static void Filter(runner::render::SamplerDescription& sampler, std::uint32_t levels) noexcept;
+
+    private:
+        /// Copies player preferences to the worker as a single recipe.
+        void Apply();
+        /// @param row Setting definition index.
+        /// @return Whether it can be used in the current state.
+        bool IsAvailable(std::size_t row) const;
+        /// @param row Action or status definition index.
+        /// @return Current progress or confirmation text.
+        std::string Describe(std::size_t row) const;
+        /// @param row Action chosen in the menu.
+        void Activate(std::size_t row);
+        TextureSource& textures;                                 ///< Outlives the page.
+        bool supportsBC7;                                        ///< Active backend accepts compressed uploads.
+        float maxFilter;                                         ///< Device sampling limit.
+        bool hasBlur;                                            ///< Instruction sites present.
+        std::chrono::steady_clock::time_point confirmUntil = {}; ///< Second press deadline for deletion.
+        foundry::ui::options::ModSettingsPage page;              ///< Owns the rows and persistent values.
+    };
+}

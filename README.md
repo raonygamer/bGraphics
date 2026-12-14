@@ -1,0 +1,54 @@
+# bGraphics
+
+bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
+
+## Install
+
+Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 60. In **Mods**, choose **Import** and select `bgraphics@0.1.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+
+The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Settings are under **Options → Mod Settings → bGraphics**.
+
+## Generate textures
+
+1. For a quick first pass choose **Real-ESRGAN → Anime Video V3 → 2X**. The default **X4 Plus** model is substantially slower. Its 2× and 3× outputs also use the 4× network, followed by reduction.
+2. Choose **Generate HD Textures**. The progress row counts complete textures for the current settings. You can play while generation runs. **Stop Generating** finishes the current image. Choose Generate again to resume, including after restarting the game.
+3. Switch **HD Textures** off and on to compare with the originals. This keeps the files. To remove all generated variants choose **Clear HD Cache** twice within four seconds.
+
+The generation worker reads the same disc image or extracted folder as bRunner. It checks material bindings across containers before enlarging diffuse surfaces. Reflection masks use separate alpha correction. Unknown images, lightmaps and reflection maps retain their native detail. When an image is shared, a protected use excludes it from generation.
+
+Completed images are published individually. Until a validated mip chain is ready, the title's own texture stays available. The GPU consumes the cached format directly. No inference runs on the draw thread.
+
+## Controls
+
+| Control | Effect |
+| --- | --- |
+| Lightmaps | On by default. Off substitutes a uniform lighting input on surfaces identified exclusively as lightmaps. Other lighting and effects remain active. |
+| Reload blur | On by default. Available when the mod verifies both release-specific code sites. |
+| Anisotropy | Original by default. Applies the selected ratio up to the device limit on linearly minified, mipmapped title textures. |
+| Real-ESRGAN | Select the general, anime or fast video model, output scale and optional eight-pass self-ensemble. |
+| Cache | BC7 when supported, otherwise lossless BGRA8. Choose compression quality and whether to extend the chain to one texel. |
+| Restoration | Control how much of the original colour, alpha and reflection masks is restored after enlargement. |
+| Generation | Choose GPU, tile size, rest between images and compression worker count. A rest of 100% waits for the preceding image's processing time, up to two seconds. |
+
+The per-mod data directory holds `settings.json` and `textures/`. Changing a model, scale, correction, mip or compression option selects the corresponding cache. Switching back reuses existing files. Scheduling changes share the same cache. **Restore Defaults** keeps generated files.
+
+## Build
+
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Place a recursive bRunner checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+
+```sh
+git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan
+git -C vendor/Real-ESRGAN-ncnn-vulkan -c url.https://github.com/.insteadOf=git@github.com: submodule update --init src/ncnn
+git -C vendor/Real-ESRGAN-ncnn-vulkan/src/ncnn submodule update --init glslang
+cmake --preset linux-release
+cmake --build --preset linux-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+ctest --test-dir out/build/linux-release --output-on-failure
+bash tools/format.sh --check
+doxygen Doxyfile
+```
+
+The Windows preset is `windows-release`. Use the matching bRunner toolchain and Vulkan SDK. CMake downloads the pinned bc7enc source and checks the upstream weight archive by SHA-256. `BGRAPHICS_MODELS_URL` also accepts a local copy of that archive. The [build recipe](cmake/Inference.cmake) packages five models and the associated licenses. The build produces a platform-specific archive in the preset build directory and a loose mod in the bFoundry mods output directory.
+
+## Source and licenses
+
+The [disc catalog](src/assets/Catalog.cpp), [generation worker](src/Streaming.cpp), [texture provider](src/TextureSource.cpp) and [settings](src/Settings.cpp) belong to this module. The material classification, reconstruction and compression paths build on the former Blackout runtime and texture upscaler. The mod is [GPL-3.0-only](LICENSE). The package includes license notices for Real-ESRGAN weights, Real-ESRGAN-ncnn-vulkan, ncnn, glslang, Vulkan-Headers and bc7enc under `assets/licenses/`.

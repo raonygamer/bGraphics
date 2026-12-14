@@ -1,0 +1,12 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {"name": "linux-release", "generator": "Ninja", "binaryDir": "${sourceDir}/out/build/${presetName}",
+         "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"}},
+        {"name": "windows-release", "inherits": "linux-release"}
+    ],
+    "buildPresets": [
+        {"name": "linux-release", "configurePreset": "linux-release"},
+        {"name": "windows-release", "configurePreset": "windows-release"}
+    ]
+}
