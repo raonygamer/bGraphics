@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.2.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.2.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
@@ -23,6 +23,7 @@ Completed images are published individually. Until a validated mip chain is read
 | Control | Effect |
 | --- | --- |
 | Lightmaps | On by default. Off replaces each baked lighting atlas with its own mean colour and intensity, excluding unused texels. Other lighting and effects remain active. |
+| Draw Distance | Game default or 2×, 4×, 8×, 12× and 16×. Scales object, character and particle visibility. Scene initialization expands the draw queues for longer distances. |
 | Reload blur | On by default. Available when the mod verifies both release-specific code sites. |
 | Anisotropic Filtering | Game default at startup. Applies the selected ratio up to the device limit on linearly minified, mipmapped title textures. |
 | Network | Select the general, anime or fast video model, output scale and optional eight-pass self-ensemble. |

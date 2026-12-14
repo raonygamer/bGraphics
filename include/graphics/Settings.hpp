@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/TextureSource.hpp>
+#include <graphics/visibility/Visibility.hpp>
 
 #include <chrono>
 #include <foundry/ui/options/ModSettingsPage.hpp>
@@ -33,6 +34,7 @@ namespace graphics
         std::string Describe(std::size_t row) const;
         /// @param row Action chosen in the menu.
         void Activate(std::size_t row);
+        visibility::Visibility visibility;                       ///< Owns title visibility probes.
         TextureSource& textures;                                 ///< Outlives the page.
         bool supportsBC7;                                        ///< Active backend accepts compressed uploads.
         float maxFilter;                                         ///< Device sampling limit.

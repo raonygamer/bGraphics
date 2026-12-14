@@ -16,6 +16,7 @@ namespace graphics
         /// Stable order of the definitions furnished to the shared options page.
         enum Setting : std::size_t
         {
+            Distance,    ///< Scene and particle visibility range.
             Anisotropy,  ///< Mipmapped sampling.
             Blur,        ///< Reload post-effect.
             Lightmaps,   ///< Baked light contrast.
@@ -58,6 +59,7 @@ namespace graphics
             for (unsigned ratio = 2; ratio <= 16 && ratio <= limit; ratio *= 2)
                 filters.push_back(std::to_string(ratio) + "X");
             return {
+                Row::Choice("draw_distance", "DRAW DISTANCE", { "GAME DEFAULT", "2X", "4X", "8X", "12X", "16X" }),
                 Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
                 Row::Toggle("reload_blur", "RELOAD BLUR", true),
                 Row::Toggle("lightmaps", "LIGHTMAPS", true),
@@ -92,6 +94,7 @@ namespace graphics
     }
 
     Settings::Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur) :
+        visibility(context),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
@@ -117,6 +120,7 @@ namespace graphics
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
         graphics->Add(page.MakeRow(Anisotropy), 50);
+        graphics->Add(page.MakeRow(Distance), 51);
         graphics->Add(page.MakeRow(Blur), 52);
         graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, End), 60);
         graphics->Add(page.MakeRow(Lightmaps), 90);
@@ -136,6 +140,8 @@ namespace graphics
 
     void Settings::Apply()
     {
+        constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
+        visibility.SetDistance(Distances[page.Value(Distance)]);
         constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
         constexpr std::uint32_t Workers[] = { 0, 1, 2, 4, 8 };
         Filtering.store(static_cast<std::uint8_t>(1u << page.Value(Anisotropy)), std::memory_order_relaxed);
@@ -165,6 +171,8 @@ namespace graphics
     {
         if (row == State)
             return true;
+        if (row == Distance)
+            return visibility.IsSupported();
         if (row == Anisotropy)
             return maxFilter >= 2;
         if (row == Format && !supportsBC7)
