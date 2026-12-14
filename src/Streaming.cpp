@@ -8,8 +8,49 @@
 
 namespace graphics
 {
+    void TextureSource::Flatten(std::stop_token stop)
+    {
+        std::size_t file = catalog.Entries().size();
+        std::vector<std::byte> bytes;
+        for (const auto& surface : catalog.Entries())
+        {
+            if (stop.stop_requested())
+                return;
+            if (surface.Roles != assets::Lightmap)
+                continue;
+            if (bytes.empty() || file != surface.File)
+            {
+                file = surface.File;
+                bytes = disc.ReadFile(catalog.Path(file));
+            }
+            const auto mean = assets::Catalog::AverageLighting(assets::Catalog::Decode(bytes, surface));
+            if (!mean)
+                continue;
+            constexpr unsigned Side = 4;
+            runner::nv2a::TextureImage image = { { Side, Side }, 1, std::vector<std::uint32_t>(Side * Side, mean) };
+            lighting.emplace(surface.Hash, std::make_shared<runner::nv2a::TextureImage>(std::move(image)));
+        }
+        flatReady = true;
+        gpu.Invalidate();
+        foundry::Logger::Info("Averaged {} baked lighting atlases", lighting.size());
+    }
+
     void TextureSource::Run(std::stop_token stop)
     {
+        std::error_code scanError;
+        std::uintmax_t used = 0;
+        for (std::filesystem::recursive_directory_iterator it(root, scanError), end; !scanError && it != end; it.increment(scanError))
+        {
+            if (stop.stop_requested())
+                return;
+            if (it->path().extension() == ".dds")
+            {
+                const auto bytes = it->file_size(scanError);
+                if (!scanError)
+                    used += bytes;
+            }
+        }
+        diskBytes = used;
         std::uint64_t version = 0;
         while (!stop.stop_requested())
         {
@@ -38,10 +79,14 @@ namespace graphics
                         ++revision;
                         foundry::Logger::Warn("Cache deletion failed: {}", error.message());
                     }
-                    status = error ? "CLEAR FAILED" : "CLEARED";
+                    else
+                        diskBytes = 0;
+                    status = error ? "CLEAR FAILED" : "";
+                    if (!lightmaps && !flatReady)
+                        ++revision;
                     continue;
                 }
-                if (!generate && lightmaps && (!hd || !std::filesystem::is_directory(root)))
+                if (!generate && lightmaps && !diskBytes)
                     continue;
                 if (!indexed)
                 {
@@ -49,7 +94,7 @@ namespace graphics
                         std::lock_guard guard(mutex);
                         if (version != revision)
                             continue;
-                        status = "INDEXING DISC";
+                        status = "READING THE DISC";
                     }
                     if (!catalog.Scan(disc, stop))
                         throw std::runtime_error("DISC INDEX FAILED");
@@ -132,7 +177,7 @@ namespace graphics
         {
             const auto pending = [&]
             {
-                return version != revision || !requests.empty() || cancel;
+                return version != revision || !requests.empty() || cancel || (!lightmaps && !flatReady);
             };
             if (task == Task::Idle)
                 wake.wait(lock, stop, pending);
@@ -140,6 +185,13 @@ namespace graphics
                 wake.wait_until(lock, stop, next, pending);
             if (stop.stop_requested() || version != revision)
                 break;
+            if (!lightmaps && !flatReady)
+            {
+                lock.unlock();
+                Flatten(stop);
+                lock.lock();
+                continue;
+            }
             if (cancel || (available.size() == eligible && task == Task::Generate))
             {
                 cancel = false;
@@ -183,11 +235,19 @@ namespace graphics
                 job = std::make_unique<upscale::Generation>(disc, catalog);
                 error = job->Start(models, settings);
             }
+            const auto previous = cache.Size(entry);
             const auto start = Clock::now();
             if (error.empty() && !stop.stop_requested())
                 error = job->Generate(entry, cache);
             const auto end = Clock::now();
-            next = end + std::min<Clock::duration>(end - start, std::chrono::seconds(2)) * settings.Rest / 100;
+            next = end;
+            if (settings.Background)
+                next += std::min<Clock::duration>(end - start, std::chrono::seconds(2)) * settings.Rest / 100;
+            if (error.empty())
+            {
+                const auto bytes = diskBytes.load();
+                diskBytes = bytes - std::min(previous, bytes) + cache.Size(entry);
+            }
             if (stop.stop_requested())
                 return;
             if (!error.empty())

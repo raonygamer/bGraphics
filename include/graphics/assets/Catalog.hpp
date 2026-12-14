@@ -59,6 +59,11 @@ namespace graphics::assets
             return files.at(file);
         }
 
+        /// Computes the mean BGRA coefficients of a single baked lighting atlas.
+        /// @param pixels Original base level, with unused space cleared to zero.
+        /// @return Rounded coefficients or zero when the atlas is empty.
+        static std::uint32_t AverageLighting(std::span<const std::uint32_t> pixels) noexcept;
+
         /// Decodes only the original base level on the generation worker.
         /// @param bytes File containing the image.
         /// @param surface Validated image location.

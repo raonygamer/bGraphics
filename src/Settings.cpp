@@ -1,4 +1,8 @@
+#include <format>
 #include <foundry/Mod.hpp>
+#include <foundry/Runtime.hpp>
+#include <foundry/ui/options/OptionCatalog.hpp>
+#include <foundry/ui/options/SharedPages.hpp>
 #include <graphics/Settings.hpp>
 #include <runner/render/Renderer.hpp>
 
@@ -12,34 +16,36 @@ namespace graphics
         /// Stable order of the definitions furnished to the shared options page.
         enum Setting : std::size_t
         {
-            Lightmaps,   ///< Baked lighting.
-            Blur,        ///< Transient post-effect.
-            UseHD,       ///< Generated texture streaming.
-            Progress,    ///< Current job state.
-            Generate,    ///< Resume the selected recipe.
-            Stop,        ///< Stop after one image.
-            Clear,       ///< Delete generated files.
-            Defaults,    ///< Restore saved options.
-            Anisotropy,  ///< Filter ratio.
-            Network,     ///< Network subpage.
-            Model,       ///< Weight selection.
-            Scale,       ///< Target enlargement.
-            Augment,     ///< Self-ensemble.
-            Cache,       ///< Cache subpage.
+            Anisotropy,  ///< Mipmapped sampling.
+            Blur,        ///< Reload post-effect.
+            Lightmaps,   ///< Baked light contrast.
+            State,       ///< Texture generation status.
+            Generate,    ///< Start or resume the current recipe.
+            Stop,        ///< Stop at the next image boundary.
+            Clear,       ///< Remove all cache variants.
+            UseHD,       ///< Use player-generated textures.
+            Defaults,    ///< Reset the upscaler settings.
+            Network,     ///< Model selection page.
+            Scale,       ///< Output ratio.
+            Model,       ///< Network weights.
+            Augment,     ///< Eight-pass inference.
+            Fidelity,    ///< Correction page.
+            Colour,      ///< Colour residual strength.
+            Passes,      ///< Number of colour corrections.
+            Mask,        ///< Reflective mask residual strength.
+            MaskPasses,  ///< Number of reflective mask corrections.
+            Alpha,       ///< Other alpha residual strength.
+            Cache,       ///< Cache page.
             Format,      ///< DDS encoding.
-            Effort,      ///< BC7 search depth.
-            FullMips,    ///< Mip tail selection.
-            Fidelity,    ///< Correction subpage.
-            Colour,      ///< RGB residual weight.
-            Passes,      ///< Correction iterations.
-            Alpha,       ///< Ordinary alpha weight.
-            Mask,        ///< Reflection alpha weight.
-            MaskPasses,  ///< Reflection correction iterations.
-            Performance, ///< Performance subpage.
-            Tile,        ///< Tile size.
+            Effort,      ///< BC7 quality.
+            FullMips,    ///< Mip tail.
+            Performance, ///< Worker scheduling page.
             Device,      ///< Compute device.
-            Rest,        ///< Background scheduling.
-            Threads      ///< Compressor worker limit.
+            Load,        ///< Background or full throughput.
+            Rest,        ///< Proportion of work time to wait.
+            Tile,        ///< Network tile size.
+            Threads,     ///< Compressor worker count.
+            End          ///< Upper bound of the texture page.
         };
 
         /// @param limit Hardware filtering limit.
@@ -48,37 +54,39 @@ namespace graphics
         std::vector<foundry::ui::options::ModSetting> Definitions(float limit, bool supported)
         {
             using Row = foundry::ui::options::ModSetting;
-            std::vector<std::string> filters = { "ORIGINAL" };
-            for (unsigned ratio = 2; ratio <= 16 && ratio <= limit; ratio *= 2) filters.push_back(std::to_string(ratio) + "X");
+            std::vector<std::string> filters = { "GAME DEFAULT" };
+            for (unsigned ratio = 2; ratio <= 16 && ratio <= limit; ratio *= 2)
+                filters.push_back(std::to_string(ratio) + "X");
             return {
-                Row::Toggle("lightmaps", "LIGHTMAPS", true),
+                Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
                 Row::Toggle("reload_blur", "RELOAD BLUR", true),
-                Row::Toggle("use_hd", "HD TEXTURES", true),
-                Row::Status("progress", "TEXTURES"),
-                Row::Action("generate", "GENERATE HD TEXTURES"),
-                Row::Action("stop", "STOP GENERATING"),
-                Row::Action("clear", "CLEAR HD CACHE"),
+                Row::Toggle("lightmaps", "LIGHTMAPS", true),
+                Row::Status("progress", "STATE"),
+                Row::Action("generate", "GENERATE"),
+                Row::Action("stop", "STOP"),
+                Row::Action("clear", "DELETE CACHE"),
+                Row::Toggle("use_hd", "USE UPSCALED TEXTURES", true),
                 Row::Action("defaults", "RESTORE DEFAULTS"),
-                Row::Choice("anisotropy", "ANISOTROPY", std::move(filters)),
-                Row::Tab("network", "REAL-ESRGAN"),
-                Row::Choice("model", "MODEL", { "X4 PLUS", "X4 PLUS ANIME", "ANIME VIDEO V3" }),
-                Row::Choice("scale", "OUTPUT SCALE", { "2X", "3X", "4X" }, 2),
-                Row::Toggle("augment", "SELF ENSEMBLE"),
+                Row::Tab("network", "NETWORK"),
+                Row::Choice("scale", "SCALE", { "2X", "3X", "4X" }, 2),
+                Row::Choice("model", "MODEL", { "GENERAL", "ANIME", "FAST" }),
+                Row::Toggle("augment", "EXTRA PASSES"),
+                Row::Tab("fidelity", "FIDELITY"),
+                Row::Range("colour", "COLOUR MERGE", 75, 0, 100, 5, "%"),
+                Row::Range("passes", "COLOUR PASSES", 2, 1, 5),
+                Row::Range("mask", "REFLECTION MERGE", 100, 0, 100, 5, "%"),
+                Row::Range("mask_passes", "REFLECTION PASSES", 3, 1, 5),
+                Row::Range("alpha", "OTHER ALPHA MERGE", 0, 0, 100, 5, "%"),
                 Row::Tab("cache", "CACHE"),
                 Row::Choice("format", "FORMAT", { "BC7", "LOSSLESS" }, supported ? 0 : 1),
                 Row::Choice("compression", "BC7 QUALITY", { "FAST", "NORMAL", "BEST" }, 1),
-                Row::Toggle("full_mips", "FULL MIP CHAIN"),
-                Row::Tab("fidelity", "RESTORATION"),
-                Row::Range("colour", "COLOUR", 75, 0, 100, 5, "%"),
-                Row::Range("passes", "PASSES", 2, 1, 5),
-                Row::Range("alpha", "ALPHA", 0, 0, 100, 5, "%"),
-                Row::Range("mask", "REFLECTION MASK", 100, 0, 100, 5, "%"),
-                Row::Range("mask_passes", "MASK PASSES", 3, 1, 5),
-                Row::Tab("performance", "GENERATION"),
+                Row::Toggle("full_mips", "MIPS"),
+                Row::Tab("performance", "PERFORMANCE"),
+                Row::Choice("device", "GPU", { "AUTO", "FIRST", "SECOND", "THIRD" }),
+                Row::Choice("load", "GPU USE", { "BACKGROUND", "FULL" }),
+                Row::Range("rest", "BACKGROUND REST", 100, 0, 400, 25, "%"),
                 Row::Choice("tile", "TILE SIZE", { "AUTO", "32", "64", "100", "200" }),
-                Row::Choice("device", "COMPUTE GPU", { "AUTO", "0", "1", "2", "3", "4", "5", "6", "7" }),
-                Row::Range("rest", "REST TIME", 100, 0, 400, 25, "%"),
-                Row::Choice("threads", "COMPRESSION THREADS", { "AUTO", "1", "2", "4", "8" })
+                Row::Choice("threads", "COMPRESSION THREADS", { "AUTO", "1", "2", "4", "8" }),
             };
         }
     }
@@ -88,7 +96,7 @@ namespace graphics
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
-        page(context, "BGRAPHICS", Definitions(maxFilter, supportsBC7), [this](std::size_t)
+        page(context, Definitions(maxFilter, supportsBC7), [this](std::size_t)
     {
         Apply();
     }, { [this](std::size_t row)
@@ -100,8 +108,18 @@ namespace graphics
     }, [this](std::size_t row)
     {
         Activate(row);
+    }, [this](std::size_t row)
+    {
+        return row == Generate ? textures.GetProgress() : -1.f;
     } })
     {
+        namespace pages = foundry::ui::options::pages;
+        auto& catalog = foundry::GetRuntime().GetOptions();
+        const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
+        graphics->Add(page.MakeRow(Anisotropy), 50);
+        graphics->Add(page.MakeRow(Blur), 52);
+        graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, End), 60);
+        graphics->Add(page.MakeRow(Lightmaps), 90);
         Apply();
     }
 
@@ -137,6 +155,7 @@ namespace graphics
             .Alpha = page.Value(Alpha),
             .Tile = Sizes[page.Value(Tile)],
             .Device = page.Value(Device) - 1,
+            .Background = page.Value(Load) == 0,
             .Rest = page.Value(Rest),
         };
         textures.Configure(page.IsEnabled(Lightmaps), page.IsEnabled(UseHD), recipe);
@@ -144,7 +163,7 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
-        if (row == Progress)
+        if (row == State)
             return true;
         if (row == Anisotropy)
             return maxFilter >= 2;
@@ -156,17 +175,33 @@ namespace graphics
             return hasBlur;
         if (row == Lightmaps || row == UseHD)
             return true;
+        if (row == Generate)
+            return textures.CanGenerate();
         if (row == Stop)
-            return textures.IsBusy();
+            return textures.CanStop();
+        if (row == Clear)
+            return !textures.IsBusy() && textures.GetCacheBytes() > 0;
+        if (row == Rest && page.Value(Load) != 0)
+            return false;
         return !textures.IsBusy();
     }
 
     std::string Settings::Describe(std::size_t row) const
     {
-        if (row == Progress)
+        if (row == State)
             return textures.Status();
-        if (row == Clear && std::chrono::steady_clock::now() < confirmUntil)
-            return "CONFIRM ALL";
+        if (row == Generate)
+            return textures.GetGenerationLabel();
+        if (row == FullMips)
+            return page.IsEnabled(FullMips) ? "FULL" : "AS ORIGINAL";
+        if (row == Clear)
+        {
+            if (std::chrono::steady_clock::now() < confirmUntil)
+                return "PRESS AGAIN";
+            const auto bytes = textures.GetCacheBytes();
+            if (bytes)
+                return std::format("{} MB", (bytes + (1u << 20) - 1) >> 20);
+        }
         return {};
     }
 
@@ -188,6 +223,6 @@ namespace graphics
         if (row == Stop)
             textures.Stop();
         if (row == Defaults)
-            page.Restore();
+            page.Restore(State, End);
     }
 }

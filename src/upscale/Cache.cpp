@@ -97,6 +97,13 @@ namespace graphics::upscale
         return directory / std::format("{:016x}.dds", surface.Hash);
     }
 
+    std::uintmax_t Cache::Size(const assets::Surface& surface) const
+    {
+        std::error_code error;
+        const auto size = std::filesystem::file_size(File(surface), error);
+        return error ? 0 : size;
+    }
+
     bool Cache::Contains(const assets::Surface& surface) const
     {
         std::ifstream file(File(surface), std::ios::binary | std::ios::ate);

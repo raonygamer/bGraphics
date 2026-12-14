@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 namespace graphics
 {
@@ -12,10 +13,7 @@ namespace graphics
         disc(source),
         gpu(destination),
         models(package / "assets" / "models"),
-        root(data / "textures"),
-        // The lit material uses packed light coefficients, including alpha.
-        // Zero chroma and quarter-scale intensity keep the diffuse texture visible.
-        neutral(std::make_shared<runner::nv2a::TextureImage>(runner::nv2a::TextureImage{ { 1, 1 }, 1, { 0x40000000u } }))
+        root(data / "textures")
     {
         if (data.empty() || !gpu.AddProvider(*this))
             throw std::runtime_error("Texture provider unavailable");
@@ -29,7 +27,7 @@ namespace graphics
             worker.request_stop();
             worker.join();
         }
-        foundry::Logger::Info("Submitted {} HD images and {} neutral lightmaps", replacements, overrides);
+        foundry::Logger::Info("Submitted {} HD images and {} averaged lightmaps", replacements, overrides);
     }
 
     void TextureSource::Reset()
@@ -37,6 +35,7 @@ namespace graphics
         ++revision;
         ++epoch;
         available.clear();
+        total = 0;
         requests.clear();
         uploads.clear();
         staged = 0;
@@ -56,11 +55,12 @@ namespace graphics
             Reset();
         else if (previous != baked || oldHD != enhanced)
         {
-            if (task == Task::Idle && !indexed && (!baked || enhanced))
+            if (task == Task::Idle && ((!indexed && enhanced) || (!baked && !flatReady)))
             {
                 ++revision;
                 wake.notify_one();
             }
+            wake.notify_one();
             gpu.Invalidate();
         }
         if (!worker.joinable())
@@ -79,7 +79,7 @@ namespace graphics
         cancel = false;
         ++revision;
         wake.notify_one();
-        status = "PREPARING";
+        status = "STARTING";
     }
 
     void TextureSource::Stop()
@@ -99,7 +99,7 @@ namespace graphics
             return;
         task = Task::Clear;
         Reset();
-        status = "CLEARING";
+        status = "DELETING";
     }
 
     std::string TextureSource::Status() const
@@ -107,9 +107,46 @@ namespace graphics
         std::lock_guard lock(mutex);
         if (!status.empty())
             return status;
-        if (total == 0)
-            return "NO CACHE";
-        return std::format("{} / {} {}", available.size(), total, task == Task::Generate ? "GENERATING" : "CACHED");
+        if (task == Task::Generate)
+            return std::format("GENERATING {} OF {}", available.size(), total);
+        if (available.empty())
+            return "NOT GENERATED";
+        if (available.size() < total)
+            return std::format("{} OF {} READY", available.size(), total);
+        return std::format("GENERATED, {} TEXTURES", total);
+    }
+
+    std::string TextureSource::GetGenerationLabel() const
+    {
+        std::lock_guard lock(mutex);
+        if (task != Task::Idle || available.empty())
+            return {};
+        return available.size() == total ? "DONE" : "CONTINUE";
+    }
+
+    bool TextureSource::CanGenerate() const
+    {
+        std::lock_guard lock(mutex);
+        return task == Task::Idle && (!total || available.size() < total);
+    }
+
+    bool TextureSource::CanStop() const
+    {
+        std::lock_guard lock(mutex);
+        return task == Task::Generate && !cancel;
+    }
+
+    float TextureSource::GetProgress() const
+    {
+        std::lock_guard lock(mutex);
+        if (task != Task::Generate)
+            return -1.f;
+        return total ? static_cast<float>(available.size()) / static_cast<float>(total) : 0.f;
+    }
+
+    std::uintmax_t TextureSource::GetCacheBytes() const noexcept
+    {
+        return diskBytes.load(std::memory_order_relaxed);
     }
 
     bool TextureSource::IsBusy() const
@@ -127,9 +164,15 @@ namespace graphics
             return {};
         if (!lightmaps && surface->Roles == assets::Lightmap)
         {
-            if (current != 1)
-                ++overrides;
-            return { 1, neutral };
+            if (!flatReady)
+                return {};
+            if (current == 1)
+                return { current, {} };
+            const auto flat = std::as_const(lighting).find(hash);
+            if (flat == lighting.end())
+                return {};
+            ++overrides;
+            return { 1, flat->second };
         }
         if (!hd || !surface->Eligible())
             return {};

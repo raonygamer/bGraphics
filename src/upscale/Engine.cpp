@@ -57,7 +57,7 @@ namespace graphics::upscale
             tile = 64;
         if (budget > 550)
             tile = 100;
-        if (budget > 1900 && !options.Rest)
+        if (budget > 1900 && !options.Background)
             tile = 200;
         network = std::make_unique<RealESRGAN>(device, options.Augment);
         if (network->load(params.native(), weights.native()) != 0)

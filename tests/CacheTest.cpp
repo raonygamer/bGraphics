@@ -1,5 +1,6 @@
 #include <graphics/upscale/Cache.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -95,6 +96,13 @@ int main()
             Check(Crop(padded, 10).Data == original.Data, "border removal");
             Check(padded.Data[9 * 4 + 1] == (wrap ? 6 : 2), "edge policy");
         }
+        constexpr std::array<std::uint32_t, 4> Atlas = { 0, 0x31456094u, 0x60446692u, 0 };
+        Check(graphics::assets::Catalog::AverageLighting(Atlas) == 0x49456393u, "atlas average includes alpha and omits padding");
+        Check(!graphics::assets::Catalog::AverageLighting({}), "empty lightmap");
+        Options background;
+        auto full = background;
+        full.Background = false;
+        Check(background.Profile() == full.Profile(), "scheduling keeps cache");
         RoundTrip(false);
         RoundTrip(true);
         return 0;

@@ -47,7 +47,7 @@ namespace graphics
         private:
             runner::nv2a::GPU& gpu; ///< Owner of the sampling callback.
             TextureSource textures; ///< Disconnected after the settings are removed.
-            Settings settings;      ///< Native Mod Settings page.
+            Settings settings;      ///< Settings contributed to the display pages.
         };
 
         /// Exists between the loader's Start and Stop callbacks.

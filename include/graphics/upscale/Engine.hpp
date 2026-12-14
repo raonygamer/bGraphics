@@ -35,6 +35,7 @@ namespace graphics::upscale
         int Alpha = 0;                  ///< Non-reflective alpha correction.
         int Tile = 0;                   ///< Network tile width, zero for automatic.
         int Device = -1;                ///< ncnn device index or automatic.
+        bool Background = true;         ///< Limit automatic tiling and yield between textures.
         int Rest = 100;                 ///< Delay as a percentage of processing time.
         /// @return Stable cache directory per output recipe.
         std::string Profile() const;

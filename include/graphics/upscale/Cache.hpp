@@ -24,6 +24,10 @@ namespace graphics::upscale
         /// @return True after the complete file was renamed into place.
         bool Write(const assets::Surface& surface, Pixels pixels) const;
 
+        /// @param surface Indexed content.
+        /// @return Current on-disk length, or zero when unavailable.
+        std::uintmax_t Size(const assets::Surface& surface) const;
+
     private:
         /// @param surface Indexed content.
         /// @return Its DDS path for this recipe.

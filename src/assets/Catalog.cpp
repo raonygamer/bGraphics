@@ -160,11 +160,30 @@ namespace graphics::assets
         return !roles.empty();
     }
 
+    std::uint32_t Catalog::AverageLighting(std::span<const std::uint32_t> pixels) noexcept
+    {
+        std::uint64_t sum[4] = {};
+        std::uint64_t count = 0;
+        for (const auto pixel : pixels)
+        {
+            if (!pixel)
+                continue;
+            for (unsigned channel = 0; channel < 4; ++channel)
+                sum[channel] += (pixel >> (8 * channel)) & 255;
+            ++count;
+        }
+        std::uint32_t result = 0;
+        if (count)
+            for (unsigned channel = 0; channel < 4; ++channel)
+                result |= static_cast<std::uint32_t>((sum[channel] + count / 2) / count) << (8 * channel);
+        return result;
+    }
+
     std::vector<std::uint32_t> Catalog::Decode(std::span<const std::byte> bytes, const Surface& surface)
     {
         std::vector<std::uint32_t> pixels;
         const auto info = runner::nv2a::GetTextureFormatInfo((surface.Format >> 8) & 255);
-        if (!info || !surface.Eligible() || surface.Offset > bytes.size() || surface.Length > bytes.size() - surface.Offset || surface.Palette > bytes.size() || surface.Colours > (bytes.size() - surface.Palette) / 4 || surface.Length != runner::nv2a::LevelBytes(*info, surface.Width, surface.Height, 1))
+        if (!info || (!surface.Eligible() && surface.Roles != Lightmap) || surface.Offset > bytes.size() || surface.Length > bytes.size() - surface.Offset || surface.Palette > bytes.size() || surface.Colours > (bytes.size() - surface.Palette) / 4 || surface.Length != runner::nv2a::LevelBytes(*info, surface.Width, surface.Height, 1))
             return pixels;
         runner::nv2a::DecodeLevel(*info, bytes.subspan(surface.Offset, surface.Length), surface.Width, surface.Height, 1, 0, Colours(bytes, surface), pixels);
         return pixels;

@@ -4,15 +4,15 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 60. In **Mods**, choose **Import** and select `bgraphics@0.1.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 27 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.2.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
-The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Settings are under **Options → Mod Settings → bGraphics**.
+The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
 ## Generate textures
 
-1. For a quick first pass choose **Real-ESRGAN → Anime Video V3 → 2X**. The default **X4 Plus** model is substantially slower. Its 2× and 3× outputs also use the 4× network, followed by reduction.
-2. Choose **Generate HD Textures**. The progress row counts complete textures for the current settings. You can play while generation runs. **Stop Generating** finishes the current image. Choose Generate again to resume, including after restarting the game.
-3. Switch **HD Textures** off and on to compare with the originals. This keeps the files. To remove all generated variants choose **Clear HD Cache** twice within four seconds.
+1. For a quick first pass open **Texture Upscaler → Network**, set **Scale** to **2X** and **Model** to **Fast**. The default **General** model is substantially slower. Its 2× and 3× outputs also use the 4× network, followed by reduction.
+2. Return to **Texture Upscaler** and choose **Generate**. The progress row counts complete textures for the current settings. You can play while generation runs. **Stop** finishes the current image. Choose Generate again to resume, including after restarting the game.
+3. Switch **Use Upscaled Textures** off and on to compare with the originals. This keeps the files. To remove all generated variants choose **Delete Cache** twice within four seconds.
 
 The generation worker reads the same disc image or extracted folder as bRunner. It checks material bindings across containers before enlarging diffuse surfaces. Reflection masks use separate alpha correction. Unknown images, lightmaps and reflection maps retain their native detail. When an image is shared, a protected use excludes it from generation.
 
@@ -22,13 +22,13 @@ Completed images are published individually. Until a validated mip chain is read
 
 | Control | Effect |
 | --- | --- |
-| Lightmaps | On by default. Off substitutes a uniform lighting input on surfaces identified exclusively as lightmaps. Other lighting and effects remain active. |
+| Lightmaps | On by default. Off replaces each baked lighting atlas with its own mean colour and intensity, excluding unused texels. Other lighting and effects remain active. |
 | Reload blur | On by default. Available when the mod verifies both release-specific code sites. |
-| Anisotropy | Original by default. Applies the selected ratio up to the device limit on linearly minified, mipmapped title textures. |
-| Real-ESRGAN | Select the general, anime or fast video model, output scale and optional eight-pass self-ensemble. |
+| Anisotropic Filtering | Game default at startup. Applies the selected ratio up to the device limit on linearly minified, mipmapped title textures. |
+| Network | Select the general, anime or fast video model, output scale and optional eight-pass self-ensemble. |
 | Cache | BC7 when supported, otherwise lossless BGRA8. Choose compression quality and whether to extend the chain to one texel. |
-| Restoration | Control how much of the original colour, alpha and reflection masks is restored after enlargement. |
-| Generation | Choose GPU, tile size, rest between images and compression worker count. A rest of 100% waits for the preceding image's processing time, up to two seconds. |
+| Fidelity | Control how much of the original colour, alpha and reflection masks is restored after enlargement. |
+| Performance | Choose GPU, tile size, rest between images and compression worker count. Full GPU use skips rest and allows larger automatic tiles. In Background mode a rest of 100% waits for the preceding image's processing time, up to two seconds. |
 
 The per-mod data directory holds `settings.json` and `textures/`. Changing a model, scale, correction, mip or compression option selects the corresponding cache. Switching back reuses existing files. Scheduling changes share the same cache. **Restore Defaults** keeps generated files.
 
