@@ -5,7 +5,7 @@
 
 #include <cmath>
 
-namespace graphics::fsr
+namespace graphics::fsr::windows
 {
     bool Generation::Create(VkFormat format) noexcept
     {

@@ -48,6 +48,7 @@ layout(location=8) in vec4 haze;
 
 vec3 waveNormal(vec3 point)
 {
+    if (waves.y <= 0.) return vec3(0,1,0);
     vec4 eye = vec4(point,1);
     vec2 p = vec2(dot(world[0], eye), dot(world[2], eye)) / waves.z;
     vec2 dx = dFdx(p), dy = dFdy(p);

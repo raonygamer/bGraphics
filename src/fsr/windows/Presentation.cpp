@@ -1,7 +1,7 @@
 #include <foundry/Logger.hpp>
 #include <graphics/fsr/windows/Generation.hpp>
 
-namespace graphics::fsr
+namespace graphics::fsr::windows
 {
     VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept
     {

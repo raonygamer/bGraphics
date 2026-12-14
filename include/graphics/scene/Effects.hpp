@@ -35,6 +35,11 @@ namespace graphics::fsr
     class Upscaler;
     class Provider;
     class Generation;
+
+    namespace windows
+    {
+        class Generation;
+    }
 }
 
 namespace graphics::scene
@@ -84,12 +89,12 @@ namespace graphics::scene
         /// @param pass Attachment available after the first pass ends.
         void PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass) override;
 #ifdef _WIN32
-        std::unique_ptr<fsr::Provider> provider; ///< Signed Windows libraries outlive all frame slots.
-#else
+        std::unique_ptr<fsr::Provider> provider;             ///< Signed Windows libraries outlive all frame slots.
+        std::unique_ptr<fsr::windows::Generation> alternate; ///< Signed provider for unsupported presentation surfaces.
+#endif
         /// @param backend Renderer supplying the composed colour target.
         /// @param frame Final image before presentation.
         void Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame) override;
-#endif
         std::unique_ptr<fsr::Generation> generation;       ///< Presentation functions retained until observer removal.
         std::atomic<bool> generationAvailable = { false }; ///< Availability of accelerated presentation.
         std::atomic<bool> generationRequested = { false }; ///< Presentation choice for the next frame.

@@ -1,10 +1,11 @@
 #include <foundry/Logger.hpp>
-#include <graphics/fsr/posix/Generation.hpp>
+#include <graphics/fsr/Generation.hpp>
 
 namespace graphics::fsr
 {
-    void Generation::Discover(const gpu::Pass& pass)
+    void Generation::Discover(const gpu::Pass& pass, Presentation* alternative)
     {
+        fallback = alternative;
         physical = pass.PhysicalDevice;
         device = pass.Device;
         VkPhysicalDeviceSubgroupProperties groups = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };

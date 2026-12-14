@@ -9,9 +9,8 @@
 #include <runner/d3d/D3DLayout.hpp>
 #ifdef _WIN32
 #include <graphics/fsr/windows/Generation.hpp>
-#else
-#include <graphics/fsr/posix/Generation.hpp>
 #endif
+#include <graphics/fsr/Generation.hpp>
 #include <graphics/raster/Renderer.hpp>
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/rt/Renderer.hpp>
@@ -108,10 +107,8 @@ namespace graphics::scene
         });
 #ifdef _WIN32
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
-        generation = std::make_unique<fsr::Generation>(*provider);
-#else
-        generation = std::make_unique<fsr::Generation>(directory / "interpolation");
 #endif
+        generation = std::make_unique<fsr::Generation>(directory / "interpolation");
         surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster");
         packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
@@ -257,44 +254,47 @@ namespace graphics::scene
 
     void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)
     {
-#ifdef _WIN32
-        auto& capabilities = *provider;
-#else
-        auto& capabilities = *generation;
-#endif
-        if (capabilities.IsReady() || !pass.Color)
+        if (generation->IsReady() || !pass.Color)
             return;
         auto colour = pass;
         colour.Depth = {};
         if (const auto recording = runner::render::vulkan::Pass::Open(backend, colour))
         {
-            capabilities.Discover(*recording);
+            runner::render::vulkan::Presentation* fallback = nullptr;
 #ifdef _WIN32
+            if (!provider->IsReady())
+                provider->Discover(*recording);
             fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+            if (provider->CanGenerate())
+            {
+                alternate = std::make_unique<fsr::windows::Generation>(*provider);
+                fallback = alternate.get();
+            }
 #endif
+            generation->Discover(*recording, fallback);
         }
     }
-#ifndef _WIN32
+
     void Effects::Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
     {
         generation->Record(backend, frame);
     }
-#endif
+
     void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
     {
         generation->SetSignals(nullptr);
+        bool available = generation->CanGenerate() && !generation->HasFailed() && generation->IsAvailable(backend);
 #ifdef _WIN32
-        const bool supported = provider->CanGenerate();
-#else
-        const bool supported = generation->CanGenerate();
+        if (alternate)
+        {
+            alternate->SetSignals(nullptr);
+            available = available && !alternate->HasFailed();
+        }
 #endif
-        const bool available = supported && !generation->HasFailed() && generation->IsAvailable(backend);
         const bool wanted = available && generationRequested.load(std::memory_order_relaxed) && CanReconstruct();
         const auto accepted = generation->Select(backend, *this, wanted ? generation.get() : nullptr);
         generationAvailable.store(available && accepted, std::memory_order_relaxed);
-#ifndef _WIN32
         generation->Retire(backend.GetFrameIndex(), accepted && wanted);
-#endif
         if (upscaler)
         {
             const bool idle = reconstructed + 1 != frame.Index;
@@ -401,7 +401,13 @@ namespace graphics::scene
             const auto resolved = upscaler->Resolve(backend, source, target, nullptr, poses);
 #endif
             if (resolved)
+            {
                 generation->SetSignals(upscaler->GetHistory());
+#ifdef _WIN32
+                if (alternate)
+                    alternate->SetSignals(upscaler->GetHistory());
+#endif
+            }
             return resolved;
         }
         catch (const std::exception& error)

@@ -177,9 +177,10 @@ namespace graphics::raster
             }
             surface = registers.Value(SetVertexDataArrayOffset);
         }
-        if (replacement != particle)
+        const bool reflects = replacement == glass || (replacement == water && settings.Water > 0);
+        if (reflects)
             draw.Textures[2] = Snapshot(pass->Color, replacement == water ? 1 : 2);
-        if (replacement != particle || settings.Fade > 0)
+        if (reflects || (replacement == particle && settings.Fade > 0))
             draw.Textures[3] = Snapshot(pass->Depth, replacement == water ? 1 : 2);
         draw.Pipeline.FragmentShader = replacement;
         draw.FragmentUniforms = { std::as_bytes(std::span(&uniforms, 1)), 0 };

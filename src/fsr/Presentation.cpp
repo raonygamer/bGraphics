@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <foundry/Logger.hpp>
-#include <graphics/fsr/posix/Generation.hpp>
+#include <graphics/fsr/Generation.hpp>
 
 namespace graphics::fsr
 {
@@ -18,8 +18,15 @@ namespace graphics::fsr
             request.minImageCount = std::max(info.minImageCount, limits.minImageCount + 3);
             if (limits.maxImageCount)
                 request.minImageCount = std::min(request.minImageCount, limits.maxImageCount);
-            if ((request.minImageCount < limits.minImageCount + 2) || info.imageColorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR || info.imageExtent.width < 128 || info.imageExtent.height < 128)
-                throw std::runtime_error("unsupported interpolation surface");
+            if (!supported || request.minImageCount < limits.minImageCount + 2 || info.imageColorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR || info.imageExtent.width < 128 || info.imageExtent.height < 128)
+            {
+                if (!fallback)
+                    throw std::runtime_error("unsupported interpolation surface");
+                const auto replacement = fallback->Open(info, queues, functions);
+                delegated = replacement != VK_NULL_HANDLE;
+                failed = !delegated;
+                return replacement;
+            }
             const std::uint32_t families[] = { queues.Drawing.Family, queues.Presenting.Family };
             if (families[0] != families[1])
             {
@@ -85,6 +92,8 @@ namespace graphics::fsr
 
     void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
     {
+        if (delegated)
+            return fallback->Prepare(commands, frame);
         Current = this;
         acquisition = VK_SUCCESS;
         extra = UINT32_MAX;
@@ -181,6 +190,8 @@ namespace graphics::fsr
 
     void Generation::Drain() noexcept
     {
+        if (delegated)
+            return fallback->Drain();
         std::unique_lock lock(mutex);
         changed.wait(lock, [this]
         {
@@ -190,6 +201,11 @@ namespace graphics::fsr
 
     void Generation::Close() noexcept
     {
+        if (delegated)
+        {
+            delegated = false;
+            return fallback->Close();
+        }
         if (worker.joinable())
         {
             Drain();

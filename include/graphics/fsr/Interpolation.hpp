@@ -38,6 +38,7 @@ namespace graphics::fsr
         static constexpr std::uint32_t Levels = 7;    ///< Optical flow pyramid levels.
         using Chain = std::array<gpu::Image, Levels>; ///< Individual storage surfaces.
         const VkExtent2D input;                       ///< Scene resolution.
+        const int major;                              ///< Provider defining the exchanged picture format.
         const VkExtent2D display;                     ///< Presentation resolution.
         std::uint64_t last = UINT64_MAX;              ///< Last input sequence number.
         std::uint32_t age = 0;                        ///< Optical flow index since reset.

@@ -1,4 +1,4 @@
-#include <graphics/fsr/posix/Interpolation.hpp>
+#include <graphics/fsr/Interpolation.hpp>
 
 #include <bit>
 

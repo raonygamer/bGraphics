@@ -11,6 +11,10 @@
 namespace graphics::fsr
 {
     class History;
+}
+
+namespace graphics::fsr::windows
+{
 
     /// Drives the SDK swapchain and interpolator from the same device and submitted scene.
     class Generation final : public runner::render::vulkan::Presentation

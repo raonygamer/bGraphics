@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.16.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.17.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -26,9 +26,9 @@ FSR 2 and FSR 3 use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAnd
 
 **Frame Gen.** sits directly below Upscaler and starts off. Enable an upscaler first. Frame generation needs independent Vulkan queues. It runs during gameplay when the reconstructed picture fills the swapchain. The game FPS counter counts source frames. Closing the swapchain logs both source frames and presentation requests. The monitor’s refresh rate and presentation mode determine how many are visible.
 
-Linux runs FidelityFX optical flow and frame interpolation on the renderer’s device. It uses the game’s depth, motion and HUD-free colour, then reads the composed picture for the HUD. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
+Linux and Windows run the same FidelityFX optical flow and frame interpolation passes on the renderer’s device. It uses the game’s depth, motion and HUD-free colour, then reads the composed picture for the HUD. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
 
-Windows uses the signed AMD Vulkan frame generation provider and requires linear compute derivatives. The Windows provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames.
+On Windows, an HDR10 surface or a device without the required native compute or presentation capabilities can use the signed AMD Vulkan frame generation provider if it supports linear compute derivatives. The signed provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames on that fallback path.
 
 ## Ray tracing
 

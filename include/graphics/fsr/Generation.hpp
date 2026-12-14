@@ -1,6 +1,6 @@
 #pragma once
 
-#include <graphics/fsr/posix/Interpolation.hpp>
+#include <graphics/fsr/Interpolation.hpp>
 #include <runner/render/vulkan/Presentation.hpp>
 
 #include <condition_variable>
@@ -19,7 +19,8 @@ namespace graphics::fsr
         }
 
         /// @param pass Device supplied by the first colour pass.
-        void Discover(const gpu::Pass& pass);
+        /// @param alternative Optional presentation provider for surfaces outside the native shader path.
+        void Discover(const gpu::Pass& pass, Presentation* alternative);
 
         /// @return Whether device discovery has run.
         bool IsReady() const noexcept
@@ -30,7 +31,7 @@ namespace graphics::fsr
         /// @return Whether this device can execute the packaged shaders.
         bool CanGenerate() const noexcept
         {
-            return supported;
+            return supported || fallback;
         }
 
         /// @return Whether to restore standard presentation.
@@ -86,6 +87,8 @@ namespace graphics::fsr
         /// @param commands Renderer recording.
         /// @param destination Acquired swapchain image.
         void Transfer(VkCommandBuffer commands, VkImage destination) const noexcept;
+        Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
+        bool delegated = false;                               ///< The alternative currently owns the presentation chain.
         static thread_local Generation* Current;              ///< Receiver bound by Prepare for this playback thread.
         std::filesystem::path directory;                      ///< Shader modules.
         VkPhysicalDevice physical = {};                       ///< Renderer adapter.

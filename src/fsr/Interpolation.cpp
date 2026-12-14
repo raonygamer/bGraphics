@@ -1,4 +1,4 @@
-#include <graphics/fsr/posix/Interpolation.hpp>
+#include <graphics/fsr/Interpolation.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -19,6 +19,7 @@ namespace graphics::fsr
 
     Interpolation::Interpolation(const gpu::Device& device, const gpu::Pass& pass, const History& source) :
         input(source.Input),
+        major(source.Major),
         display(source.Output)
     {
         std::array<VkImageMemoryBarrier, 52> barriers = {};
@@ -43,7 +44,7 @@ namespace graphics::fsr
         make(prior, { 2304, 1 }, VK_FORMAT_R32_SFLOAT);
         make(divergence, { 3, 1 }, VK_FORMAT_R32_UINT);
         make(change, { 3, 1 }, VK_FORMAT_R32_UINT);
-        make(previous, display, VK_FORMAT_R32G32B32A32_SFLOAT);
+        make(previous, display, major == 4 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R32G32B32A32_SFLOAT);
         make(distortion, { 1, 1 }, VK_FORMAT_R32G32_SFLOAT);
         make(depth, input, VK_FORMAT_R32_SFLOAT);
         make(velocity, input, VK_FORMAT_R32G32_SFLOAT);
@@ -83,7 +84,7 @@ namespace graphics::fsr
 
     bool Interpolation::Fits(const History& source) const noexcept
     {
-        return input.width == source.Input.width && input.height == source.Input.height && display.width == source.Output.width && display.height == source.Output.height;
+        return major == source.Major && input.width == source.Input.width && input.height == source.Input.height && display.width == source.Output.width && display.height == source.Output.height;
     }
 
     void Interpolation::Inpaint(const gpu::Pass& pass, gpu::Dispatch& programs, VkDescriptorBufferInfo constants, bool motion)
