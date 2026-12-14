@@ -7,7 +7,13 @@
     "bgraphics/msaa": "MSAA",
     "bgraphics/reload_blur": "RELOAD BLUR",
     "bgraphics/smaa": "SMAA",
-    "bgraphics/lightmaps": "LIGHTMAPS"
+    "bgraphics/lightmaps": "LIGHTMAPS",
+    "bgraphics/ambient_occlusion": "AMBIENT OCCLUSION",
+    "bgraphics/debug_view": "DEBUG VIEW",
+    "bgraphics/occlusion_radius": "RADIUS",
+    "bgraphics/occlusion_strength": "STRENGTH",
+    "bgraphics/quality": "QUALITY",
+    "bgraphics/ray_tracing": "RAY TRACING"
   },
   "translations": {
     "fr": {
@@ -15,28 +21,52 @@
       "bgraphics/draw_distance": "Distance d'affichage",
       "bgraphics/graphics": "Graphismes",
       "bgraphics/reload_blur": "Flou au rechargement",
-      "bgraphics/lightmaps": "Cartes d'éclairage"
+      "bgraphics/lightmaps": "Cartes d'éclairage",
+      "bgraphics/ambient_occlusion": "Occlusion ambiante",
+      "bgraphics/debug_view": "Vue de débogage",
+      "bgraphics/occlusion_radius": "Rayon",
+      "bgraphics/occlusion_strength": "Intensité",
+      "bgraphics/quality": "Qualité",
+      "bgraphics/ray_tracing": "Lancer de rayons"
     },
     "de": {
       "bgraphics/anisotropic_filtering": "Anisotropische Filterung",
       "bgraphics/draw_distance": "Sichtweite",
       "bgraphics/graphics": "Grafik",
       "bgraphics/reload_blur": "Nachlade-Unschärfe",
-      "bgraphics/lightmaps": "Lightmaps"
+      "bgraphics/lightmaps": "Lightmaps",
+      "bgraphics/ambient_occlusion": "Umgebungsverdeckung",
+      "bgraphics/debug_view": "Debug-Ansicht",
+      "bgraphics/occlusion_radius": "Radius",
+      "bgraphics/occlusion_strength": "Stärke",
+      "bgraphics/quality": "Qualität",
+      "bgraphics/ray_tracing": "Raytracing"
     },
     "it": {
       "bgraphics/anisotropic_filtering": "Filtro anisotropico",
       "bgraphics/draw_distance": "Distanza visiva",
       "bgraphics/graphics": "Grafica",
       "bgraphics/reload_blur": "Sfocatura in ricarica",
-      "bgraphics/lightmaps": "Mappe di luce"
+      "bgraphics/lightmaps": "Mappe di luce",
+      "bgraphics/ambient_occlusion": "Occlusione ambientale",
+      "bgraphics/debug_view": "Vista di debug",
+      "bgraphics/occlusion_radius": "Raggio",
+      "bgraphics/occlusion_strength": "Intensità",
+      "bgraphics/quality": "Qualità",
+      "bgraphics/ray_tracing": "Ray tracing"
     },
     "es": {
       "bgraphics/anisotropic_filtering": "Filtro anisotrópico",
       "bgraphics/draw_distance": "Distancia de dibujado",
       "bgraphics/graphics": "Gráficos",
       "bgraphics/reload_blur": "Desenfoque al recargar",
-      "bgraphics/lightmaps": "Mapas de luz"
+      "bgraphics/lightmaps": "Mapas de luz",
+      "bgraphics/ambient_occlusion": "Oclusión ambiental",
+      "bgraphics/debug_view": "Vista de depuración",
+      "bgraphics/occlusion_radius": "Radio",
+      "bgraphics/occlusion_strength": "Intensidad",
+      "bgraphics/quality": "Calidad",
+      "bgraphics/ray_tracing": "Trazado de rayos"
     }
   }
 }

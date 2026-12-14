@@ -1,0 +1,77 @@
+#pragma once
+
+#include <runner/render/vulkan/Pass.hpp>
+
+#include <memory>
+#include <span>
+#include <string_view>
+
+/// Device resources belonging to the mod's ordered passes.
+namespace graphics::gpu
+{
+    using runner::render::vulkan::Pass;
+    /// @param result Result of a required operation.
+    /// @param name Operation reported on failure.
+    void Check(VkResult result, std::string_view name);
+
+    /// Non-owning device information captured on the renderer's playback thread.
+    struct Device
+    {
+        VkDevice Handle;                              ///< Renderer device.
+        VkPhysicalDeviceMemoryProperties Memory = {}; ///< Available memory types on that device.
+        VkPhysicalDeviceProperties Properties = {};   ///< Buffer limits and alignments.
+
+        /// @param pass First invocation on this device.
+        explicit Device(const Pass& pass);
+        /// @param bits Types allowed by the resource.
+        /// @param required Mandatory flags.
+        /// @param preferred Additional desirable flags.
+        /// @return Index of a matching memory type.
+        std::uint32_t Find(std::uint32_t bits, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0) const;
+    };
+
+    /// One buffer and its allocation. Host writes are permitted only on coherent mapped allocations.
+    struct Buffer
+    {
+        VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
+        VkBuffer Handle = VK_NULL_HANDLE;       ///< Bound storage.
+        VkDeviceMemory Memory = VK_NULL_HANDLE; ///< Exclusive allocation.
+        void* Mapping = nullptr;                ///< Persistent mapping when requested.
+        VkDeviceAddress Address = 0;            ///< Device virtual address for acceleration structure builds.
+        /// Empty until allocated.
+        Buffer() = default;
+        /// Storage has a single owner.
+        Buffer(const Buffer&) = delete;
+        /// Buffers cannot be overwritten.
+        Buffer& operator=(const Buffer&) = delete;
+        /// Releases buffer and backing storage.
+        ~Buffer();
+        /// @param device Owner and memory type information.
+        /// @param size Accessible bytes.
+        /// @param usage Operations permitted on this buffer.
+        /// @param mapped Whether to map it for initial uploads or streaming writes.
+        /// @param address Optional device address query loaded by the runner.
+        void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr);
+    };
+
+    /// Single-mip image shared between compute dispatches as a storage or sampled image.
+    struct Image
+    {
+        VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
+        VkImage Handle = VK_NULL_HANDLE;        ///< Signal or guide image.
+        VkDeviceMemory Memory = VK_NULL_HANDLE; ///< Device-local storage.
+        VkImageView View = VK_NULL_HANDLE;      ///< Single colour aspect.
+        /// Empty until allocated.
+        Image() = default;
+        /// The allocation has one owner.
+        Image(const Image&) = delete;
+        /// Images cannot be overwritten.
+        Image& operator=(const Image&) = delete;
+        /// Releases the view, image and allocation in dependency order.
+        ~Image();
+        /// @param device Physical and logical device properties.
+        /// @param size Output extent.
+        /// @param format Shader storage format.
+        void Create(const Device& device, VkExtent2D size, VkFormat format);
+    };
+}

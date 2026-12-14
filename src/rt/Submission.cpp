@@ -1,0 +1,113 @@
+#include <graphics/rt/Submission.hpp>
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+
+namespace graphics::rt
+{
+    Submission::Submission(const RayDevice& device, Programs& programs) :
+        owner(device.Handle),
+        stride(std::max<VkDeviceSize>(256, device.Properties.limits.minUniformBufferOffsetAlignment))
+    {
+        constants.Create(device, stride * 7, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+        for (std::uint32_t index = 0; index < 5; ++index)
+        {
+            const auto spacing = 1u << index;
+            Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
+        }
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * MaxSets } };
+        const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
+        gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
+        std::array<VkDescriptorSetLayout, MaxSets> layouts;
+        layouts.fill(programs.Bindings);
+        const VkDescriptorSetAllocateInfo allocation = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = pool, .descriptorSetCount = MaxSets, .pSetLayouts = layouts.data() };
+        if (const auto status = vkAllocateDescriptorSets(owner, &allocation, sets.data()); status != VK_SUCCESS)
+        {
+            vkDestroyDescriptorPool(owner, pool, nullptr);
+            gpu::Check(status, "vkAllocateDescriptorSets");
+        }
+    }
+
+    Submission::~Submission()
+    {
+        vkDestroyDescriptorPool(owner, pool, nullptr);
+    }
+
+    void Submission::Reset()
+    {
+        Scratch.clear();
+        Geometry.reset();
+        Targets.reset();
+    }
+
+    void Submission::Write(std::span<const std::byte> data, std::uint32_t index)
+    {
+        if (data.size() > stride || index >= 7)
+            throw std::out_of_range("Ray query constants exceed the reserved range");
+        std::memcpy(static_cast<std::byte*>(constants.Mapping) + stride * index, data.data(), data.size());
+    }
+
+    VkDescriptorSet Submission::Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step)
+    {
+        // A quality change can remove a wavelet or refinement pass. Keep each layout of active bindings
+        // in its own set so an earlier output does not remain bound when another stage takes its place.
+        const auto index = static_cast<std::uint32_t>(stage);
+        const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
+        const auto iterations = index > wavelet ? 4u : 0u;
+        const auto set = sets.at(index + (index == wavelet ? step : iterations));
+        std::array<VkWriteDescriptorSet, 15> updates = {};
+        std::uint32_t count = 0;
+        const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
+        {
+            auto& write = updates[count++];
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = set;
+            write.dstBinding = binding;
+            write.descriptorType = type;
+            write.descriptorCount = 1;
+            return write;
+        };
+        const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride, 256 }, { constants.Handle, stride * (2 + step), 4 } };
+        for (std::uint32_t i = 0; i < 3; ++i)
+            bind(i, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo = &uniforms[i];
+        const VkWriteDescriptorSetAccelerationStructureKHR acceleration = {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+            .accelerationStructureCount = 1,
+            .pAccelerationStructures = &Geometry->Scene.Handle,
+        };
+        bind(3, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext = &acceleration;
+        const auto samples = pass.DepthSamples.View;
+        const VkDescriptorImageInfo depth = { .imageView = samples ? samples : pass.Depth.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        const VkDescriptorImageInfo resolved = { .imageView = pass.Depth.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        bind(4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
+        bind(5, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &depth;
+        const std::array views = { inputs.Guides, inputs.Previous, inputs.Signal, inputs.History, inputs.Moments, inputs.Output, inputs.Second };
+        std::array<VkDescriptorImageInfo, 7> images = {};
+        for (std::uint32_t i = 0; i < views.size(); ++i)
+        {
+            if (!views[i])
+                continue;
+            images[i] = { .imageView = views[i]->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+            bind(6 + i, i < 5 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &images[i];
+        }
+        std::array<VkDescriptorBufferInfo, 4> streams = {};
+        if (!inputs.Guides && !inputs.Output)
+        {
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                const auto& unit = Geometry->Units[i] ? Geometry->Units[i] : Geometry->Units[i ^ 1];
+                streams[i] = { unit->Positions.Handle, 0, VK_WHOLE_SIZE };
+                streams[i + 2] = { unit->Indices.Handle, 0, VK_WHOLE_SIZE };
+            }
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                auto& entry = bind(13 + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+                entry.descriptorCount = 2;
+                entry.pBufferInfo = streams.data() + 2 * i;
+            }
+        }
+        vkUpdateDescriptorSets(owner, count, updates.data(), 0, nullptr);
+        return set;
+    }
+}

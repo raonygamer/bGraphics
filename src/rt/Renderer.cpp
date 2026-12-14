@@ -1,0 +1,198 @@
+#include <cmath>
+#include <graphics/rt/Renderer.hpp>
+
+namespace graphics::rt
+{
+    namespace
+    {
+        /// Work distribution and denoising footprint of each quality setting.
+        struct Preset
+        {
+            std::uint32_t Divisor; ///< Pixel spacing of the guide grid.
+            std::uint32_t Rays;    ///< Hemisphere samples per texel.
+            std::uint32_t Steps;   ///< Wavelet iterations.
+            std::uint32_t Reach;   ///< Kernel radius in taps.
+        };
+
+        constexpr Preset Presets[] = { { 2, 1, 3, 1 }, { 2, 2, 4, 1 }, { 1, 1, 4, 2 }, { 1, 3, 5, 2 } }; ///< Low to ultra.
+        using UInt4 = std::array<std::uint32_t, 4>;                                                      ///< Four HLSL unsigned integers.
+
+        /// Register b0 of the full-screen and compute shaders.
+        struct View
+        {
+            scene::Camera::Matrix ViewToWorld;  ///< Inverse camera transform.
+            scene::Camera::Vector ProjectionXY; ///< Projection scale and shift.
+            scene::Camera::Vector DepthTerms;   ///< Perspective depth conversion.
+            scene::Camera::Vector Viewport;     ///< Pixel origin and extent.
+            UInt4 Options;                      ///< Diagnostic view.
+        };
+
+        /// Register b1 of the ambient occlusion shaders.
+        struct Constants
+        {
+            scene::Camera::Matrix PreviousWorldToView;  ///< Last frame's eye space.
+            scene::Camera::Vector PreviousProjectionXY; ///< Last projection.
+            UInt4 Size;                                 ///< Signal size, pixel spacing and depth samples.
+            scene::Camera::Vector Settings;             ///< Radius, strength, rays and history validity.
+            UInt4 Sequence;                             ///< Frame index and filter radius.
+        };
+
+        static_assert(sizeof(View) == 128 && sizeof(Constants) == 128);
+        constexpr VkPipelineStageFlags Readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; ///< Signal consumers.
+        constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
+
+        /// @param commands Orders earlier shader accesses before the following pass reuses its inputs or outputs.
+        void Synchronize(VkCommandBuffer commands)
+        {
+            const VkMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = Access };
+            vkCmdPipelineBarrier(commands, Readers, Readers, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }
+    }
+
+    /// Device-local denoiser storage shared by successive frames in queue order.
+    struct Signals
+    {
+        VkExtent2D Full;                   ///< Original image size.
+        std::uint32_t Divisor;             ///< Integer downsampling factor.
+        VkExtent2D Size;                   ///< Signal grid rounded up at the edges.
+        std::array<gpu::Image, 2> Guides;  ///< Ping-pong surface normals and depth.
+        std::array<gpu::Image, 2> Moments; ///< Ping-pong statistics.
+        std::array<gpu::Image, 2> Work;    ///< Temporary filter results.
+        std::array<gpu::Image, 2> Refined; ///< Discontinuity history at full resolution for half-rate tracing.
+        gpu::Image Noisy;                  ///< Current raw visibility.
+        gpu::Image History;                ///< First wavelet output for reprojection.
+        scene::Camera Previous = {};       ///< Last submitted camera.
+        std::uint64_t Last = UINT64_MAX;   ///< Last filtered frame.
+        std::uint64_t Revision = 0;        ///< Unit generation for the last result.
+        Options Parameters = {};           ///< Parameters of the last result.
+        unsigned Index = 0;                ///< Next destination.
+
+        /// @param device Device owning the signal allocation.
+        /// @param commands Command buffer for initial transitions.
+        /// @param full Dimensions of the destination.
+        /// @param divisor Sampling interval.
+        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor) :
+            Full(full),
+            Divisor(divisor),
+            Size{ (full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor }
+        {
+            std::array<VkImageMemoryBarrier, 10> barriers = {};
+            std::uint32_t count = 0;
+            const auto make = [&](gpu::Image& image, VkExtent2D size, VkFormat format)
+            {
+                image.Create(device, size, format);
+                barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = Access, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image.Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+            };
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                make(Guides[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
+                make(Moments[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
+                make(Work[i], Size, VK_FORMAT_R16G16_SFLOAT);
+                if (divisor > 1)
+                    make(Refined[i], full, VK_FORMAT_R16G16B16A16_SFLOAT);
+            }
+            make(Noisy, Size, VK_FORMAT_R16G16_SFLOAT);
+            make(History, Size, VK_FORMAT_R16G16_SFLOAT);
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, Readers, 0, 0, nullptr, 0, nullptr, count, barriers.data());
+        }
+    };
+
+    Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& path) :
+        device(pass),
+        programs(pass.Device, path)
+    {
+        for (std::uint32_t i = 0; i < pass.SlotCount; ++i)
+            frames.emplace_back(device, programs);
+    }
+
+    Renderer::~Renderer()
+    {
+        vkDeviceWaitIdle(device.Handle);
+    }
+
+    void Renderer::Retire(std::uint64_t slot, bool idle)
+    {
+        frames[slot % frames.size()].Reset();
+        if (idle)
+        {
+            world.reset();
+            targets.reset();
+        }
+    }
+
+    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data)
+    {
+        auto& frame = frames.at(pass.Slot);
+        frame.Reset();
+        if (!world || world->Revision != data.Revision)
+        {
+            frame.Geometry = std::make_shared<World>(device);
+            frame.Geometry->Build(device, pass.Commands, data, world.get(), frame.Scratch);
+            world = frame.Geometry;
+        }
+        else
+            frame.Geometry = world;
+        if (!world->Scene.Handle)
+            return;
+        const VkExtent2D full = { info.Size.Width, info.Size.Height };
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View) } };
+        frame.Write(std::as_bytes(std::span(&view, 1)), 0);
+        if (options.View == Debug::Geometry || options.View == Debug::Alignment)
+        {
+            targets.reset();
+            pass.Draw(programs.Get(Stage::DebugView, pass), programs.Layout, frame.Bind(pass, Stage::DebugView, {}));
+            return;
+        }
+        if (!options.Occlusion && options.View != Debug::Occlusion)
+        {
+            targets.reset();
+            return;
+        }
+        const auto preset = Presets[options.Quality];
+        const bool half = preset.Divisor > 1;
+        if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor)
+            targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor);
+        else
+            Synchronize(pass.Commands);
+        frame.Targets = targets;
+        auto& t = *targets;
+        const bool valid = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
+                           t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
+        const auto& previous = valid ? t.Previous : camera;
+        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach } };
+        frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
+        const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
+        {
+            const auto size = stage == Stage::Refine ? full : t.Size;
+            const auto set = frame.Bind(pass, stage, inputs, step);
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
+            vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+            vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+            Synchronize(pass.Commands);
+        };
+        const auto index = t.Index;
+        auto* guides = &t.Guides[index];
+        auto* moments = &t.Moments[index];
+        dispatch(Stage::Guides, { .Output = guides });
+        dispatch(Stage::Occlusion, { .Guides = guides, .Output = &t.Noisy });
+        dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
+        dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
+        auto* input = &t.Work[1];
+        for (std::uint32_t step = 0; step < preset.Steps; ++step)
+        {
+            auto* output = &t.History;
+            if (step)
+                output = input == &t.Work[0] ? &t.Work[1] : &t.Work[0];
+            dispatch(Stage::Wavelet, { .Guides = guides, .Signal = input, .Moments = moments, .Output = output }, step);
+            input = output;
+        }
+        if (half)
+            dispatch(Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index] });
+        pass.Draw(programs.Get(Stage::Composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, Stage::Composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides }));
+        t.Index ^= 1;
+        t.Last = info.Frame;
+        t.Revision = data.Revision;
+        t.Previous = camera;
+        t.Parameters = options;
+    }
+}

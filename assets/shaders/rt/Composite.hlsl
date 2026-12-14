@@ -1,0 +1,48 @@
+// Darkens the game's picture by the filtered occlusion, upsampled along the surfaces of each sample.
+#include "Upsample.hlsli"
+
+// where texels stand for several pixels: each pixel's openness, view depth, frames traced and 1
+Texture2D<float4> Refined : register(t6);
+
+static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which the effect leaves the haze alone
+
+float4 vertex(uint id : SV_VertexID) : SV_Position
+{
+    return float4(((id << 1) & 2) * 2.0 - 1, 1 - (id & 2) * 2.0, 0, 1);
+}
+
+float openness(float2 pixel, uint index, float depth)
+{
+    if (Size.z > 1)
+    {
+        // resolved for the pixel's first sample, which most of the others share a surface with
+        const float4 resolved = Refined.Load(int3(pixel - Viewport.xy, 0));
+        if (resolved.w > 0 && abs(resolved.y - depth) < 0.01 + depth * 0.01)
+            return resolved.x;
+    }
+    Surface surface = surfaceAt(pixel, depth);
+    float support;
+    return upsampled(surface, pixel, index, support);
+}
+
+float shade(float2 pixel, uint index)
+{
+    const float stored = storedDepth(int2(pixel), index);
+    if (isSky(stored))
+        discard;
+    const float depth = viewDepth(stored);
+    const float strength = Settings.y * (1 - smoothstep(s_FadeStart, s_FadeEnd, depth));
+    return strength > 0 ? saturate(1 - (1 - openness(pixel, index, depth)) * strength) : 1;
+}
+
+// multiplied into the picture, or shown alone
+#ifdef MULTISAMPLED
+float4 pixel(float4 position : SV_Position, uint index : SV_SampleIndex) : SV_Target
+{
+#else
+float4 pixel(float4 position : SV_Position) : SV_Target
+{
+    const uint index = 0;
+#endif
+    return float4(shade(position.xy, index).xxx, 1);
+}

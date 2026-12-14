@@ -1,0 +1,51 @@
+// Rays over the hemisphere above a surface, into the level.
+#pragma once
+#include "Effect.hlsli"
+
+RaytracingAccelerationStructure Scene : register(t0);
+
+uint hash(uint value)
+{
+    value = value * 747796405u + 2891336453u;
+    value = ((value >> ((value >> 28u) + 4u)) ^ value) * 277803737u;
+    return (value >> 22u) ^ value;
+}
+
+// a low discrepancy sequence over time and rays, shifted differently for every texel
+float2 randomPair(uint2 texel, uint index)
+{
+    const uint seed = hash(texel.x + hash(texel.y));
+    const float2 shift = float2(seed & 0xFFFF, seed >> 16) / 65536.0;
+    return frac(shift + index * float2(0.7548776662, 0.5698402909));
+}
+
+float3 cosineDirection(float3 normal, float2 random)
+{
+    // a point on a sphere around the normal's tip is cosine distributed about the normal
+    const float height = 1 - 2 * random.x;
+    const float radius = sqrt(saturate(1 - height * height));
+    const float angle = 6.283185307 * random.y;
+    return normalize(normal + float3(radius * cos(angle), radius * sin(angle), height) * 0.999);
+}
+
+// The share of rays from a surface point that leave the occlusion radius without meeting the level. The
+// sequence is carried on from the given index, shifted differently for every seed.
+float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays)
+{
+    RayDesc ray;
+    ray.Origin = position + normal * (0.01 + depth * 0.002);
+    ray.TMin = 0;
+    ray.TMax = Settings.x;
+    float open = 0;
+    for (uint i = 0; i < rays; ++i)
+    {
+        ray.Direction = cosineDirection(normal, randomPair(seed, first + i));
+        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+        query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
+        while (query.Proceed())
+        {
+        }
+        open += query.CommittedStatus() == COMMITTED_NOTHING;
+    }
+    return open / rays;
+}

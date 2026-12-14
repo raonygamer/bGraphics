@@ -1,0 +1,54 @@
+#pragma once
+
+#include <graphics/rt/Acceleration.hpp>
+#include <graphics/rt/Programs.hpp>
+
+namespace graphics::rt
+{
+    struct Signals;
+
+    /// Pass resources indexed as in the original effect shaders. Missing entries are unused by that program.
+    struct Inputs
+    {
+        const gpu::Image* Guides = nullptr;   ///< Surface direction and depth.
+        const gpu::Image* Previous = nullptr; ///< Previous surface.
+        const gpu::Image* Signal = nullptr;   ///< Incoming signal.
+        const gpu::Image* History = nullptr;  ///< Integrated visibility or per-pixel refinement.
+        const gpu::Image* Moments = nullptr;  ///< Running statistics.
+        const gpu::Image* Output = nullptr;   ///< First UAV.
+        const gpu::Image* Second = nullptr;   ///< Second UAV.
+    };
+
+    /// Descriptor sets and constant allocations recycled with one of the renderer's completion slots.
+    class Submission
+    {
+    public:
+        /// @param device Device owning the frame's resources.
+        /// @param programs Descriptor layout owner.
+        Submission(const RayDevice& device, Programs& programs);
+        /// Releases all descriptors after the slot's last use.
+        ~Submission();
+        /// @param data Constant buffer content copied before submission.
+        /// @param index Aligned block in the persistently mapped allocation.
+        void Write(std::span<const std::byte> data, std::uint32_t index);
+        /// @param pass Current pass and attachment views.
+        /// @param stage Program owning this set of bindings.
+        /// @param inputs Sampled and storage views.
+        /// @param step Constant index of the wavelet iteration.
+        /// @return Set for one dispatch or draw in this submission.
+        VkDescriptorSet Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step = 0);
+        /// Recovers transient storage after bRunner's completion fence.
+        void Reset();
+        std::shared_ptr<World> Geometry;  ///< Keeps both acceleration levels alive.
+        std::shared_ptr<Signals> Targets; ///< History and scratch images referenced by this submission.
+        std::deque<gpu::Buffer> Scratch;  ///< Temporary acceleration build storage.
+
+    private:
+        static constexpr std::uint32_t MaxSets = 12;    ///< Seven fixed stages and five wavelet iterations.
+        VkDevice owner;                                 ///< Renderer device.
+        VkDescriptorPool pool = VK_NULL_HANDLE;         ///< All sets allocated once.
+        std::array<VkDescriptorSet, MaxSets> sets = {}; ///< One per operation.
+        VkDeviceSize stride;                            ///< Uniform offset alignment for this physical device.
+        gpu::Buffer constants;                          ///< View, effect and five wavelet steps.
+    };
+}

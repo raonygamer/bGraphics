@@ -1,0 +1,53 @@
+#pragma once
+
+#include <atomic>
+#include <graphics/scene/Mesh.hpp>
+
+namespace graphics::scene
+{
+    /// Both streaming slots as observed on the title thread at a pass boundary.
+    struct Geometry
+    {
+        std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
+        std::uint64_t Revision = 0;                       ///< Changes only as units stream in or out.
+    };
+
+    /// Transfers immutable geometry to the renderer on streaming changes.
+    class Level
+    {
+    public:
+        /// @param source Guest memory owner.
+        explicit Level(const bjit::guest::Machine& source) :
+            machine(source)
+        {
+        }
+
+        /// @return Revision of the geometry available to this draw.
+        std::uint64_t Capture();
+
+        /// @return Most recent complete snapshot or null before the first level.
+        std::shared_ptr<const Geometry> Get() const noexcept
+        {
+            return published.load();
+        }
+
+        /// Drops guest identities and releases the title thread's mesh references.
+        void Clear();
+
+    private:
+        /// The game reuses a unit's memory for the next part of a level.
+        struct Identity
+        {
+            foundry::GPointer<black::UnitGeometry> Address; ///< Relocated unit header.
+            std::int32_t Number = 0;                        ///< Resident unit number.
+            /// @param other Another observation of this slot.
+            /// @return True until the game changes units.
+            bool operator==(const Identity& other) const noexcept = default;
+        };
+
+        const bjit::guest::Machine& machine;                    ///< Source of checked reads.
+        std::array<Identity, 2> resident = {};                  ///< Last guest state copied from both slots.
+        Geometry current;                                       ///< Cached snapshot on the title thread.
+        std::atomic<std::shared_ptr<const Geometry>> published; ///< Last fully captured geometry.
+    };
+}

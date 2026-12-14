@@ -1,0 +1,68 @@
+// Blends each new estimate into the history found where its surface point was last frame.
+#include "SVGF.hlsli"
+
+Texture2D<float4> PreviousGuides : register(t4);
+Texture2D<float2> History : register(t6);
+[[vk::image_format("rg16f")]] RWTexture2D<float2> Integrated : register(u0);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Accumulated : register(u1);
+
+static const float s_LongestHistory = 32;
+static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
+static const float s_MomentBlend = 0.2;
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (!inside(id.xy))
+        return;
+    const float4 guide = Guides.Load(int3(id.xy, 0));
+    const float value = Signal.Load(int3(id.xy, 0)).x;
+    float2 history = 0;
+    float2 moments = 0;
+    float frames = 0, found = 0;
+    if (guide.w > 0 && Settings.w > 0)
+    {
+        const float2 pixel = texelPixel(id.xy);
+        const float depth = viewDepth(storedDepth(int2(pixel), 0));
+        const float3 before = mul(float4(worldPosition(pixel, depth), 1), PreviousWorldToView).xyz;
+        if (before.z > 0)
+        {
+            const float2 ndc = before.xy / before.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
+            const float2 texel = ((ndc * float2(0.5, -0.5) + 0.5) * Viewport.zw - 0.5) / Size.z;
+            const int2 corner = int2(floor(texel));
+            const float2 part = texel - corner;
+            for (int i = 0; i < 4; ++i)
+            {
+                const int2 q = corner + int2(i & 1, i >> 1);
+                if (!inside(q))
+                    continue;
+                const float4 other = PreviousGuides.Load(int3(q, 0));
+                // the same surface: about the expected depth and facing the same way
+                if (other.w <= 0 || abs(other.w - before.z) > 0.02 + before.z * 0.02 || dot(normalize(other.xyz), normalize(guide.xyz)) < 0.85)
+                    continue;
+                const float weight = ((i & 1) ? part.x : 1 - part.x) * ((i >> 1) ? part.y : 1 - part.y);
+                const float4 stored = Moments.Load(int3(q, 0));
+                history += weight * History.Load(int3(q, 0));
+                moments += weight * stored.xy;
+                frames += weight * stored.z;
+                found += weight;
+            }
+        }
+    }
+    if (found > 0.01)
+    {
+        history /= found;
+        moments /= found;
+        frames = min(frames / found + 1, s_LongestHistory);
+    }
+    else
+        frames = 1;
+    const bool kept = found > 0.01;
+    const float signalShare = kept ? max(s_SignalBlend, 1 / frames) : 1;
+    const float momentShare = kept ? max(s_MomentBlend, 1 / frames) : 1;
+    moments = lerp(moments, float2(value, value * value), momentShare);
+    // the blend over time varies less than one estimate: by this much for an exponential average
+    const float remaining = signalShare / (2 - signalShare);
+    Integrated[id.xy] = float2(lerp(history.x, value, signalShare), max(0, moments.y - moments.x * moments.x) * remaining);
+    Accumulated[id.xy] = float4(moments, frames, 0);
+}

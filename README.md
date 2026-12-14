@@ -4,11 +4,23 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 29 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.3.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 30 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.4.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
 **MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
+
+## Ray tracing
+
+Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Ambient Occlusion** and **Debug View**. With **Ambient Occlusion** selected, Settings opens **Strength** and **Radius**.
+
+This ports the static-world ray tracing experiment from [Blackout RT](https://github.com/raonygamer/blackout-mods/tree/main/packages/blackout-rt). It needs a supported game revision and Vulkan ray queries. It starts off. Medium traces two rays per half-resolution texel and refines thin surfaces at full resolution. High and Ultra trace at full resolution. The filter reprojects history between frames and uses depth, normals and variance to preserve edges.
+
+* **Geometry** shows the triangles from the two streamed units in different colours.
+* **Alignment** compares ray hits with the game's depth. Green means agreement. Red marks a nearer ray hit, yellow a nearer raster surface and blue an unmatched raster surface.
+* **Occlusion** shows filtered visibility before multiplication into the scene.
+
+Moving objects can receive occlusion from static geometry. They are absent from the acceleration structures. The viewmodel and HUD draw after the effect. Lightmaps remain independently selectable.
 
 ## Generate textures
 
@@ -37,7 +49,7 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 ## Build
 
-Use the Vulkan SDK’s `glslc` on the build host to compile the packaged shaders.
+Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
 Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Place a recursive bRunner checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 

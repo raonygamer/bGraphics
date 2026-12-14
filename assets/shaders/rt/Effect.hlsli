@@ -1,0 +1,54 @@
+// What the ambient occlusion and denoising passes share. A signal texel stands for one pixel of the
+// camera's area, every Size.z pixels in each direction.
+#pragma once
+#include "View.hlsli"
+
+cbuffer Effect : register(b1)
+{
+    row_major float4x4 PreviousWorldToView;
+    float4 PreviousProjectionXY;
+    uint4 Size;      // signal width and height, pixels per texel, depth samples
+    float4 Settings; // occlusion radius and strength, rays per texel, 1 while the history is usable
+    uint4 Sequence;  // frame number, à-trous kernel radius
+};
+
+// the shortest a guide's normal is stored, so that it keeps its direction
+static const float s_LeastTrust = 1.0 / 32;
+
+cbuffer Step : register(b2)
+{
+    uint StepWidth; // pixels between à-trous taps
+};
+
+Texture2D<float> Depth : register(t1);
+Texture2DMS<float> DepthSamples : register(t2);
+
+float storedDepth(int2 pixel, uint index)
+{
+#ifdef MULTISAMPLED
+    return DepthSamples.Load(pixel, index);
+#else
+    return Depth.Load(int3(pixel, 0));
+#endif
+}
+
+bool isSky(float stored)
+{
+    return stored >= DepthTerms.w;
+}
+
+// the centre of the pixel a signal texel stands for
+float2 texelPixel(int2 texel)
+{
+    return Viewport.xy + texel * Size.z + 0.5;
+}
+
+float3 worldPosition(float2 pixel, float depth)
+{
+    return cameraPosition() + worldDirection(viewRay(pixel)) * depth;
+}
+
+bool inside(int2 texel)
+{
+    return all(texel >= 0) && all(texel < int2(Size.xy));
+}

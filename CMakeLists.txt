@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.3.2 LANGUAGES C CXX)
+project(bGraphics VERSION 0.4.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -12,6 +12,7 @@ set(package "${mods}/bgraphics")
 include(cmake/Inference.cmake)
 
 add_library(graphics STATIC
+    src/scene/Camera.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
@@ -24,28 +25,48 @@ if(NOT MSVC)
     target_compile_options(graphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
 endif()
 
-add_library(bGraphics SHARED src/Mod.cpp src/Settings.cpp src/antialiasing/SMAA.cpp src/visibility/Visibility.cpp src/TextureSource.cpp src/Streaming.cpp src/upscale/Generation.cpp)
+add_library(bGraphics SHARED
+    src/Mod.cpp
+    src/rt/Effect.cpp
+    src/rt/Renderer.cpp
+    src/rt/Submission.cpp
+    src/rt/Programs.cpp
+    src/rt/Acceleration.cpp
+    src/gpu/Resources.cpp
+    src/scene/Mesh.cpp
+    src/scene/Level.cpp
+    src/Settings.cpp
+    src/antialiasing/SMAA.cpp
+    src/visibility/Visibility.cpp
+    src/TextureSource.cpp
+    src/Streaming.cpp
+    src/upscale/Generation.cpp)
 include(cmake/Shaders.cmake)
+include(cmake/Effects.cmake)
 configure_file(assets/translations/menu.json "${package}/assets/translations/menu.json" COPYONLY)
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/assets/translations/menu.json")
 target_link_libraries(bGraphics PRIVATE graphics)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 if(NOT MSVC)
-    target_compile_options(bGraphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
+    target_compile_options(bGraphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow -Wno-missing-field-initializers)
     target_link_options(bGraphics PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
 endif()
 foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2-9efd-1cf263771839
-    NAME bGraphics AUTHOR rydev DESCRIPTION "MSAA, SMAA, draw distance, lightmaps, anisotropy, reload blur and player-generated HD textures with Real-ESRGAN."
+    NAME bGraphics AUTHOR rydev DESCRIPTION "Ray-traced ambient occlusion, MSAA, SMAA, draw distance, lightmaps, anisotropy, reload blur and HD textures with Real-ESRGAN."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 add_custom_command(TARGET bGraphics POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"
         --format=zip mod.json "$<TARGET_FILE_NAME:bGraphics>" LICENSE assets
     WORKING_DIRECTORY "${package}" VERBATIM)
 
-option(BGRAPHICS_BUILD_TESTS "Build bGraphics cache and material tests" ${PROJECT_IS_TOP_LEVEL})
+option(BGRAPHICS_BUILD_TESTS "Build bGraphics tests" ${PROJECT_IS_TOP_LEVEL})
 if(BGRAPHICS_BUILD_TESTS)
     enable_testing()
     add_executable(bGraphicsTests tests/CacheTest.cpp)
     target_link_libraries(bGraphicsTests PRIVATE graphics)
     add_test(NAME graphics-cache COMMAND bGraphicsTests)
+    add_executable(bGraphicsCameraTests tests/CameraTest.cpp)
+    target_link_libraries(bGraphicsCameraTests PRIVATE graphics)
+    add_test(NAME graphics-camera COMMAND bGraphicsCameraTests)
+    add_dependencies(bGraphicsTests bGraphicsCameraTests)
 endif()

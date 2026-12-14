@@ -1,0 +1,162 @@
+#include <graphics/rt/Acceleration.hpp>
+
+#include <cstring>
+#include <stdexcept>
+
+namespace graphics::rt
+{
+    namespace
+    {
+        /// @tparam T Device function pointer.
+        /// @param pass Dispatch source.
+        /// @param name Vulkan command to load.
+        /// @return Callable device function, throwing before setup if it is absent.
+        template <typename T>
+        T Load(const gpu::Pass& pass, const char* name)
+        {
+            const auto entry = pass.GetDeviceProcAddr(pass.Device, name);
+            if (!entry)
+                throw std::runtime_error(name);
+            return reinterpret_cast<T>(entry);
+        }
+
+        /// Makes preceding builds visible to the next build or to a query shader.
+        /// @param commands Playback commands.
+        /// @param stages Consumer stages.
+        void Publish(VkCommandBuffer commands, VkPipelineStageFlags stages)
+        {
+            const VkMemoryBarrier barrier = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                .dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+            };
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, stages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }
+
+        /// @param device Current device.
+        /// @param output Storage shared by tracing and geometry visualization.
+        /// @param bytes Data uploaded once at unit entry.
+        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes)
+        {
+            output.Create(device, bytes.size(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            std::memcpy(output.Mapping, bytes.data(), bytes.size());
+        }
+    }
+
+    RayDevice::RayDevice(const gpu::Pass& pass) :
+        Device(pass),
+        Create(Load<PFN_vkCreateAccelerationStructureKHR>(pass, "vkCreateAccelerationStructureKHR")),
+        Destroy(Load<PFN_vkDestroyAccelerationStructureKHR>(pass, "vkDestroyAccelerationStructureKHR")),
+        Measure(Load<PFN_vkGetAccelerationStructureBuildSizesKHR>(pass, "vkGetAccelerationStructureBuildSizesKHR")),
+        Build(Load<PFN_vkCmdBuildAccelerationStructuresKHR>(pass, "vkCmdBuildAccelerationStructuresKHR")),
+        Address(Load<PFN_vkGetAccelerationStructureDeviceAddressKHR>(pass, "vkGetAccelerationStructureDeviceAddressKHR")),
+        Locate(Load<PFN_vkGetBufferDeviceAddressKHR>(pass, "vkGetBufferDeviceAddressKHR"))
+    {
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
+        VkPhysicalDeviceProperties2 properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &info };
+        vkGetPhysicalDeviceProperties2(pass.PhysicalDevice, &properties);
+        Alignment = info.minAccelerationStructureScratchOffsetAlignment;
+        for (const auto format : { VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT })
+        {
+            VkFormatProperties supported = {};
+            vkGetPhysicalDeviceFormatProperties(pass.PhysicalDevice, format, &supported);
+            constexpr auto Needed = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+            if ((supported.optimalTilingFeatures & Needed) != Needed)
+                throw std::runtime_error("Missing half-float signal storage");
+        }
+    }
+
+    Acceleration::~Acceleration()
+    {
+        if (Handle)
+            owner.Destroy(owner.Handle, Handle, nullptr);
+    }
+
+    void Acceleration::Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, std::deque<gpu::Buffer>& scratch)
+    {
+        const bool top = geometry.geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR;
+        VkAccelerationStructureBuildGeometryInfoKHR info = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+            .type = top ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+            .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+            .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+            .geometryCount = 1,
+            .pGeometries = &geometry,
+        };
+        VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+        owner.Measure(owner.Handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &count, &sizes);
+        storage.Create(owner, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false, owner.Locate);
+        const VkAccelerationStructureCreateInfoKHR create = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+            .buffer = storage.Handle,
+            .size = sizes.accelerationStructureSize,
+            .type = info.type,
+        };
+        gpu::Check(owner.Create(owner.Handle, &create, nullptr, &Handle), "vkCreateAccelerationStructureKHR");
+        auto& temporary = scratch.emplace_back();
+        temporary.Create(owner, sizes.buildScratchSize + owner.Alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, owner.Locate);
+        info.dstAccelerationStructure = Handle;
+        info.scratchData.deviceAddress = (temporary.Address + owner.Alignment - 1) & ~(owner.Alignment - 1);
+        const VkAccelerationStructureBuildRangeInfoKHR range = { .primitiveCount = count };
+        const auto* ranges = &range;
+        owner.Build(commands, 1, &info, &ranges);
+        if (!top)
+        {
+            const VkAccelerationStructureDeviceAddressInfoKHR address = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, .accelerationStructure = Handle };
+            Address = owner.Address(owner.Handle, &address);
+        }
+    }
+
+    void World::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch)
+    {
+        Revision = data.Revision;
+        std::array<VkAccelerationStructureInstanceKHR, 2> instances = {};
+        std::uint32_t count = 0;
+        for (std::size_t i = 0; i < Units.size(); ++i)
+        {
+            const auto& mesh = data.Units[i];
+            if (!mesh)
+                continue;
+            if (previous && previous->Units[i] && previous->Units[i]->Source.lock() == mesh)
+                Units[i] = previous->Units[i];
+            else
+            {
+                Units[i] = std::make_shared<Unit>(device);
+                auto& unit = *Units[i];
+                unit.Source = mesh;
+                Upload(device, unit.Positions, std::as_bytes(std::span(mesh->Positions)));
+                Upload(device, unit.Indices, std::as_bytes(std::span(mesh->Indices)));
+                VkAccelerationStructureGeometryKHR geometry = {
+                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+                    .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+                    .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
+                };
+                geometry.geometry.triangles = {
+                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+                    .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+                    .vertexData = { .deviceAddress = unit.Positions.Address },
+                    .vertexStride = sizeof(mesh->Positions.front()),
+                    .maxVertex = static_cast<std::uint32_t>(mesh->Positions.size() - 1),
+                    .indexType = VK_INDEX_TYPE_UINT32,
+                    .indexData = { .deviceAddress = unit.Indices.Address },
+                };
+                unit.Triangles.Build(commands, geometry, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch);
+            }
+            auto& instance = instances[count++];
+            for (unsigned axis = 0; axis < 3; ++axis)
+                instance.transform.matrix[axis][axis] = 1.f;
+            instance.instanceCustomIndex = static_cast<unsigned>(i);
+            instance.mask = 0xff;
+            instance.accelerationStructureReference = Units[i]->Triangles.Address;
+        }
+        if (!count)
+            return;
+        auto& list = scratch.emplace_back();
+        Upload(device, list, std::as_bytes(std::span(instances).first(count)));
+        Publish(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
+        VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR };
+        geometry.geometry.instances = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR, .data = { .deviceAddress = list.Address } };
+        Scene.Build(commands, geometry, count, scratch);
+        Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+}

@@ -1,0 +1,63 @@
+#pragma once
+
+#include <graphics/gpu/Resources.hpp>
+
+#include <array>
+#include <filesystem>
+#include <map>
+#include <tuple>
+
+namespace graphics::rt
+{
+    /// GPU entry points sharing the view and effect constants.
+    enum class Stage
+    {
+        Guides,    ///< Depth and normal reconstruction.
+        Occlusion, ///< Hemisphere queries.
+        Temporal,  ///< History reprojection and moments.
+        Variance,  ///< Short-history spatial variance.
+        Wavelet,   ///< Edge-stopping filtering.
+        Refine,    ///< Per-pixel tracing on unsupported thin surfaces.
+        Composite, ///< Visibility applied to the world.
+        DebugView, ///< Static geometry or depth agreement.
+        Fullscreen ///< Full-screen triangle.
+    };
+
+    /// Cached observer pipelines for a single device.
+    class Programs
+    {
+    public:
+        /// @param device Active device.
+        /// @param path Folder containing the compiled SPIR-V modules.
+        Programs(VkDevice device, std::filesystem::path path);
+        /// Frees all cached pipelines and layouts after the final submission.
+        ~Programs();
+        /// No two owners may release these handles.
+        Programs(const Programs&) = delete;
+        /// Device ownership is fixed.
+        Programs& operator=(const Programs&) = delete;
+
+        /// @param stage Program to run.
+        /// @param pass Target format and sample count.
+        /// @param show Whether the visibility is displayed alone.
+        /// @return A cached compute or full-screen pipeline.
+        VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false);
+        VkDescriptorSetLayout Bindings = VK_NULL_HANDLE; ///< Descriptor layout common to the pass sequence.
+        VkPipelineLayout Layout = VK_NULL_HANDLE;        ///< One set per invocation.
+
+    private:
+        /// @param stage Source program.
+        /// @param multi Whether to read individual depth samples.
+        /// @return Lazily loaded shader module.
+        VkShaderModule Load(Stage stage, bool multi);
+        /// @param stage Fragment program.
+        /// @param pass Render attachment and sample count.
+        /// @param show Show the visibility buffer directly.
+        /// @return Full-screen triangle pipeline.
+        VkPipeline Composite(Stage stage, const gpu::Pass& pass, bool show);
+        VkDevice owner;                                                                           ///< Device used for all creations.
+        std::filesystem::path directory;                                                          ///< SPIR-V directory.
+        std::map<std::pair<Stage, bool>, VkShaderModule> modules;                                 ///< Shaders used by one or more pipelines.
+        std::map<std::tuple<Stage, VkFormat, VkSampleCountFlagBits, bool>, VkPipeline> pipelines; ///< Backend variations.
+    };
+}

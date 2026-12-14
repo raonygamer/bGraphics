@@ -51,14 +51,19 @@ namespace graphics
             Rest,        ///< Proportion of work time to wait.
             Tile,        ///< Network tile size.
             Threads,     ///< Compressor worker count.
-            End          ///< Upper bound of the texture page.
+            RayTracing,  ///< End of texture options and start of the ray query controls.
+            Quality,     ///< Spatial and temporal sampling preset.
+            Occlusion,   ///< Ambient visibility switch.
+            DebugView,   ///< Diagnostic display.
+            Strength,    ///< Occlusion contrast.
+            Radius       ///< Search radius in metres.
         };
 
         /// @param mask Counts available on both depth and colour attachments.
         /// @return Supported menu choices with single sampling first.
         std::vector<std::uint8_t> SampleCounts(std::uint32_t mask)
         {
-            std::vector<std::uint8_t> counts{ 1 };
+            std::vector<std::uint8_t> counts = { 1 };
             for (unsigned count = 2; count <= 8; count *= 2)
                 if (mask & count)
                     counts.push_back(static_cast<std::uint8_t>(count));
@@ -72,7 +77,7 @@ namespace graphics
         std::vector<foundry::ui::options::ModSetting> Definitions(std::span<const std::uint8_t> counts, float limit, bool supported)
         {
             using Row = foundry::ui::options::ModSetting;
-            std::vector<std::string> levels{ "OFF" };
+            std::vector<std::string> levels = { "OFF" };
             for (const auto count : counts.subspan(1))
                 levels.push_back(std::to_string(count) + "X");
             std::vector<std::string> filters = { "GAME DEFAULT" };
@@ -112,6 +117,12 @@ namespace graphics
                 Row::Range("rest", "BACKGROUND REST", 100, 0, 400, 25, "%"),
                 Row::Choice("tile", "TILE SIZE", { "AUTO", "32", "64", "100", "200" }),
                 Row::Choice("threads", "COMPRESSION THREADS", { "AUTO", "1", "2", "4", "8" }),
+                Row::Toggle("rt_enabled", "RAY TRACING"),
+                Row::Choice("rt_quality", "QUALITY", { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
+                Row::Toggle("rt_ambient_occlusion", "AMBIENT OCCLUSION", true),
+                Row::Choice("rt_debug_view", "DEBUG VIEW", { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
+                Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
+                Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
             };
         }
     }
@@ -121,6 +132,7 @@ namespace graphics
         samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
         filter(context),
         visibility(context),
+        rays(context),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
@@ -144,7 +156,7 @@ namespace graphics
     } })
     {
         if (!messages || !messages->Asset("assets/translations/menu.json"))
-            foundry::Logger::Warn("Graphics translations unavailable, using the English labels");
+            foundry::Logger::Warn("menu: translations unavailable, using English");
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
@@ -154,8 +166,22 @@ namespace graphics
         graphics->Add(page.MakeRow(Anisotropy), 50);
         graphics->Add(page.MakeRow(Distance), 51);
         graphics->Add(page.MakeRow(Blur), 52);
-        graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, End), 60);
+        graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, RayTracing), 60);
         graphics->Add(page.MakeRow(Lightmaps), 90);
+        auto tuning = std::make_shared<foundry::ui::options::OptionPage>();
+        tuning->Title = "AMBIENT OCCLUSION";
+        tuning->Add(page.MakeRow(Strength), 0);
+        tuning->Add(page.MakeRow(Radius), 1);
+        auto effect = page.MakeRow(Occlusion);
+        effect.SetDetails(std::move(tuning));
+        auto tracing = std::make_shared<foundry::ui::options::OptionPage>();
+        tracing->Title = "RAY TRACING";
+        tracing->Add(page.MakeRow(Quality), 2);
+        tracing->Add(std::move(effect), 10);
+        tracing->Add(page.MakeRow(DebugView), 90);
+        auto enabled = page.MakeRow(RayTracing);
+        enabled.SetDetails(std::move(tracing));
+        graphics->Add(std::move(enabled), 100);
         Apply();
     }
 
@@ -172,6 +198,8 @@ namespace graphics
 
     void Settings::Apply()
     {
+        constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
+        rays.Configure({ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
         const auto count = samples[page.Value(MSAA)];
         filter.Configure(page.IsEnabled(SMAA), page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -204,6 +232,8 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if (row >= RayTracing)
+            return rays.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
         if (row == State)
             return true;
         if (row == SMAA)
@@ -237,7 +267,7 @@ namespace graphics
 
     std::string Settings::Describe(std::size_t row) const
     {
-        if (row <= Blur && !IsAvailable(row))
+        if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && !rays.Available()))
             return "UNSUPPORTED";
         if (row == State)
             return textures.Status();
@@ -274,6 +304,6 @@ namespace graphics
         if (row == Stop)
             textures.Stop();
         if (row == Defaults)
-            page.Restore(State, End);
+            page.Restore(State, RayTracing);
     }
 }
