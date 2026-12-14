@@ -99,13 +99,15 @@ namespace graphics::scene
 
     void Effects::Configure(rt::Options options)
     {
-        if (!options.Enabled && requested.Enabled)
+        if (!options.Enabled && requested.Enabled && !shading.Enhanced)
             level.Clear();
         requested = options;
     }
 
     void Effects::Configure(raster::Options options)
     {
+        if (shading.Enhanced && !options.Enhanced && !requested.Enabled)
+            level.Clear();
         shading = options;
         UpdateCapture();
     }
@@ -150,7 +152,8 @@ namespace graphics::scene
         const auto camera = scene::Camera::Capture(*display->Camera.Render);
         if (!camera)
             return;
-        const auto revision = requested.Enabled && Available() ? level.Capture() : 0;
+        const bool geometry = (requested.Enabled && Available()) || (shading.Enhanced && CanShade());
+        const auto revision = geometry ? level.Capture(shading.CastsShadows()) : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
@@ -243,13 +246,16 @@ namespace graphics::scene
         }
         marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
         marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
+        auto geometry = marker.Revision ? level.Get() : nullptr;
+        if (geometry && geometry->Revision != marker.Revision)
+            geometry.reset();
         if (marker.Shading.Active() && CanShade())
         {
             try
             {
                 if (!rasterizer)
                     rasterizer = std::make_unique<raster::Renderer>(*recording, directory / "raster");
-                rasterizer->Record(*recording, pass, marker.Camera, marker.Shading, marker.Atmosphere);
+                rasterizer->Record(backend, *recording, pass, marker.Camera, marker.Shading, marker.Atmosphere, geometry.get());
                 shaded = pass.Frame;
             }
             catch (const std::exception& error)
@@ -258,10 +264,7 @@ namespace graphics::scene
                 foundry::Logger::Warn("raster: {}", error.what());
             }
         }
-        if (!marker.Revision || !Available())
-            return;
-        const auto geometry = level.Get();
-        if (!geometry || geometry->Revision != marker.Revision)
+        if (!marker.Settings.Enabled || !geometry || !Available())
             return;
         try
         {

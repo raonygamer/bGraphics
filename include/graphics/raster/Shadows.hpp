@@ -1,0 +1,55 @@
+#pragma once
+
+#include <graphics/gpu/Programs.hpp>
+#include <graphics/raster/Lighting.hpp>
+
+namespace graphics::raster
+{
+    /// Two directional depth cascades and immutable per-unit caster buffers.
+    class Shadows
+    {
+    public:
+        /// @param device Renderer device.
+        /// @param pass Scope for device function lookup.
+        /// @param path Packaged shader directory.
+        Shadows(const gpu::Device& device, const gpu::Pass& pass, const std::filesystem::path& path);
+        /// Releases depth pipelines and layouts after idle.
+        ~Shadows();
+        /// @param slot Completed submission.
+        /// @param idle Whether to release current maps.
+        void Retire(std::uint64_t slot, bool idle);
+        /// @param pass Recording scope.
+        /// @param geometry Active units with shadow coverage.
+        /// @param rows World-to-shadow transforms.
+        /// @param options Shadow distance, size and opacity.
+        /// @return Two-layer depth image ready for sampling.
+        VkImageView Record(const gpu::Pass& pass, const scene::Geometry& geometry, const Lighting::Rows& rows, const Options& options);
+
+    private:
+        struct Map;
+        struct Casters;
+
+        /// Resources awaiting completion of a frame.
+        struct Frame
+        {
+            std::shared_ptr<Map> Depth;                    ///< Cascades shared in submission order.
+            std::array<std::shared_ptr<Casters>, 2> Units; ///< Opaque and cutout triangles.
+        };
+
+        /// @param path Shader directory.
+        /// @param cutouts True for alpha-tested material ranges.
+        /// @return Pipeline for the selected vertex stream.
+        VkPipeline CreatePipeline(const std::filesystem::path& path, bool cutouts);
+        /// Releases partially or completely initialized resources.
+        void Destroy() noexcept;
+        const gpu::Device& device;             ///< Allocation domain of the raster renderer.
+        PFN_vkCmdBeginRenderingKHR begin = {}; ///< Dynamic rendering entry.
+        PFN_vkCmdEndRenderingKHR end = {};     ///< Dynamic rendering exit.
+        VkDescriptorSetLayout set = {};        ///< Packed opacity plane.
+        VkPipelineLayout layout = {};          ///< Projection and material constants.
+        VkPipeline opaque = {};                ///< Opaque depth only.
+        VkPipeline foliage = {};               ///< Coverage-tested depth.
+        Frame current;                         ///< Current device geometry and depth.
+        std::vector<Frame> pending;            ///< Held through slot completion.
+    };
+}

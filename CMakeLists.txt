@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.11.0 LANGUAGES C CXX)
+project(bGraphics VERSION 0.12.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -13,7 +13,7 @@ include(cmake/Inference.cmake)
 
 add_library(graphics STATIC
     src/fsr/Sampling.cpp
-    src/raster/Renderer.cpp
+    src/raster/Lighting.cpp
     src/scene/Camera.cpp
     src/scene/Poses.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
@@ -42,6 +42,10 @@ add_library(bGraphics SHARED
     src/gpu/Resources.cpp
     src/gpu/Programs.cpp
     src/gpu/Dispatch.cpp
+    src/raster/Renderer.cpp
+    src/raster/Shadows.cpp
+    src/raster/ShadowPipeline.cpp
+    src/raster/Settings.cpp
     src/fsr/Reconstruction.cpp
     src/fsr/History.cpp
     src/scene/Mesh.cpp

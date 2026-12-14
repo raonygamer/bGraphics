@@ -93,11 +93,11 @@ namespace graphics::gpu
             vkFreeMemory(Owner, Memory, nullptr);
     }
 
-    void Image::Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels, VkImageUsageFlags additional)
+    void Image::Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels, VkImageUsageFlags additional, std::uint32_t layers, VkImageAspectFlags aspect)
     {
         Owner = device.Handle;
         const VkImageCreateInfo info{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | additional, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = layers, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = (aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_USAGE_STORAGE_BIT : 0) | VK_IMAGE_USAGE_SAMPLED_BIT | additional, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
         };
         Check(vkCreateImage(Owner, &info, nullptr, &Handle), "vkCreateImage");
         VkMemoryRequirements requirements = {};
@@ -105,7 +105,7 @@ namespace graphics::gpu
         const VkMemoryAllocateInfo allocation = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = requirements.size, .memoryTypeIndex = device.Find(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) };
         Check(vkAllocateMemory(Owner, &allocation, nullptr, &Memory), "vkAllocateMemory(image)");
         Check(vkBindImageMemory(Owner, Handle, Memory, 0), "vkBindImageMemory");
-        const VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = Handle, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1 } };
+        const VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = Handle, .viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = { aspect, 0, levels, 0, layers } };
         Check(vkCreateImageView(Owner, &view, nullptr, &View), "vkCreateImageView");
     }
 }

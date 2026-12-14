@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 /// Guest CPU environment.
@@ -15,15 +16,47 @@ namespace bjit::guest
 /// Immutable geometry shared between title and playback.
 namespace graphics::scene
 {
+    /// Textured cutouts for the directional shadow pass.
+    struct Canopy
+    {
+        /// @note USA unit batches with stride 24 store diffuse alpha in the fourth colour byte.
+        struct Vertex
+        {
+            std::array<float, 3> Position; ///< World-space point.
+            std::uint32_t Colour;          ///< Packed diffuse and opacity.
+            std::array<float, 2> UV;       ///< Repeating primary coordinates.
+        };
+
+        /// One patch sharing a coverage texture.
+        struct Range
+        {
+            std::uint32_t First;  ///< Index within the combined buffer.
+            std::uint32_t Count;  ///< Triangle list length.
+            std::uint32_t Offset; ///< Byte offset in Alpha.
+            std::uint32_t Width;  ///< Mask width.
+            std::uint32_t Height; ///< Mask height.
+        };
+
+        std::vector<Vertex> Vertices;       ///< Interleaved stream.
+        std::vector<std::uint32_t> Indices; ///< Triangle lists.
+        std::vector<Range> Draws;           ///< Material ranges.
+        std::vector<std::byte> Alpha;       ///< Word-aligned opacity planes.
+    };
+
     /// Packed world-space vertices and opaque triangles for one resident unit.
     struct Mesh
     {
         std::vector<std::array<float, 3>> Positions; ///< XYZ triples without material attributes.
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.
 
+        Canopy Cutouts;                                ///< Only populated when a shadow pass requests coverage.
+        std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
+        bool Moon = false;                             ///< Select the cooler light.
+        std::vector<std::array<float, 3>> Bulbs;       ///< Small emissive lamp centres.
+        /// @param shadows Include material opacity.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool shadows);
     };
 }

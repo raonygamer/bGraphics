@@ -1,26 +1,8 @@
+#include <foundry/Logger.hpp>
 #include <graphics/raster/Renderer.hpp>
 
 namespace graphics::raster
 {
-    namespace
-    {
-        using Vector = scene::Camera::Vector; ///< HLSL float4.
-
-        /// Packed prefix of Scene at b0.
-        struct Constants
-        {
-            Vector Lens;      ///< Inverse scales and centre offset.
-            Vector Depth;     ///< Perspective depth numerator and bias.
-            Vector Viewport;  ///< Upper left and dimensions.
-            Vector Search;    ///< World radius, projected limit and filter axis.
-            Vector Fog;       ///< Linear atmospheric falloff.
-            Vector FogColour; ///< Contribution retained through occlusion.
-            Vector Light;     ///< View-space direction.
-            Vector Colour;    ///< Direct irradiance.
-            Vector Controls;  ///< Saturation, occlusion strength and far depth.
-        };
-    }
-
     /// Both filter axes preserve view depth, so neither bleeds across silhouettes.
     struct Renderer::Targets
     {
@@ -28,15 +10,24 @@ namespace graphics::raster
         gpu::Image Visibility; ///< Raw visibility and depth.
         gpu::Image Filtered;   ///< Horizontal result.
 
+        gpu::Image Radiance;  ///< Half-resolution scattering and view depth.
+        gpu::Image Temporary; ///< Horizontal filter result.
+
+        /// @param ambient Allocate visibility intermediates.
+        /// @param volume Allocate scattering intermediates.
         /// @param device Device owning both signals.
         /// @param commands First submission to use these images.
         /// @param size World resolution.
-        Targets(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size) :
+        Targets(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size, bool ambient, bool volume) :
             Size(size)
         {
-            for (auto* image : { &Visibility, &Filtered })
+            for (auto* image : { &Visibility, &Filtered, &Radiance, &Temporary })
             {
-                image->Create(device, size, VK_FORMAT_R32G32_SFLOAT);
+                const bool reduced = image == &Radiance || image == &Temporary;
+                if (!(reduced ? volume : ambient))
+                    continue;
+                const VkExtent2D half = { (size.width + 1) / 2, (size.height + 1) / 2 };
+                image->Create(device, reduced ? half : size, reduced ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R32G32_SFLOAT);
                 const VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .pNext = nullptr, .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
                 vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
             }
@@ -44,6 +35,7 @@ namespace graphics::raster
     };
 
     Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& directory) :
+        path(directory),
         device(pass),
         programs(device, directory, pass.SlotCount),
         pending(pass.SlotCount)
@@ -58,47 +50,106 @@ namespace graphics::raster
     void Renderer::Retire(std::uint64_t slot, bool idle)
     {
         pending.at(slot % pending.size()).reset();
+        if (shadows)
+            shadows->Retire(slot, idle);
         if (idle)
             active.reset();
     }
 
-    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere)
+    void Renderer::Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry)
     {
         const VkExtent2D size = { info.Size.Width, info.Size.Height };
         const auto mask = atmosphere.Classified ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
-        if (!active || active->Size.width != size.width || active->Size.height != size.height)
-            active = std::make_shared<Targets>(device, pass.Commands, size);
+        Lighting constants(camera, options, atmosphere, size.width, size.height);
+        VkImageView shadow = {};
+        if (options.Enhanced)
+        {
+            const auto rows = constants.Illuminate(camera, options, geometry);
+            if (!fallback && geometry && options.CastsShadows())
+            {
+                try
+                {
+                    if (!shadows)
+                        shadows = std::make_unique<Shadows>(device, pass, path);
+                    shadow = shadows->Record(pass, *geometry, rows, options);
+                    constants.Map[0] = 1;
+                }
+                catch (const std::exception& error)
+                {
+                    fallback = true;
+                    foundry::Logger::Warn("raster: using screen-space visibility, {}", error.what());
+                }
+            }
+        }
+        if (!shadow && shadows)
+            shadows->Retire(pass.Slot, true);
+        const bool ambient = options.HasOcclusion();
+        const bool volume = options.Enhanced && (options.Shafts > 0 || (constants.Local[0] > 0 && options.Fog > 0));
+        if (!active || active->Size.width != size.width || active->Size.height != size.height || bool(active->Visibility.View) != ambient || bool(active->Radiance.View) != volume)
+            active = std::make_shared<Targets>(device, pass.Commands, size, ambient, volume);
         else
             gpu::Synchronize(pass.Commands);
         pending.at(pass.Slot) = active;
         programs.Begin(pass);
-        const auto& lens = camera.Projection;
-        Constants constants = {};
-        constants.Lens = { 1.f / lens[0], 1.f / lens[1], lens[2], lens[3] };
-        constants.Depth = { camera.Depth[1], camera.Depth[0], 0, 0 };
-        constants.Viewport = { 0, 0, float(size.width), float(size.height) };
-        constants.Search = { options.Radius, .15f * size.height, 1, 0 };
-        constants.Fog = atmosphere.Fade;
-        constants.Fog[1] += constants.Fog[0] * camera.Depth[1];
-        constants.Fog[0] *= camera.Depth[0];
-        constants.FogColour = atmosphere.Colour;
-        constants.Controls = { 1, options.Strength, 1, 0 };
         const auto write = [&]()
         {
             return programs.Write(std::as_bytes(std::span(&constants, 1)));
         };
         const VkExtent2D groups = { (size.width + 7) / 8, (size.height + 7) / 8 };
         const auto first = write();
-        const auto raw = active->Visibility.View;
-        const auto blurred = active->Filtered.View;
         constexpr auto Read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        if (mask)
-            programs.Run(pass, options.Mode == Occlusion::GTAO ? "GTAOMasked" : "SSAOMasked", groups, { { 8, pass.Depth.View, Read }, { 10, mask, Read }, { 36, raw } }, first);
-        else
-            programs.Run(pass, options.Mode == Occlusion::GTAO ? "GTAO" : "SSAO", groups, { { 8, pass.Depth.View, Read }, { 36, raw } }, first);
-        programs.Run(pass, "Blur", groups, { { 9, raw }, { 36, blurred } }, first);
+        const gpu::Binding depth = { 8, pass.Depth.View, Read };
+        const gpu::Binding stencil = { 10, mask, Read };
+        const gpu::Binding directional = { 9, shadow, Read };
+        if (ambient)
+        {
+            const auto raw = active->Visibility.View;
+            const auto blurred = active->Filtered.View;
+            if (mask)
+                programs.Run(pass, options.Mode == Occlusion::GTAO ? "GTAOMasked" : "SSAOMasked", groups, { depth, stencil, { 36, raw } }, first);
+            else
+                programs.Run(pass, options.Mode == Occlusion::GTAO ? "GTAO" : "SSAO", groups, { depth, { 36, raw } }, first);
+            programs.Run(pass, "Blur", groups, { { 9, raw }, { 36, blurred } }, first);
+        }
         constants.Search[2] = 0;
         constants.Search[3] = 1;
-        programs.Draw(pass, "Apply", { { 9, blurred } }, write(), gpu::Output::Modulate);
+        const auto vertical = write();
+        if (ambient)
+            programs.Draw(pass, "Apply", { { 9, active->Filtered.View } }, vertical, gpu::Output::Modulate);
+        if (!options.Enhanced)
+            return;
+        if (options.Shadows > 0 || options.Bounce > 0 || options.Reflections > 0 || options.Saturation != 1 || (options.Lights > 0 && constants.Local[0] > 0))
+        {
+            const auto snapshot = gpu::Pass::Open(backend, info, true);
+            if (snapshot && snapshot->Colour.View)
+            {
+                const gpu::Binding scene = { 11, snapshot->Colour.View, Read };
+                if (shadow && mask)
+                    programs.Draw(pass, "SurfaceMaskedShadow", { depth, directional, stencil, scene }, first, gpu::Output::Replace);
+                else if (shadow)
+                    programs.Draw(pass, "SurfaceShadow", { depth, directional, scene }, first, gpu::Output::Replace);
+                else if (mask)
+                    programs.Draw(pass, "SurfaceMasked", { depth, stencil, scene }, first, gpu::Output::Replace);
+                else
+                    programs.Draw(pass, "Surface", { depth, scene }, first, gpu::Output::Replace);
+            }
+        }
+        if (!volume)
+            return;
+        const VkExtent2D reduced = { (size.width + 15) / 16, (size.height + 15) / 16 };
+        const auto scattering = active->Radiance.View;
+        if (shadow)
+            programs.Run(pass, "VolumeShadow", reduced, { depth, directional, { 36, scattering } }, first);
+        else
+            programs.Run(pass, "Volume", reduced, { depth, { 36, scattering } }, first);
+        if (options.Smooth)
+        {
+            programs.Run(pass, "Filter", reduced, { { 11, scattering }, { 36, active->Temporary.View } }, first);
+            programs.Run(pass, "Filter", reduced, { { 11, active->Temporary.View }, { 36, scattering } }, vertical);
+        }
+        if (mask)
+            programs.Draw(pass, "CompositeMasked", { depth, stencil, { 11, scattering } }, first, gpu::Output::Modulate);
+        else
+            programs.Draw(pass, "Composite", { depth, { 11, scattering } }, first, gpu::Output::Modulate);
     }
 }

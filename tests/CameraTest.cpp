@@ -1,5 +1,6 @@
 #include <cmath>
 #include <foundry/black/Camera.hpp>
+#include <graphics/raster/Lighting.hpp>
 #include <graphics/scene/Poses.hpp>
 
 /// @return Whether the captured view preserves the guest camera, including its principal point and depth.
@@ -60,5 +61,27 @@ int main()
     actor.Position[1] = 8.f;
     if (Poses::Nearest(actor, candidates))
         return 9;
+    using namespace graphics::raster;
+    Options options = {};
+    options.Enhanced = true;
+    auto unit = std::make_shared<Mesh>();
+    unit->Celestial = { 3, 20, 4 };
+    unit->Moon = true;
+    unit->Bulbs.push_back({ 6, 2, 4 });
+    Geometry geometry = {};
+    geometry.Units[0] = unit;
+    Lighting lighting(*camera, options, {}, 641, 481);
+    const auto matrices = lighting.Illuminate(*camera, options, &geometry);
+    if (lighting.Volume[0] != 321 || lighting.Volume[1] != 241 || lighting.Local[0] != 1 || lighting.Positions[0][2] != 3 || lighting.Colour[2] <= lighting.Colour[0])
+        return 10;
+    // Project the same point through the shadow caster and receiver paths.
+    for (unsigned i = 0; i < matrices.size(); ++i)
+    {
+        const auto& matrix = matrices[i];
+        const auto& image = lighting.Shadow[i];
+        const auto projected = matrix[0] * 6 + matrix[1] * 2 + matrix[2] * 4 + matrix[3];
+        if (!std::isfinite(projected) || std::abs(projected - image[2] * 3 - image[3]) > 1e-5f)
+            return 11;
+    }
     return 0;
 }

@@ -13,6 +13,21 @@ namespace black
     using foundry::GPointer;
     using foundry::Padding;
 
+    /// Xbox texture and BLACK dictionary name after relocation.
+    struct UnitTexture
+    {
+        std::uint32_t Common;         ///< D3D resource flags.
+        std::uint32_t Data;           ///< Physical mapping.
+        Padding<4> Unknown8;          ///< D3D lock state.
+        std::uint32_t Format;         ///< Packed Xbox texture format.
+        Padding<0x34 - 16> Unknown10; ///< Title metadata.
+        std::uint32_t Encoding;       ///< Unpacked format.
+        std::uint32_t Width;          ///< Base mip width.
+        std::uint32_t Height;         ///< Base mip height.
+        Padding<4> Unknown40;         ///< Texture metadata.
+        std::array<char, 32> Name;    ///< Bounded dictionary entry.
+    };
+
     /// Material prefix used to exclude glass, foliage and particles from opaque triangle queries.
     struct UnitMaterial
     {
@@ -20,6 +35,8 @@ namespace black
         static constexpr std::uint8_t Cutout = 0x20;  ///< Uses a coverage mask.
         std::uint8_t Class;                           ///< Shader family.
         std::uint8_t Flags;                           ///< Draw classification.
+        Padding<2> Unknown2;                          ///< Material metadata.
+        GPointer<UnitTexture> Texture;                ///< Primary surface.
     };
 
     /// Indexed primitive range in a zone batch.
@@ -27,7 +44,8 @@ namespace black
     {
         static constexpr std::uint32_t List = 5;  ///< Three independent indices per triangle.
         static constexpr std::uint32_t Strip = 6; ///< Alternating winding with degenerate joins.
-        Padding<0x20> Unknown0;                   ///< Padded bounding box.
+        std::array<float, 4> Minimum;             ///< Lower bounds.
+        std::array<float, 4> Maximum;             ///< Upper bounds.
         std::uint32_t Primitive;                  ///< Primitive topology.
         std::uint32_t Count;                      ///< Index count in the low word.
         GPointer<std::uint16_t> Indices;          ///< Batch-relative indices.

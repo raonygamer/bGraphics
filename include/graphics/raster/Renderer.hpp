@@ -1,7 +1,7 @@
 #pragma once
 #include <graphics/gpu/Dispatch.hpp>
 #include <graphics/raster/Options.hpp>
-#include <graphics/scene/Camera.hpp>
+#include <graphics/raster/Shadows.hpp>
 
 namespace graphics::raster
 {
@@ -17,16 +17,21 @@ namespace graphics::raster
         /// @param slot Completed frame.
         /// @param idle Last frame omitted the effect.
         void Retire(std::uint64_t slot, bool idle);
+        /// @param backend Provides a resolved colour snapshot after ambient visibility.
+        /// @param geometry Resident unit snapshot or null during streaming.
         /// @param pass Current depth and output.
         /// @param info Attachments and scene extent.
         /// @param atmosphere Scene parameters and mask availability captured at submission.
         /// @param camera Lens including the active sampling offset.
         /// @param options Current configuration.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere);
+        void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry);
 
     private:
         struct Targets;
+        std::filesystem::path path;                    ///< Packaged material shaders.
         gpu::Device device;                            ///< Allocation and format limits.
+        std::unique_ptr<Shadows> shadows;              ///< Optional directional program.
+        bool fallback = false;                         ///< Use contact shadows on devices without layered depth support.
         gpu::Dispatch programs;                        ///< Cached programs and per-frame descriptors.
         std::shared_ptr<Targets> active;               ///< Current resolution.
         std::vector<std::shared_ptr<Targets>> pending; ///< Frames retaining images across resolution changes.

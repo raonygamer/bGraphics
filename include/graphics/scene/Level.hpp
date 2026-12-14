@@ -22,8 +22,9 @@ namespace graphics::scene
         {
         }
 
+        /// @param shadows Include the cutout batches used by directional lighting.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture();
+        std::uint64_t Capture(bool shadows);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -40,6 +41,7 @@ namespace graphics::scene
         {
             foundry::GPointer<black::UnitGeometry> Address; ///< Relocated unit header.
             std::int32_t Number = 0;                        ///< Resident unit number.
+            bool Shadows = false;                           ///< Whether opacity planes were requested.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.
             bool operator==(const Identity& other) const noexcept = default;

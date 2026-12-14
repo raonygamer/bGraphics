@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cstring>
 #include <graphics/scene/Mesh.hpp>
+#include <runner/nv2a/TextureFormat.hpp>
 #include <span>
+#include <string_view>
 
 namespace graphics::scene
 {
@@ -15,8 +17,10 @@ namespace graphics::scene
         class Reader
         {
         public:
+            /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            explicit Reader(const bjit::guest::Machine& source) :
+            Reader(const bjit::guest::Machine& source, bool shadows) :
+                coverage(shadows),
                 machine(source)
             {
             }
@@ -96,8 +100,43 @@ namespace graphics::scene
                 constexpr std::size_t MaxVertices = 4u << 20;
                 constexpr std::size_t MaxIndices = 12u << 20;
                 black::UnitMaterial material = {};
-                if (batch.Stride < 12 || batch.Stride > 256 || !Read(batch.Material, material) ||
-                    (material.Flags & (black::UnitMaterial::Blended | black::UnitMaterial::Cutout)) || !Array(batch.Draws, batch.Count, draws))
+                if (batch.Stride < 12 || batch.Stride > 256 || !Read(batch.Material, material) || !Array(batch.Draws, batch.Count, draws))
+                    return;
+                const bool cutout = (material.Flags & black::UnitMaterial::Cutout) != 0;
+                if (cutout && (!coverage || batch.Stride != sizeof(Canopy::Vertex)))
+                    return;
+                black::UnitTexture texture = {};
+                if ((material.Class == 0 || cutout) && Read(material.Texture, texture))
+                {
+                    const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
+                    const bool moon = name == "Moon" || name == "moon" || name == "MOON";
+                    const bool sky = moon || name == "Sun" || name == "sun" || name == "SUN";
+                    if (sky || name == "Bulb")
+                    {
+                        for (const auto& draw : draws)
+                        {
+                            std::array<float, 3> centre = {};
+                            bool valid = true;
+                            for (int i = 0; i < 3; ++i)
+                            {
+                                centre[i] = (draw.Minimum[i] + draw.Maximum[i]) * .5f;
+                                valid &= std::isfinite(centre[i]) && (sky || std::abs(draw.Minimum[i] - draw.Maximum[i]) <= 2);
+                            }
+                            if (!valid)
+                                continue;
+                            if (sky)
+                            {
+                                mesh.Celestial = centre;
+                                mesh.Moon = moon;
+                            }
+                            else if (mesh.Bulbs.size() < 128)
+                                mesh.Bulbs.push_back(centre);
+                        }
+                        if (sky)
+                            return;
+                    }
+                }
+                if (!cutout && (material.Flags & black::UnitMaterial::Blended))
                     return;
                 triangles.clear();
                 std::uint32_t vertices = 0;
@@ -106,6 +145,12 @@ namespace graphics::scene
                     vertices = std::max(vertices, Triangles(draw));
                     if (mesh.Indices.size() + triangles.size() > MaxIndices)
                         return;
+                }
+                if (cutout)
+                {
+                    if (vertices && mesh.Cutouts.Vertices.size() + vertices <= MaxVertices && mesh.Cutouts.Indices.size() + triangles.size() <= MaxIndices)
+                        Cutout(texture, batch.Vertices(location), vertices, material.Texture.GetAddress());
+                    return;
                 }
                 const auto base = static_cast<std::uint32_t>(mesh.Positions.size());
                 if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + 12, bytes, 65536 * 256))
@@ -122,6 +167,38 @@ namespace graphics::scene
                     mesh.Indices.push_back(base + index);
             }
 
+            /// @param texture Relocated texture header.
+            /// @param stream Interleaved title vertices.
+            /// @param count Referenced prefix of the vertex stream.
+            /// @param address Physical mapping window of the texture.
+            void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address)
+            {
+                using namespace runner::nv2a;
+                auto& leaves = mesh.Cutouts;
+                const auto width = texture.Width, height = texture.Height;
+                const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
+                if (!format || !texture.Data || !width || !height || width > 2048 || height > 2048 || leaves.Alpha.size() + width * height > 16u * 1024 * 1024)
+                    return;
+                const auto length = LevelBytes(*format, width, height, 1);
+                const auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address & 0xF0000000u));
+                if (!Array(data, length, bytes, 16u * 1024 * 1024))
+                    return;
+                std::vector<std::uint32_t> pixels;
+                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
+                if (pixels.size() != width * height || !Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
+                    return;
+                const auto base = std::uint32_t(leaves.Vertices.size());
+                leaves.Vertices.resize(base + count);
+                std::memcpy(leaves.Vertices.data() + base, bytes.data(), bytes.size());
+                leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), std::uint32_t(leaves.Alpha.size()), width, height });
+                for (auto index : triangles)
+                    leaves.Indices.push_back(base + index);
+                for (auto pixel : pixels)
+                    leaves.Alpha.push_back(std::byte(pixel >> 24));
+                leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
+            }
+
+            bool coverage;                         ///< Read optional opacity data.
             const bjit::guest::Machine& machine;   ///< Title memory owner.
             Mesh mesh;                             ///< Accumulated triangles.
             std::vector<black::UnitZone> zones;    ///< Zone headers.
@@ -133,8 +210,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool shadows)
     {
-        return Reader(machine).Extract(root);
+        return Reader(machine, shadows).Extract(root);
     }
 }

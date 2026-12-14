@@ -5,6 +5,7 @@
 #include <foundry/Runtime.hpp>
 #include <foundry/ui/options/OptionCatalog.hpp>
 #include <foundry/ui/options/SharedPages.hpp>
+#include <graphics/Setting.hpp>
 #include <graphics/Settings.hpp>
 #include <runner/nv2a/GPU.hpp>
 #include <runner/render/Renderer.hpp>
@@ -15,58 +16,6 @@ namespace graphics
     {
         /// Ratio read from the GPU thread independently of the menu lifetime.
         std::atomic<std::uint8_t> Filtering = 1;
-
-        /// Stable order of the definitions furnished to the shared options page.
-        enum Setting : std::size_t
-        {
-            MSAA,            ///< Multisample rasterization.
-            SMAA,            ///< Luma-based edge smoothing.
-            Foreground,      ///< Include interface elements in anti-aliasing.
-            Distance,        ///< Scene and particle visibility range.
-            Anisotropy,      ///< Mipmapped sampling.
-            Blur,            ///< Reload post-effect.
-            Lightmaps,       ///< Baked light contrast.
-            State,           ///< Texture generation status.
-            Generate,        ///< Start or resume the current recipe.
-            Stop,            ///< Stop at the next image boundary.
-            Clear,           ///< Remove all cache variants.
-            UseHD,           ///< Use player-generated textures.
-            Defaults,        ///< Reset the upscaler settings.
-            Network,         ///< Model selection page.
-            Scale,           ///< Output ratio.
-            Model,           ///< Network weights.
-            Augment,         ///< Eight-pass inference.
-            Fidelity,        ///< Correction page.
-            Colour,          ///< Colour residual strength.
-            Passes,          ///< Number of colour corrections.
-            Mask,            ///< Reflective mask residual strength.
-            MaskPasses,      ///< Number of reflective mask corrections.
-            Alpha,           ///< Other alpha residual strength.
-            Cache,           ///< Cache page.
-            Format,          ///< DDS encoding.
-            Effort,          ///< BC7 quality.
-            FullMips,        ///< Mip tail.
-            Performance,     ///< Worker scheduling page.
-            Device,          ///< Compute device.
-            Load,            ///< Background or full throughput.
-            Rest,            ///< Proportion of work time to wait.
-            Tile,            ///< Network tile size.
-            Threads,         ///< Compressor worker count.
-            RayTracing,      ///< End of texture options and start of the ray query controls.
-            Quality,         ///< Spatial and temporal sampling preset.
-            Occlusion,       ///< Ambient visibility switch.
-            DebugView,       ///< Diagnostic display.
-            Strength,        ///< Occlusion contrast.
-            Radius,          ///< Search radius in metres.
-            Upscaler,        ///< Temporal provider.
-            UpscaleQuality,  ///< Rendering ratio.
-            Sharpness,       ///< RCAS intensity.
-            Ambient,         ///< Depth estimator.
-            AmbientStrength, ///< Visibility contrast.
-            AmbientRadius,   ///< Depth search radius.
-            FrameGeneration, ///< Interpolation on the presentation queue.
-            Shaders          ///< Raster enhancements with independently saved controls.
-        };
 
         /// @param mask Counts available on both depth and colour attachments.
         /// @return Supported menu choices with single sampling first.
@@ -140,6 +89,26 @@ namespace graphics
                 Row::Range("ao_radius", "AO RADIUS", 100, 25, 300, 25, "%"),
                 Row::Toggle("upscalers_frame_generation", "FRAME GEN."),
                 Row::Toggle("shaders", "SHADERS", true),
+                Row::Choice("shader_preset", "RENDERING PRESET", { "CUSTOM / RAY TRACING", "SHADERS (RT OFF)", "HYBRID (CHOOSE RT EFFECTS)", "NATIVE" }),
+                Row::Range("shader_saturation", "SHADER SATURATION", 100, 0, 200, 5, "%"),
+                Row::Range("shader_shadows", "SHADOW STRENGTH", 100, 0, 200, 10, "%"),
+                Row::Range("shader_reflections", "SCREEN-SPACE REFLECTIONS", 100, 0, 200, 10, "%"),
+                Row::Range("shader_bounce", "SCREEN-SPACE COLOR BOUNCE", 100, 0, 200, 10, "%"),
+                Row::Range("shader_lights", "LOCAL LIGHTING", 100, 0, 200, 10, "%"),
+                Row::Range("shader_fog", "LOCAL LIGHT FOG", 100, 0, 200, 10, "%"),
+                Row::Range("shader_shafts", "VOLUMETRIC BRIGHTNESS", 100, 0, 200, 10, "%"),
+                Row::Range("shader_resolution", "SHADOW RESOLUTION", 2048, 512, 4096, 512, " PX"),
+                Row::Range("shader_softness", "SHADOW SOFTNESS", 2, 0, 4, 1, " TEXELS"),
+                Row::Range("shader_range", "SHADOW DISTANCE", 96, 24, 192, 12, " M"),
+                Row::Range("shader_coverage", "FOLIAGE ALPHA CUTOFF", 35, 5, 90, 5, "%"),
+                Row::Toggle("shader_smooth", "VOLUMETRIC SMOOTHING", true),
+                Row::Range("shader_steps", "VOLUMETRIC STEPS", 32, 8, 96, 8, ""),
+                Row::Range("shader_density", "VOLUMETRIC DENSITY", 100, 0, 200, 10, "%"),
+                Row::Range("shader_extent", "VOLUMETRIC DISTANCE", 100, 20, 200, 10, " M"),
+                Row::Range("shader_march", "REFLECTION STEPS", 24, 8, 96, 8, ""),
+                Row::Range("shader_reach", "REFLECTION DISTANCE", 8, 2, 40, 2, " M"),
+                Row::Range("shader_spread", "COLOR BOUNCE RADIUS", 3, 1, 10, 1, " M"),
+                Row::Range("shader_samples", "COLOR BOUNCE SAMPLES", 8, 4, 32, 4, ""),
             };
         }
     }
@@ -155,8 +124,17 @@ namespace graphics
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
         messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
-        page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t)
+        page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
+        if (index == Preset && (page.Value(Preset) == 1 || page.Value(Preset) == 2))
+        {
+            if (page.Value(Preset) == 2)
+            {
+                page.Set(Occlusion, 0);
+                page.Set(DebugView, 0);
+            }
+            page.Set(Ambient, 2);
+        }
         Apply();
     }, { [this](std::size_t row)
     {
@@ -199,6 +177,7 @@ namespace graphics
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
         auto raster = std::make_shared<foundry::ui::options::OptionPage>();
         raster->Title = "SHADERS";
+        AddShaders(*raster);
         auto ambient = page.MakeRow(Ambient);
         auto control = std::make_shared<foundry::ui::options::OptionPage>();
         control->Title = "AMBIENT OCCLUSION";
@@ -250,11 +229,9 @@ namespace graphics
         constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
-        const bool rayAO = effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion);
         const bool shaders = page.IsEnabled(Shaders);
-        const auto ambient = (!shaders || rayAO) ? raster::Occlusion::Off : static_cast<raster::Occlusion>(page.Value(Ambient));
-        effects.Configure(raster::Options{ ambient, page.Value(AmbientStrength) * .01f, page.Value(AmbientRadius) * .008f });
-        effects.Configure(rt::Options{ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
+        effects.Configure(GetShading());
+        effects.Configure(rt::Options{ AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
         const std::uint8_t count = shaders ? samples[page.Value(MSAA)] : 1;
         filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -287,18 +264,20 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if (row >= Preset)
+            return page.IsEnabled(Shaders) && effects.CanShade() && (row == Preset || page.Value(Preset) == 1 || page.Value(Preset) == 2);
         if (row == Shaders)
             return true;
         if ((row <= Lightmaps || (row >= Ambient && row <= AmbientRadius)) && !page.IsEnabled(Shaders))
             return false;
         if (row >= Ambient && row <= AmbientRadius)
-            return effects.CanShade() && !(effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion)) && (row == Ambient || page.Value(Ambient) != 0);
+            return effects.CanShade() && page.Value(Preset) != 3 && !(AllowsTracing() && effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion)) && (row == Ambient || page.Value(Ambient) != 0);
         if (row == FrameGeneration)
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
         if (row >= RayTracing)
-            return effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
+            return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
         if (row == State)
             return true;
         if (row == SMAA)
@@ -334,6 +313,8 @@ namespace graphics
     {
         if ((row <= Blur && page.IsEnabled(Shaders) && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && row < Ambient && !effects.CanReconstruct()) || (row >= Ambient && row <= AmbientRadius && !effects.CanShade()))
             return "UNSUPPORTED";
+        if (row >= Shadows && row <= Shafts && !page.IsEnabled(row))
+            return "OFF";
         if (row == FrameGeneration && !effects.CanGenerate())
             return "UNSUPPORTED";
         if (row == Upscaler && page.Value(row) == 4 && !effects.HasFSR4())

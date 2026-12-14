@@ -73,9 +73,11 @@ namespace graphics::gpu
         void Swap(Image& other) noexcept;
         /// @param device Physical and logical device properties.
         /// @param size Output extent.
+        /// @param layers Number of array slices.
+        /// @param aspect Colour or depth view.
         /// @param format Shader storage format.
         /// @param levels Number of mip levels accessible through the primary view.
         /// @param additional Additional usage flags for initialization, rendering or presentation.
-        void Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels = 1, VkImageUsageFlags additional = 0);
+        void Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels = 1, VkImageUsageFlags additional = 0, std::uint32_t layers = 1, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
     };
 }

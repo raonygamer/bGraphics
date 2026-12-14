@@ -36,6 +36,12 @@ namespace graphics
     private:
         /// Copies player preferences to the worker as a single recipe.
         void Apply();
+        /// @param raster Target for the shared shader controls.
+        void AddShaders(foundry::ui::options::OptionPage& raster);
+        /// @return Whether the active preset admits ray queries.
+        bool AllowsTracing() const;
+        /// @return Rendering values after master switches and preset precedence.
+        raster::Options GetShading() const;
         /// @param row Setting definition index.
         /// @return Whether it can be used in the current state.
         bool IsAvailable(std::size_t row) const;
