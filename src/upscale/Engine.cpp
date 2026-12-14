@@ -60,6 +60,7 @@ namespace graphics::upscale
         if (budget > 1900 && !options.Background)
             tile = 200;
         network = std::make_unique<RealESRGAN>(device, options.Augment);
+        network->report_progress = false;
         if (network->load(params.native(), weights.native()) != 0)
             return "MODEL LOAD FAILED";
         network->scale = static_cast<int>(factor);

@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 30 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.4.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 31 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.4.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
@@ -63,6 +63,8 @@ ctest --test-dir out/build/linux-release --output-on-failure
 bash tools/format.sh --check
 doxygen Doxyfile
 ```
+
+The [Real-ESRGAN fork](https://github.com/raonygamer/Real-ESRGAN-ncnn-vulkan) adds a switch for tile progress on stderr. bGraphics switches it off because the Texture Upscaler page already reports generation progress. Model loading and inference errors remain visible.
 
 The Windows preset is `windows-release`. Use the matching bRunner toolchain and Vulkan SDK. CMake downloads the pinned bc7enc source and checks the upstream weight archive by SHA-256. `BGRAPHICS_MODELS_URL` also accepts a local copy of that archive. The [build recipe](cmake/Inference.cmake) packages five models and the associated licenses. The build produces a platform-specific archive in the preset build directory and a loose mod in the bFoundry mods output directory.
 
