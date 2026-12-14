@@ -1,0 +1,76 @@
+#pragma once
+#include <filesystem>
+#include <graphics/raster/Options.hpp>
+#include <graphics/scene/Camera.hpp>
+#include <runner/nv2a/Kelvin.hpp>
+#include <runner/render/Renderer.hpp>
+#include <runner/shader/nv2a/FragmentShaderTranslator.hpp>
+
+namespace runner::nv2a
+{
+    class GPUThread;
+}
+
+namespace graphics::scene
+{
+    class Level;
+}
+
+namespace graphics::raster
+{
+    /// Data captured before the first world list and consumed in GPU recording order.
+    struct View
+    {
+        scene::Camera Camera; ///< Projection without temporal sampling.
+        Options Shading;      ///< Immutable settings for this frame.
+        float Time;           ///< Level time in seconds.
+    };
+
+    /// Material programs drawing on the game's original geometry.
+    class Surfaces
+    {
+    public:
+        /// @param recorder Command queue used by the GPU.
+        /// @param path Directory containing the compiled material programs.
+        Surfaces(runner::render::Renderer& recorder, const std::filesystem::path& path);
+        /// Releases shader handles after the final draw has been recorded.
+        ~Surfaces();
+        /// @param options Published material settings.
+        /// @param worker Optional NV2A recorder, drained only on program lifetime changes.
+        void Configure(const Options& options, runner::nv2a::GPUThread* worker);
+        /// @param view Camera data ahead of the draw list.
+        void Begin(View view) noexcept;
+        /// @param registers State of the texture units and input streams.
+        /// @param key Combiner configuration after texture binding.
+        /// @param draw Command receiving the substituted program and constants.
+        /// @param level Immutable source of celestial lighting.
+        void Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Level& level) noexcept;
+
+    private:
+        using Vector = scene::Camera::Vector; ///< One shader constant register.
+
+        /// Matches the uniform block on the translated fragment binding.
+        struct Parameters
+        {
+            Vector Lens;                 ///< Inverse projection and jittered centre.
+            Vector Depth;                ///< Linear depth conversion and scene size.
+            Vector Reflection;           ///< Intensity, steps and maximum reach.
+            Vector Fog;                  ///< Original horizon colour.
+            std::array<Vector, 3> World; ///< View to world affine rows.
+            Vector Waves;                ///< Time, amplitude, spatial scale and reflection strength.
+            Vector Sun;                  ///< Light direction in view space.
+            Vector Sunlight;             ///< Colour and intensity.
+            Vector Smoke;                ///< Intersection range, opacity and original alpha reference.
+        };
+
+        std::filesystem::path directory;       ///< Packaged material programs.
+        runner::render::Renderer& renderer;    ///< Shader owner.
+        runner::render::ShaderHandle water;    ///< Water and wave replacement.
+        runner::render::ShaderHandle glass;    ///< Reflective window material.
+        runner::render::ShaderHandle particle; ///< Depth-faded smoke.
+        std::uint64_t frame = UINT64_MAX;      ///< Only active for the scene that supplied the camera.
+        View active = {};                      ///< Current frame parameters.
+        Parameters uniforms = {};              ///< Copied with each modified draw.
+        std::uint32_t surface = 0;             ///< Physical stream used by the water pass.
+    };
+}

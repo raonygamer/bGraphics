@@ -20,6 +20,7 @@ namespace foundry
 namespace graphics::raster
 {
     class Renderer;
+    class Surfaces;
 }
 
 /// Static scene ray queries and ambient occlusion.
@@ -108,10 +109,11 @@ namespace graphics::scene
         /// @param bytes Settings and camera for this draw list.
         /// @return Packet including the fog and surface coverage for this view.
         std::span<const std::byte> RecordMarker(std::span<const std::byte> bytes) noexcept override;
-        raster::Environment atmosphere; ///< GPU-thread observations since the previous marker.
-        std::unique_ptr<Marker> packet; ///< Storage for a completed marker until the renderer copies it.
-        bool foreground = false;        ///< Recording the viewmodel list, independent of world list order.
-        bool observing = false;         ///< Owns the GPU scene observer slot.
+        std::unique_ptr<raster::Surfaces> surfaces; ///< Materials owned for the recording lifetime.
+        raster::Environment atmosphere;             ///< GPU-thread observations since the previous marker.
+        std::unique_ptr<Marker> packet;             ///< Storage for a completed marker until the renderer copies it.
+        bool foreground = false;                    ///< Recording the viewmodel list, independent of world list order.
+        bool observing = false;                     ///< Owns the GPU scene observer slot.
         /// Records the world before first-person and interface geometry.
         void Capture();
         /// @param backend Playback backend after waiting on this frame's completion slot.
@@ -139,6 +141,7 @@ namespace graphics::scene
         fsr::Options reconstruction;                  ///< Temporal settings captured with the next camera.
         std::unique_ptr<fsr::Upscaler> upscaler;      ///< Playback state for the active frame slots.
         std::atomic<bool> unavailable = { false };    ///< Reconstruction failure on this device.
+        std::atomic<bool> tracing = { false };        ///< Retain programs during pauses only while queries are enabled.
         rt::Options requested;                        ///< Settings on the title thread.
         std::uint32_t submitted = UINT32_MAX;         ///< Last title tick submitted.
         std::uint64_t reconstructed = UINT64_MAX;     ///< Last frame with temporal reconstruction requested.

@@ -1,0 +1,124 @@
+#version 450
+layout(set=1, binding=1, std140) uniform Surface
+{
+    vec4 lens;
+    vec4 depth;
+    vec4 reflection;
+    vec4 fog;
+    vec4 world[3];
+    vec4 waves;
+    vec4 sun;
+    vec4 sunlight;
+    vec4 smoke;
+};
+layout(set=0, binding=5) uniform sampler2D sceneDepth;
+layout(location=0) out vec4 result;
+
+#ifndef WATER
+layout(location=0) in vec4 diffuse;
+layout(location=4) in vec4 uv;
+layout(set=0, binding=2) uniform sampler2D original;
+#endif
+
+float distanceAt(float raw)
+{
+    return depth.x / (raw - depth.y);
+}
+
+#ifdef PARTICLE
+void main()
+{
+    vec4 sprite = texture(original, uv.xy / uv.w) * diffuse;
+    if (round(sprite.a * 255.) <= smoke.z)
+        discard;
+    float coverage = smoke.y;
+    if (smoke.x > 0.)
+    {
+        float background = distanceAt(texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).x);
+        float gap = background - distanceAt(gl_FragCoord.z);
+        if (!isnan(gap) && !isinf(gap))
+            coverage *= clamp(gap / smoke.x, 0., 1.);
+    }
+    result = vec4(sprite.rgb, sprite.a * coverage);
+}
+#else
+layout(set=0, binding=4) uniform sampler2D sceneColour;
+#ifdef WATER
+layout(location=8) in vec4 haze;
+
+vec3 waveNormal(vec3 point)
+{
+    vec4 eye = vec4(point,1);
+    vec2 p = vec2(dot(world[0], eye), dot(world[2], eye)) / waves.z;
+    vec2 dx = dFdx(p), dy = dFdy(p);
+    vec2 gradient = vec2(0);
+    for (int i=0; i<8; ++i)
+    {
+        float angle = i * 2.39996323 + .31;
+        vec2 heading = vec2(cos(angle),sin(angle));
+        float frequency = .65 * pow(1.65, float(i));
+        float phase = dot(p, heading) * frequency;
+        float warp = sin(dot(p, vec2(-heading.y, heading.x)) * .19 + waves.x * .13 + i * 1.7);
+        float footprint = frequency * max(abs(dot(dx, heading)), abs(dot(dy, heading)));
+        float resolved = 1. - smoothstep(.7, 2.5, footprint);
+        float amplitude = .022 * pow(.79, float(i));
+        gradient += heading * cos(phase + warp * .9 + waves.x * sqrt(frequency) * .65 + i * 2.1) * amplitude * resolved;
+    }
+    gradient *= waves.y;
+    return normalize(vec3(-gradient.x, 1, -gradient.y));
+}
+#endif
+
+vec3 reflectScene(vec3 base, vec3 origin, vec3 direction, float strength)
+{
+    float stepLength = reflection.z / reflection.y;
+    if (strength <= 0.) return base;
+    for (int i=1; i<=int(reflection.y); ++i)
+    {
+        float t = float(i)*stepLength;
+        vec3 q = origin + direction*t;
+        if (q.z <= .01) break;
+        vec2 ndc = q.xy / (lens.xy*q.z) + lens.zw;
+        vec2 screen = ndc * vec2(.5,-.5) + .5;
+        if (any(lessThanEqual(screen,vec2(0))) || any(greaterThanEqual(screen,vec2(1)))) break;
+        ivec2 pixel = ivec2(screen * depth.zw);
+        float raw = texelFetch(sceneDepth, pixel, 0).r;
+        float gap = q.z - distanceAt(raw);
+        if (raw < .999999 && gap > 0. && gap < max(.15, abs(direction.z)*stepLength*1.5))
+        {
+            vec2 edge = min(screen, 1.-screen);
+            float fade = clamp(min(edge.x,edge.y)*16.,0.,1.) * (1.-t/reflection.z);
+            return mix(base,texelFetch(sceneColour, pixel, 0).rgb,clamp(fade*strength,0.,1.));
+        }
+    }
+    return base;
+}
+
+void main()
+{
+    float z = distanceAt(gl_FragCoord.z);
+    vec2 ndc = gl_FragCoord.xy / depth.zw * vec2(2,-2) + vec2(-1,1);
+    vec3 point = vec3((ndc-lens.zw)*lens.xy*z,z);
+    vec3 view = normalize(point);
+#ifdef WATER
+    vec3 n = waveNormal(point);
+    vec3 normal = normalize(world[0].xyz*n.x + world[1].xyz*n.y + world[2].xyz*n.z);
+    if (dot(normal,point)>0.) normal = -normal;
+    float fresnel = .02 + .98 * pow(1.-clamp(dot(-view,normal),0.,1.),5.);
+    float sky = dot(fog.rgb, vec3(.2126,.7152,.0722));
+    vec3 deep = vec3(.012,.028,.032)*(.35+sky*2.) + fog.rgb*.08;
+    vec3 base = mix(deep, fog.rgb*(.7+.3*n.y), fresnel);
+    float highlight = pow(max(0.,dot(normal,normalize(sun.xyz-view))),128.);
+    base += sunlight.rgb * highlight * sunlight.w * fresnel;
+    vec3 colour = reflectScene(base, point+normal*.025, reflect(view,normal), waves.w*fresnel);
+    result = vec4(mix(fog.rgb,colour,clamp(haze.x,0.,1.)),1);
+#else
+    vec3 normal = normalize(cross(dFdx(point),dFdy(point)));
+    vec3 env = texture(original,uv.xy/uv.w).rgb;
+    if (round(diffuse.a * 255.) < smoke.z) discard;
+    if (dot(normal,point)>0.) normal = -normal;
+    vec3 base = env+diffuse.rgb*(1.-env);
+    result = vec4(reflectScene(base, point+normal*.025, reflect(view,normal), reflection.x),diffuse.a);
+#endif
+}
+#endif

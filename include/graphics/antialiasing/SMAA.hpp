@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <filesystem>
+#include <memory>
 
 /// bFoundry delivers the resources and directories of the selected package.
 namespace foundry
@@ -30,7 +31,7 @@ namespace graphics::antialiasing
         bool IsAvailable() const noexcept;
         /// @param enabled Player preference for this filter.
         /// @param foreground Include interface draws in the image to filter.
-        void Configure(bool enabled, bool foreground) noexcept;
+        void Configure(bool enabled, bool foreground);
 
     private:
         /// Filter placement, latched at the beginning of each frame.
@@ -48,9 +49,12 @@ namespace graphics::antialiasing
             runner::render::ShaderHandle Fragment; ///< Per-pixel filter.
         };
 
-        /// @param assets Package asset directory.
-        /// @return Whether the package contained all programs and tables.
-        bool Load(const std::filesystem::path& assets);
+        struct Package;
+        /// @return Validated program and table data, or empty if a resource is unavailable.
+        std::shared_ptr<Package> Load() const;
+        /// @param backend Playback backend that owns the live resources.
+        /// @param package Prepared table and program data, consumed once.
+        void Upload(runner::render::Backend& backend, const Package& package);
         /// @param backend Playback backend.
         /// @param frame Frame just opened.
         void FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame) override;
@@ -68,15 +72,17 @@ namespace graphics::antialiasing
         /// @param size Required dimensions, empty to release storage.
         void Resize(runner::render::Backend& backend, runner::render::Extent size);
 
-        runner::Context& host;                      ///< Owns the GPU and renderer until after the module stops.
-        std::array<Stage, 3> stages{};              ///< Programs in execution order.
-        runner::render::TextureHandle area;         ///< Precomputed pattern coverage.
-        runner::render::TextureHandle search;       ///< Endpoint distance correction.
-        runner::render::TargetHandle edges;         ///< Luma discontinuities.
-        runner::render::TargetHandle weights;       ///< Neighbour influence.
-        runner::render::Extent extent;              ///< Dimensions shared by the intermediate targets.
-        bool available = false;                     ///< Registered for ordered playback.
-        std::atomic<Layer> requested{ Layer::Off }; ///< Updated by settings on the title thread.
-        Layer layer = Layer::Off;                   ///< Playback-thread snapshot.
+        runner::Context& host;                         ///< Owns the GPU and renderer until after the module stops.
+        std::array<Stage, 3> stages = {};              ///< Programs in execution order.
+        runner::render::TextureHandle area;            ///< Precomputed pattern coverage.
+        runner::render::TextureHandle search;          ///< Endpoint distance correction.
+        runner::render::TargetHandle edges;            ///< Luma discontinuities.
+        runner::render::TargetHandle weights;          ///< Neighbour influence.
+        runner::render::Extent extent;                 ///< Dimensions shared by the intermediate targets.
+        std::filesystem::path assets;                  ///< Package root for explicit activation.
+        std::atomic<std::shared_ptr<Package>> pending; ///< Data in transit to the playback thread.
+        bool available = false;                        ///< Registered for ordered playback.
+        std::atomic<Layer> requested = { Layer::Off }; ///< Updated by settings on the title thread.
+        Layer layer = Layer::Off;                      ///< Playback-thread snapshot.
     };
 }

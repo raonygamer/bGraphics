@@ -53,10 +53,11 @@ namespace graphics::scene
         std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
         bool Moon = false;                             ///< Select the cooler light.
         std::vector<std::array<float, 3>> Bulbs;       ///< Small emissive lamp centres.
+        /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param shadows Include material opacity.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool shadows);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows);
     };
 }

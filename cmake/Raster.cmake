@@ -30,6 +30,15 @@ raster_program(Surface ps Surface Surface)
 raster_program(SurfaceMasked ps Surface Surface -DCLASSIFIED)
 raster_program(SurfaceShadow ps Surface Surface -DCASCADES)
 raster_program(SurfaceMaskedShadow ps Surface Surface -DCLASSIFIED -DCASCADES)
+foreach(effect Water Pane Particle)
+    string(TOUPPER "${effect}" variant)
+    set(module "${raster_bin}/${effect}.spv")
+    add_custom_command(OUTPUT "${module}"
+        COMMAND "${BGRAPHICS_GLSLC}" -O --target-env=vulkan1.1 "-D${variant}"
+            "${raster}/Material.frag" -o "${module}"
+        DEPENDS "${raster}/Material.frag" VERBATIM)
+    list(APPEND raster_modules "${module}")
+endforeach()
 add_custom_target(bGraphicsRaster DEPENDS ${raster_modules})
 add_dependencies(bGraphics bGraphicsRaster)
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${raster_modules}")

@@ -89,7 +89,7 @@ namespace graphics
                 Row::Range("ao_radius", "AO RADIUS", 100, 25, 300, 25, "%"),
                 Row::Toggle("upscalers_frame_generation", "FRAME GEN."),
                 Row::Toggle("shaders", "SHADERS", true),
-                Row::Choice("shader_preset", "RENDERING PRESET", { "CUSTOM / RAY TRACING", "SHADERS (RT OFF)", "HYBRID (CHOOSE RT EFFECTS)", "NATIVE" }),
+                Row::Choice("shader_preset", "RENDERING PRESET", { "CUSTOM", "SHADERS", "HYBRID", "NATIVE" }),
                 Row::Range("shader_saturation", "SHADER SATURATION", 100, 0, 200, 5, "%"),
                 Row::Range("shader_shadows", "SHADOW STRENGTH", 100, 0, 200, 10, "%"),
                 Row::Range("shader_reflections", "SCREEN-SPACE REFLECTIONS", 100, 0, 200, 10, "%"),
@@ -109,6 +109,26 @@ namespace graphics
                 Row::Range("shader_reach", "REFLECTION DISTANCE", 8, 2, 40, 2, " M"),
                 Row::Range("shader_spread", "COLOR BOUNCE RADIUS", 3, 1, 10, 1, " M"),
                 Row::Range("shader_samples", "COLOR BOUNCE SAMPLES", 8, 4, 32, 4, ""),
+                Row::Range("water_waves", "WATER WAVE STRENGTH", 100, 0, 200, 10, "%"),
+                Row::Range("water_speed", "WATER WAVE SPEED", 100, 0, 200, 10, "%"),
+                Row::Range("water_scale", "WATER WAVE SCALE", 100, 25, 400, 25, "%"),
+                Row::Range("water_reflections", "WATER REFLECTION STRENGTH", 100, 0, 200, 10, "%"),
+                Row::Range("particle_fade", "SMOKE / FOG INTERSECTION FADE", 100, 0, 500, 25, " CM"),
+                Row::Range("particle_opacity", "SMOKE / FOG OPACITY", 75, 0, 100, 5, "%"),
+                Row::Toggle("shader_saturation_enabled", "", true),
+                Row::Toggle("shader_shadows_enabled", "", true),
+                Row::Toggle("shader_reflections_enabled", "", true),
+                Row::Toggle("shader_bounce_enabled", "", true),
+                Row::Toggle("shader_lights_enabled", "", true),
+                Row::Toggle("shader_fog_enabled", "", true),
+                Row::Toggle("shader_shafts_enabled", "", true),
+                Row::Toggle("water_waves_enabled", "", true),
+                Row::Toggle("water_reflections_enabled", "", true),
+                Row::Toggle("particle_fade_enabled", "", true),
+                Row::Toggle("ao_strength_enabled", "", true),
+                Row::Toggle("shader_density_enabled", "", true),
+                Row::Toggle("water_speed_enabled", "", true),
+                Row::Toggle("particle_opacity_enabled", "", true),
             };
         }
     }
@@ -126,6 +146,8 @@ namespace graphics
         messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
         page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
+        if (index == Occlusion && !page.IsEnabled(Occlusion) && page.Value(DebugView) == static_cast<int>(rt::Debug::Occlusion))
+            page.Set(DebugView, 0);
         if (index == Preset && (page.Value(Preset) == 1 || page.Value(Preset) == 2))
         {
             if (page.Value(Preset) == 2)
@@ -181,7 +203,7 @@ namespace graphics
         auto ambient = page.MakeRow(Ambient);
         auto control = std::make_shared<foundry::ui::options::OptionPage>();
         control->Title = "AMBIENT OCCLUSION";
-        control->Add(page.MakeRow(AmbientStrength), 0);
+        control->Add(page.MakeSwitchableRow(AmbientStrength, AmbientStrengthEnabled), 0);
         control->Add(page.MakeRow(AmbientRadius), 1);
         ambient.SetDetails(std::move(control));
         raster->Add(std::move(ambient), 46);
@@ -206,7 +228,12 @@ namespace graphics
         tracing->Title = "RAY TRACING";
         tracing->Add(page.MakeRow(Quality), 2);
         tracing->Add(std::move(effect), 10);
-        tracing->Add(page.MakeRow(DebugView), 90);
+        tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
+        {
+            const int count = page.IsEnabled(Occlusion) ? 4 : 3;
+            return (current + count + direction) % count;
+        }),
+                     90);
         auto enabled = page.MakeRow(RayTracing);
         enabled.SetDetails(std::move(tracing));
         graphics->Add(std::move(enabled), 100);
@@ -264,6 +291,10 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if ((row == Fog && !page.IsEnabled(LightsEnabled)) || (row == Opacity && !page.IsEnabled(FadeEnabled)) || (row >= WaveSpeed && row <= WaterReflections && !page.IsEnabled(WavesEnabled)))
+            return false;
+        if (row == Fade || row == Opacity)
+            return page.IsEnabled(Shaders) && effects.CanShade() && page.Value(Preset) != 3;
         if (row >= Preset)
             return page.IsEnabled(Shaders) && effects.CanShade() && (row == Preset || page.Value(Preset) == 1 || page.Value(Preset) == 2);
         if (row == Shaders)
@@ -276,6 +307,8 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
+        if ((row == Quality || row == Strength || row == Radius) && !page.IsEnabled(Occlusion))
+            return false;
         if (row >= RayTracing)
             return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
         if (row == State)
@@ -313,8 +346,6 @@ namespace graphics
     {
         if ((row <= Blur && page.IsEnabled(Shaders) && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && row < Ambient && !effects.CanReconstruct()) || (row >= Ambient && row <= AmbientRadius && !effects.CanShade()))
             return "UNSUPPORTED";
-        if (row >= Shadows && row <= Shafts && !page.IsEnabled(row))
-            return "OFF";
         if (row == FrameGeneration && !effects.CanGenerate())
             return "UNSUPPORTED";
         if (row == Upscaler && page.Value(row) == 4 && !effects.HasFSR4())

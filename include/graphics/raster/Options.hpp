@@ -49,22 +49,59 @@ namespace graphics::raster
         float Spread = 3;                ///< Bounce sampling radius.
         float Samples = 8;               ///< Diffuse tap count.
 
+        float Waves = 1;   ///< Surface gradient multiplier.
+        float Speed = 1;   ///< Rate of wave motion.
+        float Scale = 1;   ///< Spatial period multiplier.
+        float Water = 1;   ///< Water reflection gain.
+        float Fade = 0;    ///< Particle depth range in metres.
+        float Opacity = 1; ///< Opacity after intersection fading.
+
+        /// @return Whether a particle draw needs custom shading.
+        bool SoftParticles() const noexcept
+        {
+            return Fade > 0 || Opacity != 1;
+        }
+
         /// @return Whether the ambient visibility filter contributes.
         bool HasOcclusion() const noexcept
         {
             return Mode != Occlusion::Off && Strength > 0;
         }
 
+        /// @return Whether to replace the water draw and its original wave overlay.
+        bool ReplacesWater() const noexcept
+        {
+            return Enhanced && (Waves > 0 || Water > 0);
+        }
+
+        /// @return Whether to observe translucent draws.
+        bool ChangesMaterials() const noexcept
+        {
+            return SoftParticles() || ReplacesWater() || (Enhanced && Reflections > 0);
+        }
+
+        /// @return Whether directional scattering needs visibility.
+        bool HasShafts() const noexcept
+        {
+            return Enhanced && Shafts > 0 && Density > 0;
+        }
+
         /// @return Whether to prepare directional shadow geometry.
         bool CastsShadows() const noexcept
         {
-            return Enhanced && (Shadows > 0 || Shafts > 0);
+            return Enhanced && (Shadows > 0 || HasShafts());
+        }
+
+        /// @return Whether a unit's lighting or geometry is required.
+        bool NeedsLevel() const noexcept
+        {
+            return CastsShadows() || ReplacesWater() || (Enhanced && Lights > 0);
         }
 
         /// @return Whether the world needs a raster pass.
         bool Active() const noexcept
         {
-            return HasOcclusion() || Enhanced;
+            return HasOcclusion() || CastsShadows() || (Enhanced && (Lights > 0 || Saturation != 1 || Bounce > 0 || Reflections > 0));
         }
     };
 }

@@ -10,6 +10,7 @@
 #include <graphics/fsr/posix/Generation.hpp>
 #endif
 #include <graphics/raster/Renderer.hpp>
+#include <graphics/raster/Surfaces.hpp>
 #include <graphics/rt/Renderer.hpp>
 #include <graphics/scene/Effects.hpp>
 #include <runner/d3d/Direct3D.hpp>
@@ -54,10 +55,19 @@ namespace graphics::scene
             return;
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
-            const auto* display = (shading.Active() && CanShade()) || (requested.Enabled && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
+            const auto* display = ((shading.Active() || shading.ChangesMaterials()) && CanShade()) || (requested.Active() && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
+            if (display && list.Get() == display->SceneLists.data() && shading.ChangesMaterials() && CanShade() && observing && display->Camera.Render)
+            {
+                const auto* world = black::World::Get();
+                if (const auto view = scene::Camera::Capture(*display->Camera.Render); view && world)
+                {
+                    const raster::View data = { *view, shading, world->Timer.Time };
+                    host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
+                }
+            }
             const bool alpha = display && list.Get() == &display->SceneLists[AlphaWorld];
             const bool viewmodel = display && list.Get() == &display->Viewmodel;
-            const bool mark = viewmodel && reconstruction.Major && CanReconstruct() && observing;
+            const bool mark = viewmodel && observing;
             const auto select = [&](Layer layer)
             {
                 host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&layer, 1)));
@@ -78,6 +88,7 @@ namespace graphics::scene
 #else
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
 #endif
+        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, directory / "raster");
         packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
         listening = true;
@@ -116,15 +127,18 @@ namespace graphics::scene
 
     void Effects::Configure(rt::Options options)
     {
-        if (!options.Enabled && requested.Enabled && !shading.Enhanced)
+        if (!options.Active() && requested.Active() && !shading.NeedsLevel())
             level.Clear();
         requested = options;
+        tracing.store(requested.Active() && Available(), std::memory_order_relaxed);
     }
 
     void Effects::Configure(raster::Options options)
     {
-        if (shading.Enhanced && !options.Enhanced && !requested.Enabled)
+        if (shading.NeedsLevel() && !options.NeedsLevel() && !requested.Active())
             level.Clear();
+        if (surfaces)
+            surfaces->Configure(options, host.GPUThread);
         shading = options;
         UpdateCapture();
     }
@@ -135,7 +149,7 @@ namespace graphics::scene
         const bool masks = shading.Active() && CanShade();
         motionRequested.store(motion, std::memory_order_relaxed);
         classify.store(masks, std::memory_order_relaxed);
-        if (motion || masks)
+        if (motion || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
                 observing = host.GPU->AttachScene(*this);
@@ -150,6 +164,14 @@ namespace graphics::scene
     std::span<const std::byte> Effects::RecordMarker(std::span<const std::byte> bytes) noexcept
     {
         static_assert(std::is_trivially_copyable_v<Marker>);
+        if (bytes.size() == sizeof(raster::View))
+        {
+            static_assert(std::is_trivially_copyable_v<raster::View>);
+            raster::View view;
+            std::memcpy(&view, bytes.data(), sizeof(view));
+            surfaces->Begin(view);
+            return {};
+        }
         if (bytes.size() == sizeof(Layer))
         {
             foreground = bytes.front() == std::byte(Layer::Foreground);
@@ -174,8 +196,8 @@ namespace graphics::scene
         const auto camera = scene::Camera::Capture(*display->Camera.Render);
         if (!camera)
             return;
-        const bool geometry = (requested.Enabled && Available()) || (shading.Enhanced && CanShade());
-        const auto revision = geometry ? level.Capture(shading.CastsShadows()) : 0;
+        const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
+        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows()) : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
@@ -230,10 +252,10 @@ namespace graphics::scene
             if (idle)
                 fsr::Configure({});
         }
-        if (rasterizer)
-            rasterizer->Retire(backend.GetFrameIndex(), shaded + 1 != frame.Index);
-        if (renderer)
-            renderer->Retire(backend.GetFrameIndex(), traced + 1 != frame.Index);
+        if (rasterizer && rasterizer->Retire(backend.GetFrameIndex(), shaded + 1 != frame.Index) && !classify.load(std::memory_order_relaxed))
+            rasterizer.reset();
+        if (renderer && renderer->Retire(backend.GetFrameIndex(), traced + 1 != frame.Index) && !tracing.load(std::memory_order_relaxed))
+            renderer.reset();
     }
 
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
@@ -283,10 +305,11 @@ namespace graphics::scene
             catch (const std::exception& error)
             {
                 rasterFailed.store(true, std::memory_order_relaxed);
+                classify.store(false, std::memory_order_relaxed);
                 foundry::Logger::Warn("raster: {}", error.what());
             }
         }
-        if (!marker.Settings.Enabled || !geometry || !Available())
+        if (!marker.Settings.Active() || !geometry || !Available())
             return;
         try
         {
@@ -298,6 +321,7 @@ namespace graphics::scene
         catch (const std::exception& e)
         {
             failed.store(true, std::memory_order_relaxed);
+            tracing.store(false, std::memory_order_relaxed);
             foundry::Logger::Error("rt: ray queries unavailable, {}", e.what());
         }
     }

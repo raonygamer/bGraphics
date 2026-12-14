@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <graphics/raster/Shadows.hpp>
 
@@ -90,11 +91,15 @@ namespace graphics::raster
         }
     };
 
-    void Shadows::Retire(std::uint64_t slot, bool idle)
+    bool Shadows::Retire(std::uint64_t slot, bool idle)
     {
         pending.at(slot % pending.size()) = {};
         if (idle)
             current = {};
+        return !current.Depth && std::ranges::none_of(pending, [](const Frame& frame)
+        {
+            return frame.Depth != nullptr;
+        });
     }
 
     VkImageView Shadows::Record(const gpu::Pass& pass, const scene::Geometry& geometry, const Lighting::Rows& rows, const Options& options)
@@ -112,7 +117,7 @@ namespace graphics::raster
                 continue;
             changed = true;
             unit.reset();
-            if (mesh)
+            if (mesh && !mesh->Indices.empty())
             {
                 auto uploaded = std::make_shared<Casters>();
                 uploaded->Upload(device, set, mesh);

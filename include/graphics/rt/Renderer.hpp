@@ -17,7 +17,8 @@ namespace graphics::rt
         ~Renderer();
         /// @param slot Completion slot recycled by the backend.
         /// @param idle Whether the world is no longer being submitted.
-        void Retire(std::uint64_t slot, bool idle);
+        /// @return True once every command from the last active frame has completed.
+        bool Retire(std::uint64_t slot, bool idle);
         /// @param pass Vulkan command recording scope.
         /// @param info Dimensions and frame identifier.
         /// @param camera Current world and projection transforms.
@@ -26,10 +27,11 @@ namespace graphics::rt
         void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data);
 
     private:
-        RayDevice device;                 ///< Dispatch functions and immutable limits.
-        Programs programs;                ///< Lazily created pipelines.
-        std::deque<Submission> frames;    ///< Transient references retained until the renderer reuses that slot.
-        std::shared_ptr<World> world;     ///< Rebuilt only when a unit changes.
-        std::shared_ptr<Signals> targets; ///< Reused frame history and working images.
+        std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
+        RayDevice device;                    ///< Dispatch functions and immutable limits.
+        Programs programs;                   ///< Lazily created pipelines.
+        std::deque<Submission> frames;       ///< Transient references retained until the renderer reuses that slot.
+        std::shared_ptr<World> world;        ///< Rebuilt only when a unit changes.
+        std::shared_ptr<Signals> targets;    ///< Reused frame history and working images.
     };
 }

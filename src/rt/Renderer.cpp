@@ -107,10 +107,11 @@ namespace graphics::rt
 
     Renderer::~Renderer()
     {
-        vkDeviceWaitIdle(device.Handle);
+        if (lastSlot != UINT32_MAX)
+            vkDeviceWaitIdle(device.Handle);
     }
 
-    void Renderer::Retire(std::uint64_t slot, bool idle)
+    bool Renderer::Retire(std::uint64_t slot, bool idle)
     {
         frames[slot % frames.size()].Reset();
         if (idle)
@@ -118,10 +119,14 @@ namespace graphics::rt
             world.reset();
             targets.reset();
         }
+        if (lastSlot == slot % frames.size())
+            lastSlot = UINT32_MAX;
+        return idle && lastSlot == UINT32_MAX;
     }
 
     void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data)
     {
+        lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
         frame.Reset();
         if (!world || world->Revision != data.Revision)
@@ -141,11 +146,6 @@ namespace graphics::rt
         {
             targets.reset();
             pass.Draw(programs.Get(Stage::DebugView, pass), programs.Layout, frame.Bind(pass, Stage::DebugView, {}));
-            return;
-        }
-        if (!options.Occlusion && options.View != Debug::Occlusion)
-        {
-            targets.reset();
             return;
         }
         const auto preset = Presets[options.Quality];

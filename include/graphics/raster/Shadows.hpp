@@ -17,7 +17,8 @@ namespace graphics::raster
         ~Shadows();
         /// @param slot Completed submission.
         /// @param idle Whether to release current maps.
-        void Retire(std::uint64_t slot, bool idle);
+        /// @return True once the map and all submitted draws have retired.
+        bool Retire(std::uint64_t slot, bool idle);
         /// @param pass Recording scope.
         /// @param geometry Active units with shadow coverage.
         /// @param rows World-to-shadow transforms.

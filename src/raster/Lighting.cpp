@@ -45,13 +45,13 @@ namespace graphics::raster
         Controls = { options.Saturation, options.Strength, 1, 0 };
         if (!options.Enhanced)
             return;
-        Strength = { options.Shadows, options.Reflections, options.Bounce, options.Shafts };
+        Strength = { options.Shadows, options.Reflections, options.Bounce, options.HasShafts() ? options.Shafts : 0.f };
         Tuning = { options.Softness, options.Steps, options.Extent, float(options.Smooth) };
         Quality = { options.March, options.Reach, options.Samples, options.Spread };
         Local = { 0, options.Lights, options.Fog, 1.f / 255.f };
         const float x = float((width + 1) / 2), y = float((height + 1) / 2);
         Volume = { x, y, float(width) / x, float(height) / y };
-        if (options.Bounce > 0)
+        if (options.Active() && options.Bounce > 0)
             for (unsigned i = 0; i < unsigned(options.Samples); ++i)
             {
                 const float angle = float(i) * 2 * std::numbers::pi_v<float> / options.Samples;
@@ -119,6 +119,8 @@ namespace graphics::raster
         Colour = moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f };
         Map = { 0, float(options.Resolution), (moon ? .008f : .012f) * options.Density, moon ? .18f : .65f };
 
+        if (!options.CastsShadows())
+            return {};
         const Vector seed = std::abs(sun[1]) > .95f ? Vector{ 1, 0, 0, 0 } : Vector{ 0, 1, 0, 0 };
         const auto right = Normal(seed, sun);
         const Vector axes[] = { right, Normal(sun, right), { -sun[0], -sun[1], -sun[2], 0 } };

@@ -21,5 +21,11 @@ namespace graphics::rt
         Debug View = Debug::Off;   ///< Diagnostic output.
         float Strength = 1.f;      ///< Darkness multiplier.
         float Radius = 1.5f;       ///< Query distance in world units.
+
+        /// @return Whether any consumer needs the acceleration structure.
+        bool Active() const noexcept
+        {
+            return Enabled && (Occlusion || View == Debug::Geometry || View == Debug::Alignment);
+        }
     };
 }

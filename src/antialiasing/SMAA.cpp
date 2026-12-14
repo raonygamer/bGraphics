@@ -33,11 +33,11 @@ namespace graphics::antialiasing
             return data;
         }
 
-        /// @param renderer Recording side, before title execution.
+        /// @param renderer Playback device recording this frame.
+        /// @param handle Reserved lookup texture.
         /// @param size Dimensions of the table.
         /// @param bytes Packed R or RG reference data.
-        /// @return Single-mip table in the renderer's native texture format.
-        TextureHandle Lookup(Renderer& renderer, Extent size, std::span<const std::uint8_t> bytes)
+        void Lookup(Backend& renderer, TextureHandle handle, Extent size, std::span<const std::uint8_t> bytes)
         {
             std::vector<std::uint32_t> pixels(size.Width * size.Height);
             const auto channels = bytes.size() / pixels.size();
@@ -47,56 +47,77 @@ namespace graphics::antialiasing
                 if (channels == 2)
                     pixels[i] |= std::uint32_t{ bytes[i * channels + 1] } << 8;
             }
-            const auto handle = renderer.CreateTexture({ .Size = size });
+            renderer.CreateTexture(handle, { .Size = size });
             renderer.UpdateTexture(handle, 0, 0, std::as_bytes(std::span(pixels)), size.Width * 4);
-            return handle;
         }
     }
 
+    /// Staged only between enabling the filter and its first frame.
+    struct SMAA::Package
+    {
+        std::vector<std::uint8_t> Coverage;                  ///< Interleaved area coefficients.
+        std::vector<std::uint8_t> Endpoints;                 ///< Edge search distances.
+        std::array<std::vector<std::uint32_t>, 3> Vertices;  ///< Fullscreen programs.
+        std::array<std::vector<std::uint32_t>, 3> Fragments; ///< Edge, weight and blending programs.
+    };
+
     SMAA::SMAA(const foundry::ModContext& context) :
-        host(context.Runner)
+        host(context.Runner),
+        assets(context.Directory / "assets")
     {
         auto& renderer = *host.Renderer;
         if (renderer.GetCapabilities().Backend == BackendKind::Null)
             return;
-        available = Load(context.Directory / "assets");
+        available = bool(Load());
         if (!available)
         {
-            foundry::Logger::Warn("SMAA shaders or lookup tables unavailable");
+            foundry::Logger::Warn("smaa: shaders or lookup tables unavailable");
             return;
         }
+        for (auto& stage : stages)
+        {
+            stage.Vertex = renderer.ReserveShader();
+            stage.Fragment = renderer.ReserveShader();
+        }
+        area = renderer.ReserveTexture();
+        search = renderer.ReserveTexture();
         edges = renderer.ReserveTarget();
         weights = renderer.ReserveTarget();
         renderer.AddObserver(*this);
     }
 
-    bool SMAA::Load(const std::filesystem::path& assets)
+    std::shared_ptr<SMAA::Package> SMAA::Load() const
     {
+        auto package = std::make_shared<Package>();
         const auto table = assets / "tables" / "smaa";
-        const auto coverage = Read<std::uint8_t>(table / "Area.bin", 160 * 560 * 2);
-        const auto endpoints = Read<std::uint8_t>(table / "Search.bin", 64 * 16);
-        if (coverage.empty() || endpoints.empty())
-            return false;
+        package->Coverage = Read<std::uint8_t>(table / "Area.bin", 160 * 560 * 2);
+        package->Endpoints = Read<std::uint8_t>(table / "Search.bin", 64 * 16);
+        if (package->Coverage.empty() || package->Endpoints.empty())
+            return {};
         const auto folder = assets / "shaders" / "smaa";
-        constexpr std::array Names{ "Edges", "Weights", "Blend" };
+        constexpr std::array Names = { "Edges", "Weights", "Blend" };
         constexpr std::uint32_t Magic = 0x07230203u;
-        std::array<std::vector<std::uint32_t>, Names.size()> vertices, fragments;
         for (std::size_t i = 0; i < stages.size(); ++i)
         {
-            vertices[i] = Read<std::uint32_t>(folder / (std::string(Names[i]) + ".vert.spv"));
-            fragments[i] = Read<std::uint32_t>(folder / (std::string(Names[i]) + ".frag.spv"));
-            if (vertices[i].size() < 5 || vertices[i].front() != Magic || fragments[i].size() < 5 || fragments[i].front() != Magic)
-                return false;
+            auto& vertex = package->Vertices[i];
+            auto& fragment = package->Fragments[i];
+            vertex = Read<std::uint32_t>(folder / (std::string(Names[i]) + ".vert.spv"));
+            fragment = Read<std::uint32_t>(folder / (std::string(Names[i]) + ".frag.spv"));
+            if (vertex.size() < 5 || vertex.front() != Magic || fragment.size() < 5 || fragment.front() != Magic)
+                return {};
         }
-        auto& renderer = *host.Renderer;
+        return package;
+    }
+
+    void SMAA::Upload(Backend& backend, const Package& package)
+    {
         for (std::size_t i = 0; i < stages.size(); ++i)
         {
-            stages[i].Vertex = renderer.CreateShader(ShaderStage::Vertex, vertices[i]);
-            stages[i].Fragment = renderer.CreateShader(ShaderStage::Fragment, fragments[i]);
+            backend.CreateShader(stages[i].Vertex, ShaderStage::Vertex, package.Vertices[i]);
+            backend.CreateShader(stages[i].Fragment, ShaderStage::Fragment, package.Fragments[i]);
         }
-        area = Lookup(renderer, { 160, 560 }, coverage);
-        search = Lookup(renderer, { 64, 16 }, endpoints);
-        return true;
+        Lookup(backend, area, { 160, 560 }, package.Coverage);
+        Lookup(backend, search, { 64, 16 }, package.Endpoints);
     }
 
     SMAA::~SMAA()
@@ -107,6 +128,8 @@ namespace graphics::antialiasing
             host.GPUThread->Finish();
         auto& renderer = *host.Renderer;
         renderer.RemoveObserver(*this);
+        if (layer == Layer::Off)
+            return;
         if (extent.Width)
         {
             renderer.DestroyTarget(edges);
@@ -126,17 +149,54 @@ namespace graphics::antialiasing
         return available;
     }
 
-    void SMAA::Configure(bool enabled, bool foreground) noexcept
+    void SMAA::Configure(bool enabled, bool foreground)
     {
+        if (!available)
+            return;
+        const auto previous = requested.load(std::memory_order_relaxed);
         const auto active = foreground ? Layer::Output : Layer::Scene;
-        requested.store(enabled ? active : Layer::Off, std::memory_order_relaxed);
+        const auto next = enabled ? active : Layer::Off;
+        if (previous == next)
+            return;
+        if (enabled && previous == Layer::Off)
+        {
+            auto data = Load();
+            if (!data)
+            {
+                foundry::Logger::Warn("smaa: assets unavailable");
+                return;
+            }
+            pending.store(std::move(data));
+        }
+        requested.store(next, std::memory_order_release);
+        if (!enabled)
+            pending.store(nullptr);
     }
 
     void SMAA::FrameBegin(Backend& backend, const FrameInfo&)
     {
-        layer = requested.load(std::memory_order_relaxed);
-        if (layer == Layer::Off && extent.Width)
+        const auto next = requested.load(std::memory_order_acquire);
+        if (next == Layer::Off)
+        {
+            if (layer == Layer::Off)
+                return;
             Resize(backend, {});
+            backend.DestroyTexture(area);
+            backend.DestroyTexture(search);
+            for (const auto& stage : stages)
+            {
+                backend.DestroyShader(stage.Vertex);
+                backend.DestroyShader(stage.Fragment);
+            }
+        }
+        else if (layer == Layer::Off)
+        {
+            const auto package = pending.exchange(nullptr);
+            if (!package)
+                return;
+            Upload(backend, *package);
+        }
+        layer = next;
     }
 
     void SMAA::BeforeInterface(Backend& backend, const SceneInfo& scene)
@@ -161,10 +221,10 @@ namespace graphics::antialiasing
         extent = size;
         if (size.Width)
         {
-            const TargetDescription description{ .Size = size, .PixelFormat = Format::BGRA8 };
+            const TargetDescription description = { .Size = size, .PixelFormat = Format::BGRA8 };
             backend.CreateTarget(edges, description);
             backend.CreateTarget(weights, description);
-            foundry::Logger::Info("SMAA {}x{} {}", size.Width, size.Height, layer == Layer::Scene ? "before HUD" : "with HUD");
+            foundry::Logger::Info("smaa: {}x{} {}", size.Width, size.Height, layer == Layer::Scene ? "before HUD" : "with HUD");
         }
     }
 
@@ -176,8 +236,8 @@ namespace graphics::antialiasing
             Resize(backend, size);
         const float width = static_cast<float>(size.Width);
         const float height = static_cast<float>(size.Height);
-        const std::array metrics{ 1.f / width, 1.f / height, width, height };
-        const std::array destinations{ edges, weights, source };
+        const std::array metrics = { 1.f / width, 1.f / height, width, height };
+        const std::array destinations = { edges, weights, source };
         DrawCall draw;
         draw.State.Viewport = { 0, 0, size.Width, size.Height };
         draw.State.Scissor = draw.State.Viewport;
@@ -200,7 +260,7 @@ namespace graphics::antialiasing
             }
             else if (i == 2)
                 draw.Textures[1].Target = weights;
-            const PassInfo pass{ .Frame = backend.GetFrameIndex(), .Index = UINT32_MAX, .Color = destinations[i], .Depth = {}, .Size = size };
+            const PassInfo pass = { .Frame = backend.GetFrameIndex(), .Index = UINT32_MAX, .Color = destinations[i], .Depth = {}, .Size = size };
             backend.BeginPass(pass);
             if (i == 0)
                 backend.Clear(pass, { .Color = true, .Area = draw.State.Viewport });

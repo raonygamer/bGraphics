@@ -1,0 +1,173 @@
+#include <cstring>
+#include <foundry/Logger.hpp>
+#include <graphics/gpu/Programs.hpp>
+#include <graphics/raster/Lighting.hpp>
+#include <graphics/raster/Surfaces.hpp>
+#include <runner/nv2a/GPUThread.hpp>
+
+namespace graphics::raster
+{
+    using namespace runner::render;
+
+    namespace
+    {
+        using Key = runner::shader::nv2a::FragmentShaderKey; ///< Effective register combiner.
+        using runner::shader::nv2a::TextureKind;
+
+        /// @param key Bound fragment program.
+        /// @param stride Vertex stream stride.
+        /// @return Whether the draw modulates a particle quad by its per-vertex tint.
+        /// @note Treneska's smoke sprites have a four-component position, colour and UV in 28 bytes. Additive emitters use a different blend.
+        bool Sprite(const Key& key, std::uint32_t stride)
+        {
+            return stride == 28 && key.FinalInputs0 == 0xC && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8D41010 && key.AlphaTest && key.AlphaFunction == 4;
+        }
+
+        /// @param key Bound fragment program.
+        /// @param stride Vertex stream stride.
+        /// @return Whether the pane uses the sphere-map combiner and vertex opacity.
+        /// @note Treneska and Spetriniv use texture + diffuse times inverse texture, with no per-texel alpha.
+        bool Pane(const Key& key, std::uint32_t stride)
+        {
+            return stride == 24 && key.FinalInputs0 == 0x200C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0x0820C428 && key.AlphaInputs[0] == 0xD4301010 && (!key.AlphaTest || key.AlphaFunction == 6);
+        }
+
+        /// @param image Attachment for a read-only sample.
+        /// @param group Reuse the same resolved image until the material group changes.
+        /// @return Feedback binding for unfiltered colour or depth reads.
+        TextureBinding Snapshot(TargetHandle image, std::uint8_t group)
+        {
+            return { .Target = image, .Sampler = { .Minify = Filter::Nearest, .Magnify = Filter::Nearest }, .Snapshot = group };
+        }
+    }
+
+    Surfaces::Surfaces(runner::render::Renderer& recorder, const std::filesystem::path& path) :
+        directory(path),
+        renderer(recorder)
+    {
+    }
+
+    void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
+    {
+        const bool reflective = options.Enhanced && options.Reflections > 0;
+        if (options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
+            return;
+        // Handles and draw commands share the NV2A recorder. Join its outstanding batch before
+        // switching programs. The backend retires the old objects after their completion fences.
+        if (worker)
+            worker->Finish();
+        const auto select = [&](bool wanted, ShaderHandle& program, const char* name)
+        {
+            if (wanted == bool(program))
+                return;
+            if (!wanted)
+            {
+                renderer.DestroyShader(program);
+                program = {};
+                return;
+            }
+            try
+            {
+                program = renderer.CreateShader(ShaderStage::Fragment, gpu::ReadShader(directory / name));
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("raster: {} unavailable, {}", name, error.what());
+            }
+        };
+        select(options.ReplacesWater(), water, "Water.spv");
+        select(reflective, glass, "Pane.spv");
+        select(options.SoftParticles(), particle, "Particle.spv");
+    }
+
+    Surfaces::~Surfaces()
+    {
+        renderer.DestroyShader(particle);
+        renderer.DestroyShader(glass);
+        renderer.DestroyShader(water);
+    }
+
+    void Surfaces::Begin(View view) noexcept
+    {
+        frame = renderer.GetFrameIndex();
+        active = view;
+        surface = 0;
+        const auto& settings = view.Shading;
+        uniforms.Reflection = { settings.Reflections, settings.March, settings.Reach, 0 };
+        uniforms.Waves = { view.Time * settings.Speed, settings.Waves, settings.Scale, settings.Water };
+        uniforms.Smoke = { settings.Fade, settings.Opacity, 0, 0 };
+        for (int row = 0; row < 3; ++row)
+            for (int i = 0; i < 4; ++i)
+                uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
+    }
+
+    void Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level) noexcept
+    {
+        using namespace runner::nv2a::kelvin;
+        const auto& p = draw.Pipeline;
+        if (frame != renderer.GetFrameIndex() || !p.Blend.Enable || key.StageProgram != 1 || key.CombinerControl != 0x11101 || key.Materials[0] || key.AlphaKill || p.BindingCount != 1)
+            return;
+        const auto& settings = active.Shading;
+        const auto stride = p.Bindings[0].Stride;
+        const auto src = p.Blend.SourceColor;
+        const auto dst = p.Blend.DestinationColor;
+        ShaderHandle replacement;
+        if (!draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::InverseSourceAlpha && key.Textures[0] == TextureKind::Normalized2D)
+        {
+            if (settings.SoftParticles() && Sprite(key, stride))
+                replacement = particle;
+            else if (settings.Enhanced && settings.Reflections > 0 && Pane(key, stride))
+                replacement = glass;
+        }
+        else if (water && settings.ReplacesWater() && draw.State.DepthWrite && stride == 24 && p.PrimitiveTopology == Topology::TriangleStrip && key.ColorInputs[0] == 0xC8200000 && key.FinalInputs1 == 0x1880)
+        {
+            // The basic_water pass projects the scene through a position-only stream.
+            if (p.AttributeCount == 1 && key.Textures[0] == TextureKind::Texel2D && key.FinalInputs0 == 0x130C0300 && src == BlendFactor::One && dst == BlendFactor::Zero)
+                replacement = water;
+            else if (surface && registers.Value(SetVertexDataArrayOffset) == surface && src == BlendFactor::InverseSourceAlpha && dst == BlendFactor::SourceAlpha && key.FinalInputs0 == 0x13000300 && ((registers.Value(SetTextureFormat) >> 8) & 0xFFFFF) == 0x6610B)
+            {
+                // The repeated strip modulates the same pixels with the original 64 by 64 paletted waves.
+                draw.Count = 0;
+                return;
+            }
+        }
+        if (!replacement)
+            return;
+        const auto* pass = renderer.GetCurrentPass();
+        const auto& viewport = draw.State.Viewport;
+        if (!pass || !pass->Color || !pass->Depth || !pass->BackBuffer || viewport.X || viewport.Y || viewport.Width != pass->Size.Width || viewport.Height != pass->Size.Height)
+            return;
+        using Constants = runner::shader::nv2a::FragmentConstants;
+        if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
+            return;
+        const auto* bytes = draw.FragmentUniforms.Bytes.data();
+        std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
+        std::memcpy(&uniforms.Smoke[2], bytes + offsetof(Constants, AlphaReference), sizeof(float));
+        const auto& camera = active.Camera;
+        const auto& lens = camera.Projection;
+        uniforms.Lens = { 1 / lens[0], 1 / lens[1], lens[2] + 2 * pass->Sample.X / viewport.Width, lens[3] - 2 * pass->Sample.Y / viewport.Height };
+        uniforms.Depth = { camera.Depth[1], camera.Depth[0], float(viewport.Width), float(viewport.Height) };
+        if (replacement == water)
+        {
+            if (!surface)
+            {
+                Lighting source(camera, settings, {}, viewport.Width, viewport.Height);
+                source.Illuminate(camera, settings, level.Get().get());
+                uniforms.Sun = source.Light;
+                uniforms.Sunlight = source.Colour;
+            }
+            surface = registers.Value(SetVertexDataArrayOffset);
+        }
+        if (replacement != particle)
+            draw.Textures[2] = Snapshot(pass->Color, replacement == water ? 1 : 2);
+        if (replacement != particle || settings.Fade > 0)
+            draw.Textures[3] = Snapshot(pass->Depth, replacement == water ? 1 : 2);
+        draw.Pipeline.FragmentShader = replacement;
+        draw.FragmentUniforms = { std::as_bytes(std::span(&uniforms, 1)), 0 };
+        if (draw.Fallback.FragmentShader)
+        {
+            draw.Fallback.FragmentShader = replacement;
+            draw.FallbackFragmentData = {};
+        }
+    }
+}

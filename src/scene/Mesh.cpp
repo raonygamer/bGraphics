@@ -17,9 +17,11 @@ namespace graphics::scene
         class Reader
         {
         public:
+            /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool shadows) :
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows) :
+                surfaces(opaque),
                 coverage(shadows),
                 machine(source)
             {
@@ -39,7 +41,7 @@ namespace graphics::scene
                     for (std::size_t i = 0; i < batches.size(); ++i)
                         Append(batches[i], zone.Batches + i);
                 }
-                if (mesh.Indices.empty())
+                if (mesh.Indices.empty() && !mesh.Celestial && mesh.Bulbs.empty())
                     return {};
                 return std::make_shared<Mesh>(std::move(mesh));
             }
@@ -136,7 +138,7 @@ namespace graphics::scene
                             return;
                     }
                 }
-                if (!cutout && (material.Flags & black::UnitMaterial::Blended))
+                if (!surfaces || (!cutout && (material.Flags & black::UnitMaterial::Blended)))
                     return;
                 triangles.clear();
                 std::uint32_t vertices = 0;
@@ -198,6 +200,7 @@ namespace graphics::scene
                 leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
             }
 
+            bool surfaces;                         ///< Read opaque geometry for rays or shadow maps.
             bool coverage;                         ///< Read optional opacity data.
             const bjit::guest::Machine& machine;   ///< Title memory owner.
             Mesh mesh;                             ///< Accumulated triangles.
@@ -210,8 +213,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool shadows)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows)
     {
-        return Reader(machine, shadows).Extract(root);
+        return Reader(machine, triangles, shadows).Extract(root);
     }
 }

@@ -5,9 +5,8 @@
 
 namespace graphics::gpu
 {
-    VkShaderModule LoadShader(VkDevice owner, const std::filesystem::path& path)
+    std::vector<std::uint32_t> ReadShader(const std::filesystem::path& path)
     {
-        VkShaderModule handle = {};
         const auto name = path.filename().string();
         std::ifstream file(path, std::ios::ate | std::ios::binary);
         const std::streamoff bytes = file.tellg();
@@ -16,6 +15,15 @@ namespace graphics::gpu
         std::vector<std::uint32_t> words(static_cast<std::size_t>(bytes) / 4);
         if (!file.seekg(0).read(reinterpret_cast<char*>(words.data()), bytes) || words[0] != 0x07230203)
             throw std::runtime_error("Invalid shader " + name);
+        return words;
+    }
+
+    VkShaderModule LoadShader(VkDevice owner, const std::filesystem::path& path)
+    {
+        VkShaderModule handle = {};
+        const auto words = ReadShader(path);
+        const auto name = path.filename().string();
+        const auto bytes = words.size() * sizeof(words.front());
         const VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = static_cast<std::size_t>(bytes), .pCode = words.data() };
         gpu::Check(vkCreateShaderModule(owner, &info, nullptr, &handle), name);
         return handle;

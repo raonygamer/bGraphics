@@ -115,7 +115,7 @@ namespace graphics::rt
         for (std::size_t i = 0; i < Units.size(); ++i)
         {
             const auto& mesh = data.Units[i];
-            if (!mesh)
+            if (!mesh || mesh->Indices.empty())
                 continue;
             if (previous && previous->Units[i] && previous->Units[i]->Source.lock() == mesh)
                 Units[i] = previous->Units[i];

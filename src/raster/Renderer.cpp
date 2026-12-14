@@ -14,17 +14,18 @@ namespace graphics::raster
         gpu::Image Temporary; ///< Horizontal filter result.
 
         /// @param ambient Allocate visibility intermediates.
+        /// @param smooth Allocate the intermediate bilateral pass.
         /// @param volume Allocate scattering intermediates.
         /// @param device Device owning both signals.
         /// @param commands First submission to use these images.
         /// @param size World resolution.
-        Targets(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size, bool ambient, bool volume) :
+        Targets(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size, bool ambient, bool volume, bool smooth) :
             Size(size)
         {
             for (auto* image : { &Visibility, &Filtered, &Radiance, &Temporary })
             {
                 const bool reduced = image == &Radiance || image == &Temporary;
-                if (!(reduced ? volume : ambient))
+                if (!(reduced ? volume : ambient) || (image == &Temporary && !smooth))
                     continue;
                 const VkExtent2D half = { (size.width + 1) / 2, (size.height + 1) / 2 };
                 image->Create(device, reduced ? half : size, reduced ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R32G32_SFLOAT);
@@ -44,25 +45,30 @@ namespace graphics::raster
 
     Renderer::~Renderer()
     {
-        vkDeviceWaitIdle(device.Handle);
+        if (lastSlot != UINT32_MAX)
+            vkDeviceWaitIdle(device.Handle);
     }
 
-    void Renderer::Retire(std::uint64_t slot, bool idle)
+    bool Renderer::Retire(std::uint64_t slot, bool idle)
     {
         pending.at(slot % pending.size()).reset();
-        if (shadows)
-            shadows->Retire(slot, idle);
+        if (shadows && shadows->Retire(slot, idle))
+            shadows.reset();
         if (idle)
             active.reset();
+        if (lastSlot == slot % pending.size())
+            lastSlot = UINT32_MAX;
+        return idle && lastSlot == UINT32_MAX;
     }
 
     void Renderer::Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry)
     {
+        lastSlot = pass.Slot;
         const VkExtent2D size = { info.Size.Width, info.Size.Height };
         const auto mask = atmosphere.Classified ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
         Lighting constants(camera, options, atmosphere, size.width, size.height);
         VkImageView shadow = {};
-        if (options.Enhanced)
+        if (options.Enhanced && (options.CastsShadows() || options.Lights > 0))
         {
             const auto rows = constants.Illuminate(camera, options, geometry);
             if (!fallback && geometry && options.CastsShadows())
@@ -84,10 +90,10 @@ namespace graphics::raster
         if (!shadow && shadows)
             shadows->Retire(pass.Slot, true);
         const bool ambient = options.HasOcclusion();
-        const bool volume = options.Enhanced && (options.Shafts > 0 || (constants.Local[0] > 0 && options.Fog > 0));
-        if (!active || active->Size.width != size.width || active->Size.height != size.height || bool(active->Visibility.View) != ambient || bool(active->Radiance.View) != volume)
-            active = std::make_shared<Targets>(device, pass.Commands, size, ambient, volume);
-        else
+        const bool volume = options.HasShafts() || (constants.Local[0] > 0 && options.Fog > 0 && options.Density > 0);
+        if (!active || active->Size.width != size.width || active->Size.height != size.height || bool(active->Visibility.View) != ambient || bool(active->Radiance.View) != volume || bool(active->Temporary.View) != (volume && options.Smooth))
+            active = std::make_shared<Targets>(device, pass.Commands, size, ambient, volume, options.Smooth);
+        else if (ambient || volume)
             gpu::Synchronize(pass.Commands);
         pending.at(pass.Slot) = active;
         programs.Begin(pass);
@@ -113,7 +119,7 @@ namespace graphics::raster
         }
         constants.Search[2] = 0;
         constants.Search[3] = 1;
-        const auto vertical = write();
+        const auto vertical = ambient || (volume && options.Smooth) ? write() : first;
         if (ambient)
             programs.Draw(pass, "Apply", { { 9, active->Filtered.View } }, vertical, gpu::Output::Modulate);
         if (!options.Enhanced)

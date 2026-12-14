@@ -1,3 +1,4 @@
+#include <graphics/raster/Surfaces.hpp>
 #include <graphics/scene/Effects.hpp>
 
 #include <algorithm>
@@ -12,6 +13,16 @@ namespace graphics::scene
         constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
         constexpr std::uint32_t Linear = 0x2601;   ///< Kelvin linear fog function.
         constexpr std::size_t FogLimit = 18;       ///< Xbox vertex program constant c18.z.
+
+        /// @param fragment Resolved material program.
+        /// @return Whether the surface uses a cube or BLACK's second-stage spherical environment map.
+        bool Reflects(const runner::shader::nv2a::FragmentShaderKey& fragment)
+        {
+            using runner::shader::nv2a::TextureKind;
+            if (std::ranges::find(fragment.Textures, TextureKind::Cube) != fragment.Textures.end())
+                return true;
+            return fragment.StageProgram == 0x21 && fragment.CombinerControl == 0x11102 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 && fragment.ColorInputs[0] == 0xC4C80000 && fragment.ColorInputs[1] == 0xC9D820CC;
+        }
 
         /// @param state Current Kelvin method and vertex constant state.
         /// @param atmosphere Retained fog parameters for the next camera.
@@ -35,7 +46,11 @@ namespace graphics::scene
     {
         using namespace runner::render;
         auto& state = call.State;
-        if (!state.DepthTest || !state.DepthWrite)
+        if (!state.DepthTest)
+            return;
+        if (!foreground && call.Pipeline.Blend.Enable)
+            surfaces->Apply(registers, fragment, call, level);
+        if (!call.Count || !state.DepthWrite)
             return;
         const bool motion = motionRequested.load(std::memory_order_relaxed);
         const bool materials = classify.load(std::memory_order_relaxed);
@@ -50,7 +65,7 @@ namespace graphics::scene
         std::uint8_t reference = 0;
         if (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill)
             reference = Transparent;
-        else if (std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end())
+        else if (materials && Reflects(fragment))
             reference = Reflective;
         if (foreground)
             reference |= FirstPerson;

@@ -16,7 +16,8 @@ namespace graphics::raster
         ~Renderer();
         /// @param slot Completed frame.
         /// @param idle Last frame omitted the effect.
-        void Retire(std::uint64_t slot, bool idle);
+        /// @return True once every command from the last active frame has completed.
+        bool Retire(std::uint64_t slot, bool idle);
         /// @param backend Provides a resolved colour snapshot after ambient visibility.
         /// @param geometry Resident unit snapshot or null during streaming.
         /// @param pass Current depth and output.
@@ -27,6 +28,7 @@ namespace graphics::raster
         void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry);
 
     private:
+        std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
         struct Targets;
         std::filesystem::path path;                    ///< Packaged material shaders.
         gpu::Device device;                            ///< Allocation and format limits.

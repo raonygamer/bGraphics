@@ -1,6 +1,7 @@
 #include <cmath>
 #include <foundry/black/Camera.hpp>
 #include <graphics/raster/Lighting.hpp>
+#include <graphics/rt/Options.hpp>
 #include <graphics/scene/Poses.hpp>
 
 /// @return Whether the captured view preserves the guest camera, including its principal point and depth.
@@ -83,5 +84,40 @@ int main()
         if (!std::isfinite(projected) || std::abs(projected - image[2] * 3 - image[3]) > 1e-5f)
             return 11;
     }
+    options.Shadows = 0;
+    options.Shafts = 0;
+    options.Water = 0;
+    options.Waves = 0;
+    options.Lights = 0;
+    if (options.NeedsLevel() || options.CastsShadows() || !options.Active())
+        return 12;
+    options.Reflections = 0;
+    options.Bounce = 0;
+    if (options.Active() || options.ChangesMaterials())
+        return 13;
+    options.Shafts = 1;
+    options.Density = 0;
+    if (options.HasShafts() || options.Active())
+        return 14;
+    options.Waves = 1;
+    if (!options.NeedsLevel() || !options.ChangesMaterials() || options.Active())
+        return 15;
+    options.Mode = Occlusion::GTAO;
+    if (!options.Active())
+        return 16;
+    options.Strength = 0;
+    if (options.Active())
+        return 17;
+    graphics::rt::Options tracing = {};
+    tracing.Enabled = true;
+    tracing.Occlusion = false;
+    if (tracing.Active())
+        return 18;
+    tracing.View = graphics::rt::Debug::Geometry;
+    if (!tracing.Active())
+        return 19;
+    tracing.Enabled = false;
+    if (tracing.Active())
+        return 20;
     return 0;
 }
