@@ -64,7 +64,8 @@ namespace graphics
             Ambient,         ///< Depth estimator.
             AmbientStrength, ///< Visibility contrast.
             AmbientRadius,   ///< Depth search radius.
-            FrameGeneration  ///< Interpolation on the presentation queue.
+            FrameGeneration, ///< Interpolation on the presentation queue.
+            Shaders          ///< Raster enhancements with independently saved controls.
         };
 
         /// @param mask Counts available on both depth and colour attachments.
@@ -138,6 +139,7 @@ namespace graphics
                 Row::Range("ao_strength", "AO STRENGTH", 100, 0, 200, 10, "%"),
                 Row::Range("ao_radius", "AO RADIUS", 100, 25, 300, 25, "%"),
                 Row::Toggle("upscalers_frame_generation", "FRAME GEN."),
+                Row::Toggle("shaders", "SHADERS", true),
             };
         }
     }
@@ -195,21 +197,26 @@ namespace graphics
         monitor->Add(std::move(upscaler), 5);
         monitor->Add(page.MakeRow(FrameGeneration), 6);
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
+        auto raster = std::make_shared<foundry::ui::options::OptionPage>();
+        raster->Title = "SHADERS";
         auto ambient = page.MakeRow(Ambient);
         auto control = std::make_shared<foundry::ui::options::OptionPage>();
         control->Title = "AMBIENT OCCLUSION";
         control->Add(page.MakeRow(AmbientStrength), 0);
         control->Add(page.MakeRow(AmbientRadius), 1);
         ambient.SetDetails(std::move(control));
-        graphics->Add(std::move(ambient), 46);
-        graphics->Add(page.MakeRow(MSAA), 47);
-        graphics->Add(page.MakeRow(SMAA), 48);
-        graphics->Add(page.MakeRow(Foreground), 49);
-        graphics->Add(page.MakeRow(Anisotropy), 50);
-        graphics->Add(page.MakeRow(Distance), 51);
-        graphics->Add(page.MakeRow(Blur), 52);
+        raster->Add(std::move(ambient), 46);
+        raster->Add(page.MakeRow(MSAA), 47);
+        raster->Add(page.MakeRow(SMAA), 48);
+        raster->Add(page.MakeRow(Foreground), 49);
+        raster->Add(page.MakeRow(Anisotropy), 50);
+        raster->Add(page.MakeRow(Distance), 51);
+        raster->Add(page.MakeRow(Blur), 52);
         graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, RayTracing), 60);
-        graphics->Add(page.MakeRow(Lightmaps), 90);
+        raster->Add(page.MakeRow(Lightmaps), 90);
+        auto shaders = page.MakeRow(Shaders);
+        shaders.SetDetails(std::move(raster));
+        graphics->Add(std::move(shaders), 90);
         auto tuning = std::make_shared<foundry::ui::options::OptionPage>();
         tuning->Title = "AMBIENT OCCLUSION";
         tuning->Add(page.MakeRow(Strength), 0);
@@ -229,7 +236,7 @@ namespace graphics
 
     bool Settings::IsBlurEnabled() const
     {
-        return page.IsEnabled(Blur);
+        return !page.IsEnabled(Shaders) || page.IsEnabled(Blur);
     }
 
     void Settings::Filter(runner::render::SamplerDescription& sampler, std::uint32_t levels) noexcept
@@ -244,17 +251,18 @@ namespace graphics
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         const bool rayAO = effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion);
-        const auto ambient = rayAO ? raster::Occlusion::Off : static_cast<raster::Occlusion>(page.Value(Ambient));
+        const bool shaders = page.IsEnabled(Shaders);
+        const auto ambient = (!shaders || rayAO) ? raster::Occlusion::Off : static_cast<raster::Occlusion>(page.Value(Ambient));
         effects.Configure(raster::Options{ ambient, page.Value(AmbientStrength) * .01f, page.Value(AmbientRadius) * .008f });
         effects.Configure(rt::Options{ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
-        const auto count = samples[page.Value(MSAA)];
-        filter.Configure(page.IsEnabled(SMAA), page.IsEnabled(Foreground));
+        const std::uint8_t count = shaders ? samples[page.Value(MSAA)] : 1;
+        filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
-        visibility.SetDistance(Distances[page.Value(Distance)]);
+        visibility.SetDistance(shaders ? Distances[page.Value(Distance)] : 1);
         constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
         constexpr std::uint32_t Workers[] = { 0, 1, 2, 4, 8 };
-        Filtering.store(static_cast<std::uint8_t>(1u << page.Value(Anisotropy)), std::memory_order_relaxed);
+        Filtering.store(static_cast<std::uint8_t>(1u << (shaders ? page.Value(Anisotropy) : 0)), std::memory_order_relaxed);
         confirmUntil = {};
         const upscale::Options recipe = {
             .Network = static_cast<upscale::Model>(page.Value(Model)),
@@ -274,11 +282,15 @@ namespace graphics
             .Background = page.Value(Load) == 0,
             .Rest = page.Value(Rest),
         };
-        textures.Configure(page.IsEnabled(Lightmaps), page.IsEnabled(UseHD), recipe);
+        textures.Configure(!shaders || page.IsEnabled(Lightmaps), page.IsEnabled(UseHD), recipe);
     }
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if (row == Shaders)
+            return true;
+        if ((row <= Lightmaps || (row >= Ambient && row <= AmbientRadius)) && !page.IsEnabled(Shaders))
+            return false;
         if (row >= Ambient && row <= AmbientRadius)
             return effects.CanShade() && !(effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion)) && (row == Ambient || page.Value(Ambient) != 0);
         if (row == FrameGeneration)
@@ -320,7 +332,7 @@ namespace graphics
 
     std::string Settings::Describe(std::size_t row) const
     {
-        if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && row < Ambient && !effects.CanReconstruct()) || (row >= Ambient && row <= AmbientRadius && !effects.CanShade()))
+        if ((row <= Blur && page.IsEnabled(Shaders) && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && row < Ambient && !effects.CanReconstruct()) || (row >= Ambient && row <= AmbientRadius && !effects.CanShade()))
             return "UNSUPPORTED";
         if (row == FrameGeneration && !effects.CanGenerate())
             return "UNSUPPORTED";

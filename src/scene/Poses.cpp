@@ -9,15 +9,43 @@ namespace graphics::scene
 {
     namespace
     {
+        /// @param registers State of the vertex transform unit.
+        /// @return Whether the environment-mapped item program projects v0 directly against c10 through c13.
+        bool RigidItem(const runner::nv2a::Kelvin& registers)
+        {
+            using namespace runner::nv2a;
+            constexpr std::array<unsigned, 4> Projection = { 9, 11, 16, 20 };
+            const auto& program = registers.GetProgram();
+            const auto start = registers.Value(kelvin::SetTransformProgramStart);
+            if (start >= program.size() - Projection.back())
+                return false;
+            for (std::size_t i = 0; i < Projection.size(); ++i)
+            {
+                const auto& instruction = program[start + Projection[i]];
+                const auto opcode = (instruction[1] >> 21) & 15;
+                const auto constant = (instruction[1] >> 13) & 255;
+                const auto input = (instruction[1] >> 9) & 15;
+                if (opcode != 7 || constant != 10 + i || input || ((instruction[2] >> 26) & 3) != 2)
+                    return false;
+            }
+            return true;
+        }
+
+        /// @param registers Current transform program.
         /// @param call Draw from a programmable world pass.
-        /// @return True for the game's indexed four-weight vertex layout.
-        bool Skinned(const runner::render::DrawCall& call)
+        /// @return True for the game's animated vertex layouts.
+        bool Animated(const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& call)
         {
             using namespace runner::render;
             const auto& p = call.Pipeline;
-            if (p.BindingCount != 1 || p.Bindings[0].Stride != sizeof(Skin::Vertex) || p.PrimitiveTopology != Topology::TriangleStrip ||
+            if (p.BindingCount != 1 || p.PrimitiveTopology != Topology::TriangleStrip ||
                 call.WideIndices || call.Count < 3 || call.Indices.size() != sizeof(std::uint16_t) * call.Count ||
-                call.Vertices[0].empty() || call.Vertices[0].size() % sizeof(Skin::Vertex) != 0)
+                call.Vertices[0].empty())
+                return false;
+            const auto stride = p.Bindings[0].Stride;
+            if (stride == sizeof(Skin::Item) && !RigidItem(registers))
+                return false;
+            if (stride != sizeof(Skin::Item) && stride != sizeof(Skin::Vertex) && stride != sizeof(Skin::Blade))
                 return false;
             const auto attributes = std::span(p.Attributes).first(p.AttributeCount);
             const auto matches = [&](std::uint8_t location, VertexFormat format, std::size_t offset)
@@ -27,7 +55,16 @@ namespace graphics::scene
                     return a.Location == location && a.Format == format && a.Offset == offset;
                 });
             };
-            return matches(0, { VertexComponent::Float32, 3 }, offsetof(Skin::Vertex, Position)) &&
+            if (!matches(0, { VertexComponent::Float32, 3 }, 0))
+                return false;
+            if (stride == sizeof(Skin::Item))
+                return call.Vertices[0].size() % stride == 0 && matches(2, { VertexComponent::UInt32, 1 }, offsetof(Skin::Item, Normal)) && matches(9, { VertexComponent::Float32, 2 }, offsetof(Skin::Item, UV));
+            if (stride == sizeof(Skin::Blade))
+                return call.Vertices[0].size() % stride == offsetof(Skin::Blade, Padding) &&
+                       matches(4, { VertexComponent::SInt16, 2 }, offsetof(Skin::Blade, Clump)) &&
+                       matches(3, { VertexComponent::UNorm8BGRA, 4 }, offsetof(Skin::Blade, Colour)) &&
+                       matches(9, { VertexComponent::Float32, 2 }, offsetof(Skin::Blade, UV));
+            return call.Vertices[0].size() % stride == 0 &&
                    matches(1, { VertexComponent::UNorm8, 4 }, offsetof(Skin::Vertex, Weights)) &&
                    matches(4, { VertexComponent::SInt16, 4 }, offsetof(Skin::Vertex, Rows));
         }
@@ -36,23 +73,49 @@ namespace graphics::scene
     std::shared_ptr<const Skin> Poses::Find(const runner::render::DrawCall& draw)
     {
         const auto vertices = draw.Vertices[0];
-        const auto count = vertices.size() / sizeof(Skin::Vertex);
+        const auto stride = draw.Pipeline.Bindings[0].Stride;
+        const bool grass = stride == sizeof(Skin::Blade);
+        const auto count = (vertices.size() + stride - 1) / stride;
+        auto kind = Animation::Skin;
+        if (grass)
+            kind = Animation::Grass;
+        if (stride == sizeof(Skin::Item))
+            kind = Animation::Rigid;
         for (auto& entry : meshes)
-            if (auto mesh = entry.lock(); mesh && mesh->Indices.size() == draw.Count && mesh->Vertices.size() == count &&
-                                          !std::memcmp(mesh->Indices.data(), draw.Indices.data(), draw.Indices.size()) &&
-                                          !std::memcmp(mesh->Vertices.data(), vertices.data(), vertices.size()))
-                return mesh;
+        {
+            auto existing = entry.lock();
+            if (!existing || kind != existing->Kind || existing->Indices.size() < draw.Count || existing->Vertices.size() < vertices.size())
+                continue;
+            if (!grass && (existing->Indices.size() != draw.Count || existing->Vertices.size() != vertices.size()))
+                continue;
+            if (!std::memcmp(existing->Indices.data(), draw.Indices.data(), draw.Indices.size()) && !std::memcmp(existing->Vertices.data(), vertices.data(), vertices.size()))
+                return existing;
+        }
         auto mesh = std::make_shared<Skin>();
+        mesh->Kind = kind;
         mesh->Indices.resize(draw.Count);
         std::memcpy(mesh->Indices.data(), draw.Indices.data(), draw.Indices.size());
         if (std::ranges::max(mesh->Indices) >= count)
             return {};
-        mesh->Vertices.resize(count);
-        std::memcpy(mesh->Vertices.data(), vertices.data(), vertices.size());
-        for (const auto& vertex : mesh->Vertices)
-            for (auto row : vertex.Rows)
-                if (row < 0 || row > 126 || row % 3)
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (grass)
+            {
+                Skin::Blade blade = {};
+                std::memcpy(&blade, vertices.data() + i * stride, offsetof(Skin::Blade, Padding));
+                if (blade.Clump[0] < 0 || blade.Clump[0] >= 132)
                     return {};
+            }
+            else if (kind == Animation::Skin)
+            {
+                Skin::Vertex vertex = {};
+                std::memcpy(&vertex, vertices.data() + i * stride, sizeof(vertex));
+                for (auto row : vertex.Rows)
+                    if (row < 0 || row > 126 || row % 3)
+                        return {};
+            }
+        }
+        mesh->Vertices.assign(vertices.begin(), vertices.end());
         std::erase_if(meshes, [](const auto& ptr)
         {
             return ptr.expired();
@@ -63,7 +126,7 @@ namespace graphics::scene
 
     void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw) noexcept
     {
-        if (!Skinned(draw))
+        if (!Animated(registers, draw))
             return;
         try
         {
@@ -80,13 +143,22 @@ namespace graphics::scene
                 batch.Index = frame;
             }
             for (const auto& other : batch.Draws)
-                if (other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && std::ranges::equal(other.Transform.Bones, std::span(constants).subspan(PaletteStart, other.Transform.Bones.size())))
+                if (other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
                     return;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
+            instance.Count = draw.Count;
             auto& pose = instance.Transform;
+            if (instance.Geometry->Kind == Animation::Grass)
+            {
+                pose.Wind = constants[3];
+                pose.Wind[3] = constants[0][1];
+                pose.Bend = constants[4];
+                pose.Bend[3] = constants[0][0];
+            }
             std::copy_n(constants.begin() + ClipStart, pose.Clip.size(), pose.Clip.begin());
-            std::copy_n(constants.begin() + PaletteStart, pose.Bones.size(), pose.Bones.begin());
+            if (instance.Geometry->Kind != Animation::Rigid)
+                std::copy_n(constants.begin() + PaletteStart, pose.Palette.size(), pose.Palette.begin());
         }
         catch (const std::bad_alloc&)
         {
@@ -122,7 +194,7 @@ namespace graphics::scene
         float nearest = 4.f;
         for (const auto& candidate : candidates)
         {
-            if (current.Geometry != candidate.Geometry)
+            if (current.Geometry != candidate.Geometry && (!current.Geometry || !candidate.Geometry || current.Geometry->Kind != Animation::Grass || candidate.Geometry->Kind != Animation::Grass))
                 continue;
             float distance = 0;
             for (int i = 0; i < 3; ++i)

@@ -49,6 +49,8 @@ foreach(program fsr2_compute_luminance_pyramid fsr2_reconstruct_previous_depth f
     endif()
 endforeach()
 temporal_shader(Skin "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Animate)
+temporal_shader(Grass "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Grass)
+temporal_shader(Rigid "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Rigid)
 temporal_shader(SkinMotion "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" ps Motion)
 temporal_shader(Keep "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Motion.hlsl" cs keep)
 temporal_shader(Motion "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Motion.hlsl" cs main)

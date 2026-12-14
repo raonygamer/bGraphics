@@ -18,7 +18,7 @@ namespace graphics::fsr
             std::array<float, 2> Reciprocal; ///< Inverse input dimensions.
         };
 
-        static_assert(sizeof(Animation) == 267 * 16);
+        static_assert(sizeof(Animation) == 277 * 16);
 
         /// @param commands Active recording.
         /// @param image Motion texture.
@@ -40,14 +40,21 @@ namespace graphics::fsr
         VkDeviceSize Offset;                       ///< First index in bytes.
     };
 
+    /// Only the strip prefix shared by the two frames has history.
+    struct SkinMotion::Strip
+    {
+        std::shared_ptr<SkinMotion::Streams> Geometry; ///< Immutable GPU upload.
+        std::uint32_t Count;                           ///< Number of indices present in both poses.
+    };
+
     /// Draw data retained until a submission has completed.
     struct SkinMotion::Slot
     {
-        VkDescriptorPool Pool = {};                  ///< One descriptor set.
-        VkDescriptorSet Set = {};                    ///< Palette buffer and visibility depth.
-        std::unique_ptr<gpu::Buffer> Constants;      ///< Aligned animation records.
-        std::size_t Capacity = 0;                    ///< Allocated bytes.
-        std::vector<std::shared_ptr<Streams>> Draws; ///< Retained streams in submission order.
+        VkDescriptorPool Pool = {};             ///< One descriptor set.
+        VkDescriptorSet Set = {};               ///< Palette buffer and visibility depth.
+        std::unique_ptr<gpu::Buffer> Constants; ///< Aligned animation records.
+        std::size_t Capacity = 0;               ///< Allocated bytes.
+        std::vector<Strip> Draws;               ///< Retained streams in submission order.
     };
 
     SkinMotion::SkinMotion(const gpu::Device& owner, std::uint32_t slots, const std::filesystem::path& directory) :
@@ -62,8 +69,9 @@ namespace graphics::fsr
         for (auto& slot : frames)
             if (slot.Pool)
                 vkDestroyDescriptorPool(device.Handle, slot.Pool, nullptr);
-        if (pipeline)
-            vkDestroyPipeline(device.Handle, pipeline, nullptr);
+        for (auto pipeline : pipelines)
+            if (pipeline)
+                vkDestroyPipeline(device.Handle, pipeline, nullptr);
         if (layout)
             vkDestroyPipelineLayout(device.Handle, layout, nullptr);
         if (set)
@@ -87,7 +95,7 @@ namespace graphics::fsr
                 return streams;
         auto streams = std::make_shared<Streams>();
         streams->Source = mesh;
-        const auto vertices = std::as_bytes(std::span(mesh->Vertices));
+        const auto vertices = std::span(mesh->Vertices);
         const auto indices = std::as_bytes(std::span(mesh->Indices));
         streams->Offset = vertices.size();
         streams->Storage.Create(device, vertices.size() + indices.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
@@ -119,7 +127,7 @@ namespace graphics::fsr
         const auto extent = frame.Images.Input;
         try
         {
-            if (!pipeline)
+            if (!layout)
                 Initialize(pass);
             if (!slot.Pool)
             {
@@ -142,7 +150,10 @@ namespace graphics::fsr
                     continue;
                 const Animation animation = { actor.Transform, prior->Transform, frame.Jitter, { 1.f / extent.width, 1.f / extent.height } };
                 std::memcpy(static_cast<std::byte*>(slot.Constants->Mapping) + stride * slot.Draws.size(), &animation, sizeof(animation));
-                slot.Draws.push_back(Upload(actor.Geometry));
+                auto& pipeline = pipelines[static_cast<std::size_t>(actor.Geometry->Kind)];
+                if (!pipeline)
+                    pipeline = CreatePipeline(actor.Geometry->Kind);
+                slot.Draws.push_back({ Upload(actor.Geometry), std::min(actor.Count, prior->Count) });
             }
             if (slot.Draws.empty())
                 return;
@@ -170,15 +181,21 @@ namespace graphics::fsr
         begin(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &bounds);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        VkPipeline bound = {};
         constexpr VkDeviceSize Zero = 0;
         std::uint32_t offset = 0;
-        for (const auto& draw : slot.Draws)
+        for (const auto& [draw, count] : slot.Draws)
         {
+            const auto active = pipelines[static_cast<std::size_t>(draw->Source->Kind)];
+            if (bound != active)
+            {
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, active);
+                bound = active;
+            }
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &slot.Set, 1, &offset);
             vkCmdBindVertexBuffers(commands, 0, 1, &draw->Storage.Handle, &Zero);
             vkCmdBindIndexBuffer(commands, draw->Storage.Handle, draw->Offset, VK_INDEX_TYPE_UINT16);
-            vkCmdDrawIndexed(commands, static_cast<std::uint32_t>(draw->Source->Indices.size()), 1, 0, 0, 0);
+            vkCmdDrawIndexed(commands, count, 1, 0, 0, 0);
             offset += static_cast<std::uint32_t>(stride);
         }
         end(commands);

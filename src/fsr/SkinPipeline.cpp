@@ -20,15 +20,32 @@ namespace graphics::fsr
         gpu::Check(vkCreateDescriptorSetLayout(device.Handle, &descriptors, nullptr, &set), "skin descriptors");
         const VkPipelineLayoutCreateInfo description = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set };
         gpu::Check(vkCreatePipelineLayout(device.Handle, &description, nullptr, &layout), "skin layout");
+    }
 
+    VkPipeline SkinMotion::CreatePipeline(scene::Animation kind) const
+    {
         using Vertex = scene::Skin::Vertex;
-        constexpr VkVertexInputBindingDescription Binding = { 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX };
+        using Blade = scene::Skin::Blade;
+        using Item = scene::Skin::Item;
+        constexpr std::array<std::uint32_t, 3> Strides = { sizeof(Vertex), sizeof(Blade), sizeof(Item) };
+        constexpr std::array<const char*, 3> Shaders = { "Skin.spv", "Grass.spv", "Rigid.spv" };
+        const auto index = static_cast<std::size_t>(kind);
+        const VkVertexInputBindingDescription binding = { 0, Strides[index], VK_VERTEX_INPUT_RATE_VERTEX };
         constexpr VkVertexInputAttributeDescription Attributes[] = {
             { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Position) },
             { 1, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Vertex, Weights) },
             { 2, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(Vertex, Rows) }
         };
-        const VkPipelineVertexInputStateCreateInfo vertex = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = 1, .pVertexBindingDescriptions = &Binding, .vertexAttributeDescriptionCount = 3, .pVertexAttributeDescriptions = Attributes };
+        constexpr VkVertexInputAttributeDescription Blades[] = {
+            { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Blade, Position) },
+            { 1, 0, VK_FORMAT_R16G16_SINT, offsetof(Blade, Clump) },
+            { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Blade, Colour) }
+        };
+        constexpr VkVertexInputAttributeDescription Rigid[] = {
+            { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Item, Position) }
+        };
+        const std::array<const VkVertexInputAttributeDescription*, 3> layouts = { Attributes, Blades, Rigid };
+        const VkPipelineVertexInputStateCreateInfo vertex = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = 1, .pVertexBindingDescriptions = &binding, .vertexAttributeDescriptionCount = kind == scene::Animation::Rigid ? 1u : 3u, .pVertexAttributeDescriptions = layouts[index] };
         const VkPipelineInputAssemblyStateCreateInfo assembly = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP };
         const VkPipelineViewportStateCreateInfo viewport = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1 };
         const VkPipelineRasterizationStateCreateInfo raster = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .lineWidth = 1.f };
@@ -39,7 +56,7 @@ namespace graphics::fsr
         const VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = Dynamic };
         constexpr VkFormat Format = VK_FORMAT_R32G32_SFLOAT;
         const VkPipelineRenderingCreateInfo rendering = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &Format };
-        auto skin = gpu::LoadShader(device.Handle, path / "Skin.spv");
+        auto skin = gpu::LoadShader(device.Handle, path / Shaders[index]);
         VkShaderModule pixel = {};
         try
         {
@@ -55,9 +72,11 @@ namespace graphics::fsr
             { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = pixel, .pName = "main" }
         };
         const VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rendering, .stageCount = 2, .pStages = shaders, .pVertexInputState = &vertex, .pInputAssemblyState = &assembly, .pViewportState = &viewport, .pRasterizationState = &raster, .pMultisampleState = &samples, .pColorBlendState = &blend, .pDynamicState = &dynamic, .layout = layout };
-        auto result = vkCreateGraphicsPipelines(device.Handle, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+        VkPipeline created = {};
+        auto result = vkCreateGraphicsPipelines(device.Handle, VK_NULL_HANDLE, 1, &info, nullptr, &created);
         vkDestroyShaderModule(device.Handle, skin, nullptr);
         vkDestroyShaderModule(device.Handle, pixel, nullptr);
         gpu::Check(result, "skin motion pipeline");
+        return created;
     }
 }

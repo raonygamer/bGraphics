@@ -2,7 +2,9 @@
 struct Pose
 {
     float4 clip[4];
-    float4 bones[129];
+    float4 palette[132];
+    float4 wind;
+    float4 bend;
 };
 
 cbuffer Animation : register(b0)
@@ -26,6 +28,16 @@ struct Projection
     float4 prior : TEXCOORD0;
 };
 
+Projection Rasterize(float4 now, float4 prior)
+{
+    Projection result;
+    result.prior = prior;
+    result.position = now;
+    result.position.y *= -1;
+    result.position.xy += jitter * reciprocal * 2 * now.w;
+    return result;
+}
+
 float4 Project(Vertex v, Pose pose)
 {
     const float4 p = float4(v.position, 1);
@@ -34,7 +46,7 @@ float4 Project(Vertex v, Pose pose)
     {
         float4 matrixRow = 0;
         [unroll] for (int i=0;i<4;++i)
-            matrixRow += pose.bones[v.rows[i]+row] * v.weights[i];
+            matrixRow += pose.palette[v.rows[i]+row] * v.weights[i];
         skinned[row] = dot(matrixRow,p);
     }
     return float4(dot(skinned,pose.clip[0]),dot(skinned,pose.clip[1]),dot(skinned,pose.clip[2]),dot(skinned,pose.clip[3]));
@@ -42,12 +54,38 @@ float4 Project(Vertex v, Pose pose)
 
 Projection Animate(Vertex v)
 {
-    Projection result;
-    result.prior = Project(v, previous);
-    result.position = Project(v, current);
-    result.position.y *= -1;
-    result.position.xy += jitter * reciprocal * 2 * result.position.w;
-    return result;
+    return Rasterize(Project(v, current), Project(v, previous));
+}
+
+struct Blade
+{
+    float3 position : POSITION;
+    int2 clump : BLENDINDICES;
+    float4 colour : COLOR;
+};
+
+float4 Sway(Blade v, Pose pose)
+{
+    float3 p = v.position + pose.palette[v.clump.x].xyz;
+    float phase = dot(p, pose.wind.xyz) + pose.wind.w;
+    float4 world = float4(p + phase * (pose.bend.w - v.colour.w) * pose.bend.xyz, 1);
+    return float4(dot(world,pose.clip[0]),dot(world,pose.clip[1]),dot(world,pose.clip[2]),dot(world,pose.clip[3]));
+}
+
+Projection Grass(Blade v)
+{
+    return Rasterize(Sway(v, current), Sway(v, previous));
+}
+
+float4 ItemPosition(float3 p, Pose pose)
+{
+    float4 v = float4(p,1);
+    return float4(dot(v,pose.clip[0]),dot(v,pose.clip[1]),dot(v,pose.clip[2]),dot(v,pose.clip[3]));
+}
+
+Projection Rigid(float3 position : POSITION)
+{
+    return Rasterize(ItemPosition(position, current), ItemPosition(position, previous));
 }
 
 Texture2D<float> Depth : register(t0);

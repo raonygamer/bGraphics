@@ -30,9 +30,13 @@ namespace graphics::fsr
 
     private:
         struct Streams;
+        struct Strip;
         struct Slot;
         /// @param pass Active renderer device.
         void Initialize(const gpu::Pass& pass);
+        /// @param kind Vertex transformation and binding layout.
+        /// @return Compiled velocity writer.
+        VkPipeline CreatePipeline(scene::Animation kind) const;
         /// @param mesh Immutable indexed stream.
         /// @return Reusable GPU upload.
         std::shared_ptr<Streams> Upload(const std::shared_ptr<const scene::Skin>& mesh);
@@ -40,7 +44,7 @@ namespace graphics::fsr
         std::filesystem::path path;                 ///< Compiled modules.
         VkDescriptorSetLayout set = {};             ///< Depth and two palettes.
         VkPipelineLayout layout = {};               ///< Draw layout.
-        VkPipeline pipeline = {};                   ///< Velocity writer.
+        std::array<VkPipeline, 3> pipelines = {};   ///< One velocity pipeline per animation layout.
         PFN_vkCmdBeginRenderingKHR begin = nullptr; ///< Dynamic rendering on the active device.
         PFN_vkCmdEndRenderingKHR end = nullptr;     ///< Returns command recording to reconstruction.
         std::vector<Slot> frames;                   ///< Bounds descriptor and stream lifetimes.

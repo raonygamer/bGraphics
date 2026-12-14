@@ -14,7 +14,15 @@ namespace runner::nv2a
 
 namespace graphics::scene
 {
-    /// Immutable indexed skin shared by instances and consecutive frames.
+    /// Position calculation chosen by a retail vertex program.
+    enum class Animation
+    {
+        Skin,  ///< Four-weight character or view model.
+        Grass, ///< Wind-driven ground cover.
+        Rigid  ///< Item with its own model transform.
+    };
+
+    /// Immutable indexed animation stream shared by instances and consecutive frames.
     struct Skin
     {
         /// Interleaved stream of the retail four-weight vertex programs.
@@ -27,16 +35,37 @@ namespace graphics::scene
             std::array<float, 2> UV;             ///< Base texture coordinates.
         };
 
-        static_assert(sizeof(Vertex) == 36);
-        std::vector<Vertex> Vertices;       ///< Indexed range beginning at vertex zero.
+        /// Grass blades share one strip. Distance selects how much of it a tile draws.
+        struct Blade
+        {
+            std::array<float, 3> Position;     ///< Offset from the clump.
+            std::array<std::int16_t, 2> Clump; ///< Translation index and reserved lane.
+            std::uint32_t Colour;              ///< Alpha anchors roots against wind.
+            std::array<float, 2> UV;           ///< Texture coordinates.
+            std::uint32_t Padding;             ///< Absent on the last vertex of the borrowed span.
+        };
+
+        /// Lit item with a rigid model transform.
+        struct Item
+        {
+            std::array<float, 3> Position; ///< Local-space position.
+            std::uint32_t Normal;          ///< Packed normal.
+            std::array<float, 2> UV;       ///< Texture coordinates.
+        };
+
+        static_assert(sizeof(Vertex) == 36 && sizeof(Blade) == 32 && sizeof(Item) == 24);
+        Animation Kind = Animation::Skin;   ///< Vertex interpretation.
+        std::vector<std::byte> Vertices;    ///< Borrowed range copied once for upload.
         std::vector<std::uint16_t> Indices; ///< Triangle strip.
     };
 
     /// Matrices consumed by the skinned vertex program.
     struct Pose
     {
-        Camera::Matrix Clip;                   ///< Local-to-clip dot products in c10 through c13.
-        std::array<Camera::Vector, 129> Bones; ///< Up to 43 affine transforms starting at c60.
+        Camera::Matrix Clip;                     ///< Local-to-clip dot products in c10 through c13.
+        std::array<Camera::Vector, 132> Palette; ///< Affine rows or clump translations starting at c60.
+        Camera::Vector Wind;                     ///< Direction and phase bias.
+        Camera::Vector Bend;                     ///< Displacement per unit of wind and root weight.
 
         /// @param camera Camera used to draw this instance.
         /// @return World position of the instance origin.
@@ -47,6 +76,7 @@ namespace graphics::scene
     struct Instance
     {
         std::shared_ptr<const Skin> Geometry; ///< Immutable streams.
+        std::uint32_t Count = 0;              ///< Visible strip prefix in this frame.
         Pose Transform;                       ///< Per-draw constants.
         std::array<float, 3> Position;        ///< World-space pivot used when associating frames.
     };
