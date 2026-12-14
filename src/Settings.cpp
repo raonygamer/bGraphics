@@ -18,6 +18,7 @@ namespace graphics
         enum Setting : std::size_t
         {
             MSAA,        ///< Multisample rasterization.
+            SMAA,        ///< Luma-based edge smoothing.
             Foreground,  ///< Include interface elements in anti-aliasing.
             Distance,    ///< Scene and particle visibility range.
             Anisotropy,  ///< Mipmapped sampling.
@@ -78,6 +79,7 @@ namespace graphics
                 filters.push_back(std::to_string(ratio) + "X");
             return {
                 Row::Choice("msaa", "MSAA", std::move(levels)),
+                Row::Toggle("smaa", "SMAA"),
                 Row::Toggle("aa_ui", "AA UI"),
                 Row::Choice("draw_distance", "DRAW DISTANCE", { "GAME DEFAULT", "2X", "4X", "8X", "12X", "16X" }),
                 Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
@@ -116,6 +118,7 @@ namespace graphics
     Settings::Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur) :
         gpu(*context.Runner.GPU),
         samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
+        filter(context),
         visibility(context),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
@@ -142,6 +145,7 @@ namespace graphics
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
         graphics->Add(page.MakeRow(MSAA), 47);
+        graphics->Add(page.MakeRow(SMAA), 48);
         graphics->Add(page.MakeRow(Foreground), 49);
         graphics->Add(page.MakeRow(Anisotropy), 50);
         graphics->Add(page.MakeRow(Distance), 51);
@@ -165,6 +169,7 @@ namespace graphics
     void Settings::Apply()
     {
         const auto count = samples[page.Value(MSAA)];
+        filter.Configure(page.IsEnabled(SMAA), page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
         visibility.SetDistance(Distances[page.Value(Distance)]);
@@ -197,7 +202,11 @@ namespace graphics
     {
         if (row == State)
             return true;
-        if (row == MSAA || row == Foreground)
+        if (row == SMAA)
+            return filter.IsAvailable();
+        if (row == Foreground)
+            return filter.IsAvailable() || samples.size() > 1;
+        if (row == MSAA)
             return samples.size() > 1;
         if (row == Distance)
             return visibility.IsSupported();

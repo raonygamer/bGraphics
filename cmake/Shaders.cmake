@@ -1,0 +1,23 @@
+find_program(BGRAPHICS_GLSLC glslc HINTS "$ENV{VULKAN_SDK}/Bin" NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+set(smaa_source "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/smaa")
+set(smaa_output "${package}/assets/shaders/smaa")
+file(MAKE_DIRECTORY "${smaa_output}")
+set(graphics_shaders)
+foreach(pass Edges Weights Blend)
+    string(TOUPPER "${pass}" stage)
+    foreach(type vert frag)
+        set(output "${smaa_output}/${pass}.${type}.spv")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${BGRAPHICS_GLSLC}" -O --target-env=vulkan1.1 "-D${stage}" "${smaa_source}/Filter.${type}" -o "${output}"
+            DEPENDS "${smaa_source}/Filter.${type}" "${smaa_source}/SMAA.glsl" "${smaa_source}/Configuration.glsl"
+            VERBATIM)
+        list(APPEND graphics_shaders "${output}")
+    endforeach()
+endforeach()
+foreach(asset licenses/SMAA.txt tables/smaa/Area.bin tables/smaa/Search.bin)
+    configure_file("assets/${asset}" "${package}/assets/${asset}" COPYONLY)
+    list(APPEND graphics_shaders "${package}/assets/${asset}")
+endforeach()
+add_custom_target(bGraphicsShaders DEPENDS ${graphics_shaders})
+add_dependencies(bGraphics bGraphicsShaders)
+set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${graphics_shaders}")

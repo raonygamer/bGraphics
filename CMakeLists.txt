@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.3.0 LANGUAGES C CXX)
+project(bGraphics VERSION 0.3.1 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -24,7 +24,8 @@ if(NOT MSVC)
     target_compile_options(graphics PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
 endif()
 
-add_library(bGraphics SHARED src/Mod.cpp src/Settings.cpp src/visibility/Visibility.cpp src/TextureSource.cpp src/Streaming.cpp src/upscale/Generation.cpp)
+add_library(bGraphics SHARED src/Mod.cpp src/Settings.cpp src/antialiasing/SMAA.cpp src/visibility/Visibility.cpp src/TextureSource.cpp src/Streaming.cpp src/upscale/Generation.cpp)
+include(cmake/Shaders.cmake)
 target_link_libraries(bGraphics PRIVATE graphics)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 if(NOT MSVC)
@@ -32,7 +33,7 @@ if(NOT MSVC)
     target_link_options(bGraphics PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
 endif()
 foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2-9efd-1cf263771839
-    NAME bGraphics AUTHOR rydev DESCRIPTION "MSAA, draw distance, lightmaps, anisotropy, reload blur and player-generated HD textures with Real-ESRGAN."
+    NAME bGraphics AUTHOR rydev DESCRIPTION "MSAA, SMAA, draw distance, lightmaps, anisotropy, reload blur and player-generated HD textures with Real-ESRGAN."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 add_custom_command(TARGET bGraphics POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"

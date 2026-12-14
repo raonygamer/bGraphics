@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/TextureSource.hpp>
+#include <graphics/antialiasing/SMAA.hpp>
 #include <graphics/visibility/Visibility.hpp>
 
 #include <chrono>
@@ -43,6 +44,7 @@ namespace graphics
         void Activate(std::size_t row);
         runner::nv2a::GPU& gpu;                                  ///< Presentation state shared with the scene and HUD.
         std::vector<std::uint8_t> samples;                       ///< Counts supported by both depth and colour.
+        antialiasing::SMAA filter;                               ///< Ordered scene and foreground filtering.
         visibility::Visibility visibility;                       ///< Owns title visibility probes.
         TextureSource& textures;                                 ///< Outlives the page.
         bool supportsBC7;                                        ///< Active backend accepts compressed uploads.

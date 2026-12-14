@@ -1,0 +1,7 @@
+#define SMAA_GLSL_4
+#define SMAA_RT_METRICS metrics
+#define SMAA_THRESHOLD 0.05
+#define SMAA_MAX_SEARCH_STEPS 16
+#define SMAA_MAX_SEARCH_STEPS_DIAG 8
+#define SMAA_CORNER_ROUNDING 25
+#include "SMAA.glsl"

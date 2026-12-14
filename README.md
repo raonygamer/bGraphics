@@ -4,11 +4,11 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 28 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.3.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 29 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.3.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
-**MSAA** offers the sample counts supported by the device, up to 8×. **AA UI** includes the foreground in anti-aliasing. Both start off. Changes take effect on the next frame.
+**MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
 
 ## Generate textures
 
@@ -36,6 +36,8 @@ Completed images are published individually. Until a validated mip chain is read
 The per-mod data directory holds `settings.json` and `textures/`. Changing a model, scale, correction, mip or compression option selects the corresponding cache. Switching back reuses existing files. Scheduling changes share the same cache. **Restore Defaults** keeps generated files.
 
 ## Build
+
+Use the Vulkan SDK’s `glslc` on the build host to compile the packaged shaders.
 
 Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Place a recursive bRunner checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
