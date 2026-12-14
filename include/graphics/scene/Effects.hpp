@@ -1,11 +1,12 @@
 #pragma once
 
 #include <graphics/fsr/Options.hpp>
+#include <graphics/raster/Options.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/Level.hpp>
 #include <runner/Context.hpp>
-#include <runner/render/PassObserver.hpp>
+#include <runner/nv2a/GPU.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -13,6 +14,11 @@
 namespace foundry
 {
     struct ModContext;
+}
+
+namespace graphics::raster
+{
+    class Renderer;
 }
 
 /// Static scene ray queries and ambient occlusion.
@@ -32,7 +38,7 @@ namespace graphics::fsr
 namespace graphics::scene
 {
     /// Captures game state at the world boundary and dispatches on the playback thread.
-    class Effects final : public runner::render::PassObserver
+    class Effects final : public runner::nv2a::SceneObserver
     {
     public:
         /// @param context Loader resources and lifetime-scoped hooks.
@@ -41,6 +47,16 @@ namespace graphics::scene
         ~Effects();
         /// @param options New title-thread preferences.
         void Configure(rt::Options options);
+
+        /// @param options Raster preferences for the next frame.
+        void Configure(raster::Options options);
+
+        /// @return Whether depth-based passes are supported.
+        bool CanShade() const noexcept
+        {
+            return listening && !rasterFailed.load(std::memory_order_relaxed);
+        }
+
         /// @param options Temporal reconstruction preferences.
         void Configure(fsr::Options options);
         /// @return Support for temporal reconstruction on the active device.
@@ -72,6 +88,19 @@ namespace graphics::scene
         std::atomic<bool> generationAvailable = { false }; ///< Availability of accelerated presentation.
         std::atomic<bool> generationRequested = { false }; ///< Presentation choice for the next frame.
         std::atomic<bool> fourth = { false };              ///< Device capability published to the title thread.
+        struct Marker;
+        /// Classifies depth-writing scene geometry on the GPU thread.
+        /// @param registers Current method registers.
+        /// @param fragment Translated material state.
+        /// @param call Scene draw to mark.
+        void SceneDraw(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& fragment, runner::render::DrawCall& call) noexcept override;
+        /// Adds captured state to the world packet before it crosses the playback queue.
+        /// @param bytes Settings and camera for this draw list.
+        /// @return Packet including the fog and surface coverage for this view.
+        std::span<const std::byte> RecordMarker(std::span<const std::byte> bytes) noexcept override;
+        raster::Environment atmosphere; ///< GPU-thread observations since the previous marker.
+        std::unique_ptr<Marker> packet; ///< Storage for a completed marker until the renderer copies it.
+        bool observing = false;         ///< Owns the GPU scene observer slot.
         /// Records the world before first-person and interface geometry.
         void Capture();
         /// @param backend Playback backend after waiting on this frame's completion slot.
@@ -89,19 +118,23 @@ namespace graphics::scene
         /// Stops issuing temporal samples after a device failure.
         /// @param error Failure reported by the effect.
         void DisableReconstruction(const std::exception& error);
-        runner::Context& host;                     ///< Owns the guest and recording threads.
-        scene::Level level;                        ///< Checked snapshots of the two streaming slots.
-        std::filesystem::path directory;           ///< Packaged shader modules.
-        fsr::Options reconstruction;               ///< Temporal settings captured with the next camera.
-        std::unique_ptr<fsr::Upscaler> upscaler;   ///< Playback state for the active frame slots.
-        std::atomic<bool> unavailable = { false }; ///< Reconstruction failure on this device.
-        rt::Options requested;                     ///< Settings on the title thread.
-        std::uint32_t submitted = UINT32_MAX;      ///< Last title tick submitted.
-        std::uint64_t reconstructed = UINT64_MAX;  ///< Last frame with temporal reconstruction requested.
-        std::uint64_t traced = UINT64_MAX;         ///< Last frame using the acceleration structures.
-        std::uint64_t drawn = UINT64_MAX;          ///< Last frame accepted during playback.
-        bool listening = false;                    ///< Observer and game hook installed.
-        std::atomic<bool> failed = { false };      ///< Permanent GPU initialization failure.
-        std::unique_ptr<rt::Renderer> renderer;    ///< Device state only used during playback.
+        runner::Context& host;                        ///< Owns the guest and recording threads.
+        raster::Options shading;                      ///< Current raster settings.
+        std::unique_ptr<raster::Renderer> rasterizer; ///< Device resources for screen effects.
+        std::uint64_t shaded = UINT64_MAX;            ///< Last frame with raster enhancements.
+        std::atomic<bool> rasterFailed = { false };   ///< Raster programs failed to initialize.
+        scene::Level level;                           ///< Checked snapshots of the two streaming slots.
+        std::filesystem::path directory;              ///< Packaged shader modules.
+        fsr::Options reconstruction;                  ///< Temporal settings captured with the next camera.
+        std::unique_ptr<fsr::Upscaler> upscaler;      ///< Playback state for the active frame slots.
+        std::atomic<bool> unavailable = { false };    ///< Reconstruction failure on this device.
+        rt::Options requested;                        ///< Settings on the title thread.
+        std::uint32_t submitted = UINT32_MAX;         ///< Last title tick submitted.
+        std::uint64_t reconstructed = UINT64_MAX;     ///< Last frame with temporal reconstruction requested.
+        std::uint64_t traced = UINT64_MAX;            ///< Last frame using the acceleration structures.
+        std::uint64_t drawn = UINT64_MAX;             ///< Last frame accepted during playback.
+        bool listening = false;                       ///< Observer and game hook installed.
+        std::atomic<bool> failed = { false };         ///< Permanent GPU initialization failure.
+        std::unique_ptr<rt::Renderer> renderer;       ///< Device state only used during playback.
     };
 }

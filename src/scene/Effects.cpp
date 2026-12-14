@@ -7,6 +7,7 @@
 #ifdef _WIN32
 #include <graphics/fsr/windows/Generation.hpp>
 #endif
+#include <graphics/raster/Renderer.hpp>
 #include <graphics/rt/Renderer.hpp>
 #include <graphics/scene/Effects.hpp>
 #include <runner/d3d/Direct3D.hpp>
@@ -16,19 +17,19 @@
 
 namespace graphics::scene
 {
+    /// Snapshot copied by both queues. Guest pointers never reach the renderer.
+    struct Effects::Marker
+    {
+        std::uint64_t Revision;         ///< Mesh generation for this camera.
+        scene::Camera Camera;           ///< World-space rays and depth mapping.
+        fsr::Options Upscaling;         ///< Reconstruction and sampling choices.
+        raster::Options Shading;        ///< Raster effects at the world boundary.
+        raster::Environment Atmosphere; ///< Recording-side data.
+        rt::Options Settings;           ///< User's selection when drawing this frame.
+    };
+
     namespace
     {
-        /// Snapshot copied by both queues. Guest pointers never reach the renderer.
-        struct Marker
-        {
-            std::uint64_t Revision; ///< Mesh generation for this camera.
-            scene::Camera Camera;   ///< World-space rays and depth mapping.
-            fsr::Options Upscaling; ///< Reconstruction and sampling choices.
-            rt::Options Settings;   ///< User's selection when drawing this frame.
-        };
-
-        static_assert(std::is_trivially_copyable_v<Marker>);
-
         /// @note Display submits list 5 before or after the alpha world list, depending on game state.
         /// List 2 is the final blended world group in the USA sorted draw path at 0x176F60.
         constexpr std::size_t AlphaWorld = 2;
@@ -44,7 +45,7 @@ namespace graphics::scene
             return;
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
-            const auto* display = (requested.Enabled && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
+            const auto* display = (shading.Active() && CanShade()) || (requested.Enabled && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
             const bool alpha = display && list.Get() == &display->SceneLists[AlphaWorld];
             if (display && list.Get() == &display->Viewmodel)
                 Capture();
@@ -56,6 +57,7 @@ namespace graphics::scene
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
         generation = std::make_unique<fsr::Generation>(*provider);
 #endif
+        packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
@@ -65,6 +67,7 @@ namespace graphics::scene
     {
         if (listening)
         {
+            host.GPU->DetachScene(*this);
             host.GPU->SetSceneSampling(nullptr);
             if (host.GPUThread)
                 host.GPUThread->Finish();
@@ -96,6 +99,32 @@ namespace graphics::scene
         requested = options;
     }
 
+    void Effects::Configure(raster::Options options)
+    {
+        shading = options;
+        if (options.Active() && CanShade())
+        {
+            if (!observing)
+                observing = host.GPU->AttachScene(*this);
+        }
+        else if (observing)
+        {
+            host.GPU->DetachScene(*this);
+            observing = false;
+        }
+    }
+
+    std::span<const std::byte> Effects::RecordMarker(std::span<const std::byte> bytes) noexcept
+    {
+        static_assert(std::is_trivially_copyable_v<Marker>);
+        if (bytes.size() != sizeof(Marker))
+            return bytes;
+        std::memcpy(packet.get(), bytes.data(), bytes.size());
+        packet->Atmosphere = atmosphere;
+        atmosphere = {};
+        return std::as_bytes(std::span(packet.get(), 1));
+    }
+
     void Effects::Capture()
     {
         const auto frame = *black::GameTimer::Frame;
@@ -108,10 +137,10 @@ namespace graphics::scene
         if (!camera)
             return;
         const auto revision = requested.Enabled && Available() ? level.Capture() : 0;
-        if (!revision && !reconstruction.Major)
+        if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
-        const Marker marker = { revision, *camera, reconstruction, requested };
+        const Marker marker = { revision, *camera, reconstruction, shading, {}, requested };
         host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
     }
 
@@ -146,6 +175,8 @@ namespace graphics::scene
             if (idle)
                 fsr::Configure({});
         }
+        if (rasterizer)
+            rasterizer->Retire(backend.GetFrameIndex(), shaded + 1 != frame.Index);
         if (renderer)
             renderer->Retire(backend.GetFrameIndex(), traced + 1 != frame.Index);
     }
@@ -180,6 +211,23 @@ namespace graphics::scene
                 }
             }
         }
+        marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
+        marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
+        if (marker.Shading.Active() && CanShade())
+        {
+            try
+            {
+                if (!rasterizer)
+                    rasterizer = std::make_unique<raster::Renderer>(*recording, directory / "raster");
+                rasterizer->Record(*recording, pass, marker.Camera, marker.Shading, marker.Atmosphere);
+                shaded = pass.Frame;
+            }
+            catch (const std::exception& error)
+            {
+                rasterFailed.store(true, std::memory_order_relaxed);
+                foundry::Logger::Warn("raster: {}", error.what());
+            }
+        }
         if (!marker.Revision || !Available())
             return;
         const auto geometry = level.Get();
@@ -189,8 +237,6 @@ namespace graphics::scene
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
-            marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
-            marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
             renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry);
             traced = pass.Frame;
         }

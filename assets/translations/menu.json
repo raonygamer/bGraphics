@@ -1,5 +1,7 @@
 {
   "keys": {
+    "bgraphics/ao_strength": "AO STRENGTH",
+    "bgraphics/ao_radius": "AO RADIUS",
     "bgraphics/aa_ui": "AA UI",
     "bgraphics/anisotropic_filtering": "ANISOTROPIC FILTERING",
     "bgraphics/draw_distance": "DRAW DISTANCE",

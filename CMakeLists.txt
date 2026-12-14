@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.7.0 LANGUAGES C CXX)
+project(bGraphics VERSION 0.8.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -13,6 +13,7 @@ include(cmake/Inference.cmake)
 
 add_library(graphics STATIC
     src/fsr/Sampling.cpp
+    src/raster/Renderer.cpp
     src/scene/Camera.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
@@ -29,6 +30,7 @@ endif()
 add_library(bGraphics SHARED
     src/Mod.cpp
     src/scene/Effects.cpp
+    src/scene/Materials.cpp
     src/fsr/Upscaler.cpp
     src/rt/Renderer.cpp
     src/rt/Submission.cpp
@@ -49,6 +51,7 @@ add_library(bGraphics SHARED
     src/upscale/Generation.cpp)
 include(cmake/Shaders.cmake)
 include(cmake/Effects.cmake)
+include(cmake/Raster.cmake)
 include(cmake/FidelityFX.cmake)
 configure_file(assets/translations/menu.json "${package}/assets/translations/menu.json" COPYONLY)
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/assets/translations/menu.json")

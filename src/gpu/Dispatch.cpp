@@ -63,9 +63,10 @@ namespace graphics::gpu
         return { current->Constants.Handle, offset, data.size() };
     }
 
-    Dispatch::Program& Dispatch::Compile(const Pass& pass, std::string_view name, bool pixel, std::span<const VkDescriptorSetLayoutBinding> bindings)
+    Dispatch::Program& Dispatch::Compile(const Pass& pass, std::string_view name, Output output, std::span<const VkDescriptorSetLayoutBinding> bindings)
     {
-        auto& program = programs[{ name, pixel ? pass.ColourFormat : VK_FORMAT_UNDEFINED, pixel ? pass.Samples : VK_SAMPLE_COUNT_1_BIT }];
+        const bool pixel = output != Output::Compute;
+        auto& program = programs[{ name, output, pixel ? pass.ColourFormat : VK_FORMAT_UNDEFINED, pixel ? pass.Samples : VK_SAMPLE_COUNT_1_BIT }];
         if (program.Pipeline)
             return program;
         const VkDescriptorSetLayoutCreateInfo description = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = static_cast<std::uint32_t>(bindings.size()), .pBindings = bindings.data() };
@@ -85,7 +86,10 @@ namespace graphics::gpu
         try
         {
             triangle = LoadShader(owner, directory.parent_path() / "Fullscreen.spv");
-            program.Pipeline = Fullscreen(pass, program.Layout, triangle, module, { .colorWriteMask = 15 });
+            VkPipelineColorBlendAttachmentState blend = { .colorWriteMask = 15 };
+            if (output == Output::Modulate)
+                blend = { .blendEnable = VK_TRUE, .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA, .colorWriteMask = 7 };
+            program.Pipeline = Fullscreen(pass, program.Layout, triangle, module, blend);
         }
         catch (...)
         {
@@ -98,9 +102,9 @@ namespace graphics::gpu
         return program;
     }
 
-    std::pair<const Dispatch::Program&, VkDescriptorSet> Dispatch::Bind(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, std::span<const VkDescriptorBufferInfo> uniforms)
+    std::pair<const Dispatch::Program&, VkDescriptorSet> Dispatch::Bind(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, std::span<const VkDescriptorBufferInfo> uniforms, Output output)
     {
-        const bool pixel = uniforms.empty();
+        const bool pixel = output != Output::Compute;
         const VkShaderStageFlags stage = pixel ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_COMPUTE_BIT;
         std::array<VkDescriptorSetLayoutBinding, 24> bindings = {};
         std::array<VkWriteDescriptorSet, 24> writes = {};
@@ -127,7 +131,7 @@ namespace graphics::gpu
             ++count;
         }
         bindings[count] = { 1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stage, &sampler };
-        const auto& program = Compile(pass, shader, pixel, std::span(bindings).first(count + 1));
+        const auto& program = Compile(pass, shader, output, std::span(bindings).first(count + 1));
         VkDescriptorSet set = {};
         const VkDescriptorSetAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = current->Pool, .descriptorSetCount = 1, .pSetLayouts = &program.Set };
         Check(vkAllocateDescriptorSets(owner, &info, &set), "vkAllocateDescriptorSets");
@@ -140,7 +144,7 @@ namespace graphics::gpu
     void Dispatch::Run(const Pass& pass, std::string_view shader, VkExtent2D groups, std::initializer_list<Binding> images, VkDescriptorBufferInfo first, VkDescriptorBufferInfo second)
     {
         const VkDescriptorBufferInfo constants[] = { first, second };
-        const auto [program, set] = Bind(pass, shader, images, std::span(constants, second.buffer ? 2 : 1));
+        const auto [program, set] = Bind(pass, shader, images, std::span(constants, second.buffer ? 2 : 1), Output::Compute);
         vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.Pipeline);
         vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.Layout, 0, 1, &set, 0, nullptr);
         vkCmdDispatch(pass.Commands, groups.width, groups.height, 1);
@@ -149,7 +153,12 @@ namespace graphics::gpu
 
     void Dispatch::Present(const Pass& pass, std::string_view shader, VkImageView source)
     {
-        const auto [program, set] = Bind(pass, shader, { { 8, source } }, {});
+        Draw(pass, shader, { { 8, source } }, {}, Output::Replace);
+    }
+
+    void Dispatch::Draw(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, VkDescriptorBufferInfo constants, Output output)
+    {
+        const auto [program, set] = Bind(pass, shader, images, std::span(&constants, 1), output);
         pass.Draw(program.Pipeline, program.Layout, set);
     }
 }

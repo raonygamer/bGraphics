@@ -18,6 +18,14 @@ namespace graphics::gpu
         VkImageLayout Layout = VK_IMAGE_LAYOUT_GENERAL; ///< Layout when the shader executes.
     };
 
+    /// Output operation of the selected shader.
+    enum class Output
+    {
+        Compute, ///< Image stores.
+        Replace, ///< Replace the target with a fullscreen picture.
+        Modulate ///< Multiply destination colour by the source alpha and add its RGB, retaining destination alpha.
+    };
+
     /// Compiled compute programs and per-slot descriptor storage for one effect.
     class Dispatch
     {
@@ -51,6 +59,12 @@ namespace graphics::gpu
         /// @param shader Fragment program using texture register zero.
         /// @param source Sampled colour in general layout.
         void Present(const Pass& pass, std::string_view shader, VkImageView source);
+        /// @param pass Render target and command scope.
+        /// @param shader Fragment program name.
+        /// @param images Input bindings.
+        /// @param constants Frame constants at b0.
+        /// @param output How to combine the result with existing pixels.
+        void Draw(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, VkDescriptorBufferInfo constants, Output output);
 
     private:
         /// Reusable descriptors and constants awaiting the same completion signal.
@@ -71,24 +85,25 @@ namespace graphics::gpu
 
         /// @param pass Recording and target formats.
         /// @param name Module stem.
-        /// @param pixel True for a fullscreen composite.
+        /// @param output Dispatch or fullscreen blending operation.
         /// @param bindings Set layout passed to the shader.
         /// @return Previously compiled program or a new one.
-        Program& Compile(const Pass& pass, std::string_view name, bool pixel, std::span<const VkDescriptorSetLayoutBinding> bindings);
+        Program& Compile(const Pass& pass, std::string_view name, Output output, std::span<const VkDescriptorSetLayoutBinding> bindings);
         /// @param pass Recording scope.
         /// @param shader Program name.
         /// @param images Explicit texture bindings.
         /// @param uniforms Constant buffer slices.
+        /// @param output Dispatch or fullscreen blending operation.
         /// @return Program and populated set.
-        std::pair<const Program&, VkDescriptorSet> Bind(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, std::span<const VkDescriptorBufferInfo> uniforms);
-        static constexpr VkDeviceSize Capacity = 8192;                                             ///< Uniform budget for one frame.
-        VkDevice owner;                                                                            ///< Borrowed from the renderer.
-        std::filesystem::path directory;                                                           ///< Packaged programs.
-        std::vector<Arena> frames;                                                                 ///< One per submission slot.
-        Arena* current = nullptr;                                                                  ///< Recycled arena on the playback thread.
-        VkDeviceSize alignment;                                                                    ///< Required alignment for descriptor offsets.
-        VkSampler sampler = {};                                                                    ///< Linear edge-clamped sampling.
-        std::map<std::tuple<std::string_view, VkFormat, VkSampleCountFlagBits>, Program> programs; ///< Program names have static lifetime.
+        std::pair<const Program&, VkDescriptorSet> Bind(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, std::span<const VkDescriptorBufferInfo> uniforms, Output output);
+        static constexpr VkDeviceSize Capacity = 8192;                                                     ///< Uniform budget for one frame.
+        VkDevice owner;                                                                                    ///< Borrowed from the renderer.
+        std::filesystem::path directory;                                                                   ///< Packaged programs.
+        std::vector<Arena> frames;                                                                         ///< One per submission slot.
+        Arena* current = nullptr;                                                                          ///< Recycled arena on the playback thread.
+        VkDeviceSize alignment;                                                                            ///< Required alignment for descriptor offsets.
+        VkSampler sampler = {};                                                                            ///< Linear edge-clamped sampling.
+        std::map<std::tuple<std::string_view, Output, VkFormat, VkSampleCountFlagBits>, Program> programs; ///< Program names have static lifetime.
     };
 
     /// Orders shader and clear accesses to shared intermediate images.
