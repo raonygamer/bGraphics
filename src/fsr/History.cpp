@@ -36,6 +36,8 @@ namespace graphics::fsr
         const auto make = [&](gpu::Image& image, VkExtent2D size, VkFormat format, std::uint32_t levels = 1)
         {
             VkImageUsageFlags transfer = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            if (&image == &Velocity)
+                transfer |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 #ifdef _WIN32
             if (&image == &Picture)
                 transfer |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;

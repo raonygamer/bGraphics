@@ -89,6 +89,7 @@ namespace graphics::scene
     void Effects::Configure(fsr::Options options)
     {
         reconstruction = options;
+        UpdateCapture();
         generationRequested.store(options.Major && options.Generation, std::memory_order_relaxed);
     }
 
@@ -102,7 +103,16 @@ namespace graphics::scene
     void Effects::Configure(raster::Options options)
     {
         shading = options;
-        if (options.Active() && CanShade())
+        UpdateCapture();
+    }
+
+    void Effects::UpdateCapture()
+    {
+        const bool motion = reconstruction.Major && CanReconstruct();
+        const bool masks = shading.Active() && CanShade();
+        motionRequested.store(motion, std::memory_order_relaxed);
+        classify.store(masks, std::memory_order_relaxed);
+        if (motion || masks)
         {
             if (!observing)
                 observing = host.GPU->AttachScene(*this);
@@ -261,13 +271,13 @@ namespace graphics::scene
         try
         {
 #ifdef _WIN32
-            const auto resolved = upscaler->Resolve(backend, source, target, provider.get());
+            const auto resolved = upscaler->Resolve(backend, source, target, provider.get(), poses);
             fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
             if (resolved)
                 generation->SetSignals(upscaler->GetHistory());
             return resolved;
 #else
-            return upscaler->Resolve(backend, source, target, nullptr);
+            return upscaler->Resolve(backend, source, target, nullptr, poses);
 #endif
         }
         catch (const std::exception& error)

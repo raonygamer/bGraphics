@@ -73,7 +73,7 @@ namespace graphics::gpu
         /// @param size Output extent.
         /// @param format Shader storage format.
         /// @param levels Number of mip levels accessible through the primary view.
-        /// @param transfer Transfer operations required for initialization or presentation.
-        void Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels = 1, VkImageUsageFlags transfer = 0);
+        /// @param additional Additional usage flags for initialization, rendering or presentation.
+        void Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels = 1, VkImageUsageFlags additional = 0);
     };
 }

@@ -47,7 +47,7 @@ namespace graphics::fsr
         dispatch.motionVectors = Resource(images.Velocity.Handle, VK_FORMAT_R32G32_SFLOAT, images.Input, true);
         dispatch.output = Resource(images.Picture.Handle, VK_FORMAT_R16G16B16A16_SFLOAT, images.Output, true);
         dispatch.jitterOffset = { frame.Jitter[0], frame.Jitter[1] };
-        dispatch.motionVectorScale = { 1.f, 1.f };
+        dispatch.motionVectorScale = { float(images.Input.width), float(images.Input.height) };
         dispatch.renderSize = create.maxRenderSize;
         dispatch.upscaleSize = create.maxUpscaleSize;
         dispatch.sharpness = frame.Sharpness;

@@ -11,6 +11,7 @@ namespace graphics::fsr
     Upscaler::Upscaler(const gpu::Pass& pass, const std::filesystem::path& directory) :
         device(pass),
         programs(device, directory, pass.SlotCount),
+        motion(device, pass.SlotCount, directory),
         frames(pass.SlotCount)
     {
     }
@@ -24,6 +25,7 @@ namespace graphics::fsr
     {
         frames.at(slot % frames.size()) = {};
         captured = {};
+        motion.Retire(slot, idle);
         if (idle)
         {
             world.reset();
@@ -53,7 +55,7 @@ namespace graphics::fsr
         captured = info;
     }
 
-    bool Upscaler::Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, [[maybe_unused]] Provider* provider)
+    bool Upscaler::Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, [[maybe_unused]] Provider* provider, scene::Poses& poses)
     {
         if (!captured.Depth || captured.Frame != scene.Frame || captured.Size != scene.Size || captured.Color != scene.Source || !scene.Sample.Resolve)
             return false;
@@ -81,6 +83,7 @@ namespace graphics::fsr
         h.Prepare(output->Commands, reset);
         const Reconstruction frame = { programs, *output, h, source.View, camera, { scene.Sample.X, scene.Sample.Y }, reset ? 1.f / 60.f : dt, selected.Sharpness };
         frame.Motion(world->World.View, raster->Depth.View);
+        motion.Record(frame, scene.Frame, raster->Depth.View, poses, reset);
 #ifdef _WIN32
         if (h.Major == 4)
         {

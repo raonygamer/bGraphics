@@ -10,7 +10,7 @@ namespace graphics::scene
         constexpr std::uint8_t Transparent = 0x80; ///< Exclude cutouts and blended depth from occlusion.
         constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
         constexpr std::uint32_t Linear = 0x2601;   ///< Kelvin linear fog function.
-        constexpr std::size_t FogLimit = 96 + 18;  ///< Xbox vertex program constant c18.z.
+        constexpr std::size_t FogLimit = 18;       ///< Xbox vertex program constant c18.z.
 
         /// @param state Current Kelvin method and vertex constant state.
         /// @param atmosphere Retained fog parameters for the next camera.
@@ -35,6 +35,10 @@ namespace graphics::scene
         using namespace runner::render;
         auto& state = call.State;
         if (!state.DepthTest || !state.DepthWrite)
+            return;
+        if (motionRequested.load(std::memory_order_relaxed))
+            poses.Capture(host.Renderer->GetFrameIndex(), registers, call);
+        if (!classify.load(std::memory_order_relaxed))
             return;
         CaptureFog(registers, atmosphere);
         if (state.Stencil.Enable || call.Pipeline.DepthFormat != Format::Depth24Stencil8)

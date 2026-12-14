@@ -5,6 +5,7 @@
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/Level.hpp>
+#include <graphics/scene/Poses.hpp>
 #include <runner/Context.hpp>
 #include <runner/nv2a/GPU.hpp>
 
@@ -88,6 +89,11 @@ namespace graphics::scene
         std::atomic<bool> generationAvailable = { false }; ///< Availability of accelerated presentation.
         std::atomic<bool> generationRequested = { false }; ///< Presentation choice for the next frame.
         std::atomic<bool> fourth = { false };              ///< Device capability published to the title thread.
+        /// Subscribes only when a feature needs world draw data.
+        void UpdateCapture();
+        scene::Poses poses;                            ///< Pose data retained across the two renderer queues.
+        std::atomic<bool> motionRequested = { false }; ///< Capture animated draws for temporal reconstruction.
+        std::atomic<bool> classify = { false };        ///< Collect stencil and fog for screen-space effects.
         struct Marker;
         /// Classifies depth-writing scene geometry on the GPU thread.
         /// @param registers Current method registers.

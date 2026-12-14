@@ -91,7 +91,7 @@ namespace graphics::fsr
         prepare.frameID = serial;
         prepare.renderSize = { h.Input.width, h.Input.height };
         prepare.jitterOffset = { h.Jitter[0], h.Jitter[1] };
-        prepare.motionVectorScale = { 1.f, 1.f };
+        prepare.motionVectorScale = { float(h.Input.width), float(h.Input.height) };
         prepare.frameTimeDelta = h.Delta * 1000.f;
         prepare.reset = h.Cut || last == UINT64_MAX || last + 1 != h.Last;
         prepare.cameraNear = -camera.Depth[1] / camera.Depth[0];

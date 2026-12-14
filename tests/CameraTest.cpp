@@ -1,6 +1,6 @@
 #include <cmath>
 #include <foundry/black/Camera.hpp>
-#include <graphics/scene/Camera.hpp>
+#include <graphics/scene/Poses.hpp>
 
 /// @return Whether the captured view preserves the guest camera, including its principal point and depth.
 int main()
@@ -36,5 +36,29 @@ int main()
     const auto& depth = camera->Depth;
     if (std::abs(depth[0] + depth[1] / source.NearPlane) > 0.00001f || std::abs(depth[0] + depth[1] / source.FarPlane - 1.f) > 0.00001f)
         return 5;
+    using namespace graphics::scene;
+    Pose pose = {};
+    for (int i = 0; i < 2; ++i)
+        pose.Clip[i][3] = camera->WorldToView[3][i] * camera->Projection[i] + camera->Projection[2 + i] * camera->WorldToView[3][2];
+    pose.Clip[3][3] = camera->WorldToView[3][2];
+    for (float component : pose.Origin(*camera))
+        if (std::abs(component) > .0001f)
+            return 6;
+
+    Instance actor = {};
+    actor.Geometry = std::make_shared<Skin>();
+    Instance candidates[3] = {};
+    candidates[0].Geometry = std::make_shared<Skin>();
+    candidates[1].Geometry = candidates[2].Geometry = actor.Geometry;
+    candidates[1].Position[0] = 0.75f;
+    candidates[2].Position[0] = -0.5f;
+    if (Poses::Nearest(actor, candidates) != &candidates[2])
+        return 7;
+    candidates[2].Position[0] = -0.75f;
+    if (Poses::Nearest(actor, candidates))
+        return 8;
+    actor.Position[1] = 8.f;
+    if (Poses::Nearest(actor, candidates))
+        return 9;
     return 0;
 }
