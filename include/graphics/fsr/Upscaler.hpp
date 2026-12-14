@@ -5,6 +5,8 @@
 
 namespace graphics::fsr
 {
+    class Provider;
+
     /// One device's reconstruction resources. Called only on the playback thread.
     class Upscaler
     {
@@ -26,7 +28,8 @@ namespace graphics::fsr
         /// @param scene Colour and jitter at scene density.
         /// @param target Destination for interface drawing.
         /// @return Whether the output is ready.
-        bool Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target);
+        /// @param provider Optional signed provider on supported platforms.
+        bool Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, Provider* provider);
 
     private:
         /// Saved world depth for comparison with the completed foreground.

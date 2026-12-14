@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <format>
 #include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
@@ -126,7 +127,7 @@ namespace graphics
                 Row::Choice("rt_debug_view", "DEBUG VIEW", { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
                 Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
-                Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2" }),
+                Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
                 Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
                 Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
             };
@@ -166,7 +167,18 @@ namespace graphics
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto monitor = catalog.Page(pages::Monitor.ID, std::string(pages::Monitor.Title), pages::Monitor.Order);
-        auto upscaler = page.MakeRow(Upscaler);
+        auto upscaler = page.MakeRow(Upscaler, [this](std::int32_t value, int direction)
+        {
+            constexpr int Order[] = { 0, 1, 4, 2, 3 };
+            constexpr int Count = std::size(Order);
+            int index = static_cast<int>(std::ranges::find(Order, value) - Order);
+            do
+            {
+                index = (index + Count + (direction > 0 ? 1 : -1)) % Count;
+            }
+            while (Order[index] == 4 && !effects.HasFSR4());
+            return Order[index];
+        });
         auto details = std::make_shared<foundry::ui::options::OptionPage>();
         details->Title = "UPSCALER";
         details->Add(page.MakeRow(UpscaleQuality), 0);
@@ -213,7 +225,7 @@ namespace graphics
     void Settings::Apply()
     {
         constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
-        constexpr int Versions[] = { 0, 3, 3, 2 };
+        constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.Value(Sharpness) * 0.2f });
         effects.Configure(rt::Options{ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
         const auto count = samples[page.Value(MSAA)];
@@ -287,6 +299,8 @@ namespace graphics
     {
         if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && !effects.CanReconstruct()))
             return "UNSUPPORTED";
+        if (row == Upscaler && page.Value(row) == 4 && !effects.HasFSR4())
+            return "FSR 3";
         if (row == State)
             return textures.Status();
         if (row == Generate)

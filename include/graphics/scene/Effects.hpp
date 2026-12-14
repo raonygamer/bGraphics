@@ -25,6 +25,7 @@ namespace graphics::rt
 namespace graphics::fsr
 {
     class Upscaler;
+    class Provider;
 }
 
 namespace graphics::scene
@@ -43,10 +44,24 @@ namespace graphics::scene
         void Configure(fsr::Options options);
         /// @return Support for temporal reconstruction on the active device.
         bool CanReconstruct() const noexcept;
+
+        /// @return Whether the active device offers the signed FSR 4 provider.
+        bool HasFSR4() const noexcept
+        {
+            return fourth.load(std::memory_order_relaxed);
+        }
+
         /// @return Whether this game revision and device support ray queries.
         bool Available() const noexcept;
 
     private:
+#ifdef _WIN32
+        /// @param backend Renderer supplying the device for provider discovery.
+        /// @param pass Attachment available after the first pass ends.
+        void PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass) override;
+        std::unique_ptr<fsr::Provider> provider; ///< Signed Windows libraries outlive all frame slots.
+#endif
+        std::atomic<bool> fourth = { false }; ///< Device capability published to the title thread.
         /// Records the world before first-person and interface geometry.
         void Capture();
         /// @param backend Playback backend after waiting on this frame's completion slot.

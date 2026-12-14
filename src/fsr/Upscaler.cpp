@@ -2,6 +2,9 @@
 #include <foundry/Logger.hpp>
 #include <graphics/fsr/Reconstruction.hpp>
 #include <graphics/fsr/Upscaler.hpp>
+#ifdef _WIN32
+#include <graphics/fsr/windows/SuperResolution.hpp>
+#endif
 
 namespace graphics::fsr
 {
@@ -50,7 +53,7 @@ namespace graphics::fsr
         captured = info;
     }
 
-    bool Upscaler::Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target)
+    bool Upscaler::Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, [[maybe_unused]] Provider* provider)
     {
         if (!captured.Depth || captured.Frame != scene.Frame || captured.Size != scene.Size || captured.Color != scene.Source || !scene.Sample.Resolve)
             return false;
@@ -78,7 +81,27 @@ namespace graphics::fsr
         h.Prepare(output->Commands, reset);
         const Reconstruction frame = { programs, *output, h, source.View, camera, { scene.Sample.X, scene.Sample.Y }, reset ? 1.f / 60.f : dt, selected.Sharpness };
         frame.Motion(world->World.View, raster->Depth.View);
-        frame.Run();
+#ifdef _WIN32
+        if (h.Major == 4)
+        {
+            if (!provider || !provider->HasUpscaler())
+                return false;
+            try
+            {
+                if (!h.Context)
+                    h.Context = std::make_shared<SuperResolution>(*provider, input, size);
+                h.Context->Run(frame, source, reset);
+            }
+            catch (const std::exception& error)
+            {
+                provider->Disable(error.what());
+                return false;
+            }
+            programs.Present(*output, "Picture", h.Picture.View);
+        }
+        else
+#endif
+            frame.Run();
         h.Time = now;
         h.Last = scene.Frame;
         h.Previous = camera;

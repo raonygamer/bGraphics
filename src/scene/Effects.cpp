@@ -4,6 +4,9 @@
 #include <foundry/black/Display.hpp>
 #include <foundry/black/Game.hpp>
 #include <graphics/fsr/Upscaler.hpp>
+#ifdef _WIN32
+#include <graphics/fsr/windows/Provider.hpp>
+#endif
 #include <graphics/rt/Renderer.hpp>
 #include <graphics/scene/Effects.hpp>
 #include <runner/d3d/Direct3D.hpp>
@@ -49,6 +52,9 @@ namespace graphics::scene
             if (alpha)
                 Capture();
         });
+#ifdef _WIN32
+        provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
+#endif
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
@@ -107,6 +113,21 @@ namespace graphics::scene
         host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
     }
 
+#ifdef _WIN32
+    void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)
+    {
+        if (provider->IsReady() || !pass.Color)
+            return;
+        auto colour = pass;
+        colour.Depth = {};
+        if (const auto recording = runner::render::vulkan::Pass::Open(backend, colour))
+        {
+            provider->Discover(*recording);
+            fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+        }
+    }
+#endif
+
     void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
     {
         if (upscaler)
@@ -132,6 +153,8 @@ namespace graphics::scene
         drawn = pass.Frame;
         if (CanReconstruct())
         {
+            if (marker.Upscaling.Major == 1 || marker.Upscaling.Major == 4)
+                marker.Upscaling.Major = HasFSR4() ? 4 : 3;
             fsr::Configure(marker.Upscaling);
             if (marker.Upscaling.Major)
             {
@@ -182,7 +205,13 @@ namespace graphics::scene
             return false;
         try
         {
-            return upscaler->Resolve(backend, source, target);
+#ifdef _WIN32
+            const auto resolved = upscaler->Resolve(backend, source, target, provider.get());
+            fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+            return resolved;
+#else
+            return upscaler->Resolve(backend, source, target, nullptr);
+#endif
         }
         catch (const std::exception& error)
         {

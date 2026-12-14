@@ -40,6 +40,12 @@ namespace graphics::fsr
         };
         make(Velocity, Input, Pair);
         make(Depth, Input, Scalar);
+        if (Major == 4)
+        {
+            make(Picture, Output, VK_FORMAT_R16G16B16A16_SFLOAT);
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
+            return;
+        }
         make(Picture, Output, Vector);
         make(Counter, Single, VK_FORMAT_R32_UINT);
         make(Pyramid, half, third ? Pair : Scalar, 6);
@@ -88,7 +94,8 @@ namespace graphics::fsr
     History::~History()
     {
         for (auto view : Mips)
-            vkDestroyImageView(Pyramid.Owner, view, nullptr);
+            if (view)
+                vkDestroyImageView(Pyramid.Owner, view, nullptr);
     }
 
     bool History::Fits(VkExtent2D source, VkExtent2D output, int version) const noexcept
@@ -98,6 +105,8 @@ namespace graphics::fsr
 
     void History::Prepare(VkCommandBuffer commands, bool reset)
     {
+        if (Major == 4)
+            return;
         if (reset)
         {
             Age = 0;
