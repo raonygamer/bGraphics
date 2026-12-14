@@ -49,6 +49,13 @@ doxygen Doxyfile
 
 The Windows preset is `windows-release`. Use the matching bRunner toolchain and Vulkan SDK. CMake downloads the pinned bc7enc source and checks the upstream weight archive by SHA-256. `BGRAPHICS_MODELS_URL` also accepts a local copy of that archive. The [build recipe](cmake/Inference.cmake) packages five models and the associated licenses. The build produces a platform-specific archive in the preset build directory and a loose mod in the bFoundry mods output directory.
 
+To cross-compile for Windows x64 on Linux, set `XWIN_ROOT` to the directory produced by `xwin splat` and put LLVM's `llvm-dlltool` on PATH. The build uses bRunner's Vulkan headers to produce an import library for the Windows Vulkan loader. From a sibling checkout of bGraphics, run
+
+```sh
+cmake --preset windows-release -DCMAKE_TOOLCHAIN_FILE="$PWD/../bRunner/cmake/toolchains/xwin.cmake"
+cmake --build --preset windows-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+```
+
 ## Source and licenses
 
 The [disc catalog](src/assets/Catalog.cpp), [generation worker](src/Streaming.cpp), [texture provider](src/TextureSource.cpp) and [settings](src/Settings.cpp) belong to this module. The material classification, reconstruction and compression paths build on the former Blackout runtime and texture upscaler. The mod is [GPL-3.0-only](LICENSE). The package includes license notices for Real-ESRGAN weights, Real-ESRGAN-ncnn-vulkan, ncnn, glslang, Vulkan-Headers and bc7enc under `assets/licenses/`.
