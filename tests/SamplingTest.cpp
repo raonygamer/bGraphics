@@ -1,0 +1,33 @@
+#include <graphics/fsr/Options.hpp>
+
+#include <cmath>
+
+/// @return Zero when sampling follows monitor settings and recovers the unmodified renderer.
+int main()
+{
+    using namespace graphics::fsr;
+    constexpr runner::render::Extent Input = { 640, 480 };
+    constexpr runner::render::Extent Output = { 1280, 720 };
+    if (Sample(0, Input, 432, Output).Resolve)
+        return 1;
+    constexpr unsigned Heights[] = { 432, 720, 480, 424, 360, 240 };
+    for (int major : { 2, 3 })
+    {
+        for (int i = 0; i < 6; ++i)
+        {
+            Configure({ major, i });
+            const auto a = Sample(15, Input, 432, Output);
+            const auto b = Sample(16, Input, 432, Output);
+            if (!a.Resolve || a.Height != Heights[i] || a.LevelBias >= 0 || !std::isfinite(a.LevelBias))
+                return 2;
+            if (std::abs(a.X) > 0.5f || std::abs(a.Y) > 0.5f || a.X == b.X || a.Y == b.Y)
+                return 3;
+        }
+    }
+    Configure({ 3, 0 });
+    if (Sample(0, Input, 0, Output).Height != 480 || Sample(0, Input, 1080, Output).Resolve || Sample(0, Input, 0, {}).Resolve)
+        return 4;
+    Configure({});
+    const auto off = Sample(0, Input, 0, Output);
+    return off.Resolve || off.Height || off.X || off.Y || off.LevelBias ? 5 : 0;
+}

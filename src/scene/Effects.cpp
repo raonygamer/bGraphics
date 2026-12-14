@@ -1,0 +1,193 @@
+#include <cstring>
+#include <foundry/Logger.hpp>
+#include <foundry/Mod.hpp>
+#include <foundry/black/Display.hpp>
+#include <foundry/black/Game.hpp>
+#include <graphics/fsr/Upscaler.hpp>
+#include <graphics/rt/Renderer.hpp>
+#include <graphics/scene/Effects.hpp>
+#include <runner/d3d/Direct3D.hpp>
+#include <runner/nv2a/GPU.hpp>
+#include <runner/render/Backend.hpp>
+#include <runner/render/vulkan/Pass.hpp>
+
+namespace graphics::scene
+{
+    namespace
+    {
+        /// Snapshot copied by both queues. Guest pointers never reach the renderer.
+        struct Marker
+        {
+            std::uint64_t Revision; ///< Mesh generation for this camera.
+            scene::Camera Camera;   ///< World-space rays and depth mapping.
+            fsr::Options Upscaling; ///< Reconstruction and sampling choices.
+            rt::Options Settings;   ///< User's selection when drawing this frame.
+        };
+
+        static_assert(std::is_trivially_copyable_v<Marker>);
+
+        /// @note Display submits list 5 before or after the alpha world list, depending on game state.
+        /// List 2 is the final blended world group in the USA sorted draw path at 0x176F60.
+        constexpr std::size_t AlphaWorld = 2;
+    }
+
+    Effects::Effects(const foundry::ModContext& context) :
+        host(context.Runner),
+        level(*host.Machine),
+        directory(context.Directory / "assets" / "shaders")
+    {
+        const auto& caps = host.Renderer->GetCapabilities();
+        if (caps.Backend != runner::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
+            return;
+        context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
+        {
+            const auto* display = (requested.Enabled && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
+            const bool alpha = display && list.Get() == &display->SceneLists[AlphaWorld];
+            if (display && list.Get() == &display->Viewmodel)
+                Capture();
+            original(list);
+            if (alpha)
+                Capture();
+        });
+        host.Renderer->AddObserver(*this);
+        listening = true;
+        host.GPU->SetSceneSampling(fsr::Sample);
+    }
+
+    Effects::~Effects()
+    {
+        if (listening)
+        {
+            host.GPU->SetSceneSampling(nullptr);
+            if (host.GPUThread)
+                host.GPUThread->Finish();
+            host.Renderer->RemoveObserver(*this);
+            fsr::Configure({});
+        }
+    }
+
+    bool Effects::Available() const noexcept
+    {
+        return listening && host.Renderer->GetCapabilities().RayQueries && !failed.load(std::memory_order_relaxed);
+    }
+
+    bool Effects::CanReconstruct() const noexcept
+    {
+        return listening && !unavailable.load(std::memory_order_relaxed);
+    }
+
+    void Effects::Configure(fsr::Options options)
+    {
+        reconstruction = options;
+    }
+
+    void Effects::Configure(rt::Options options)
+    {
+        if (!options.Enabled && requested.Enabled)
+            level.Clear();
+        requested = options;
+    }
+
+    void Effects::Capture()
+    {
+        const auto frame = *black::GameTimer::Frame;
+        if (frame == submitted)
+            return;
+        const auto* display = black::Display::Get();
+        if (!display || !display->Camera.Render)
+            return;
+        const auto camera = scene::Camera::Capture(*display->Camera.Render);
+        if (!camera)
+            return;
+        const auto revision = requested.Enabled && Available() ? level.Capture() : 0;
+        if (!revision && !reconstruction.Major)
+            return;
+        submitted = frame;
+        const Marker marker = { revision, *camera, reconstruction, requested };
+        host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
+    }
+
+    void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
+    {
+        if (upscaler)
+        {
+            const bool idle = reconstructed + 1 != frame.Index;
+            upscaler->Retire(backend.GetFrameIndex(), idle);
+            if (idle)
+                fsr::Configure({});
+        }
+        if (renderer)
+            renderer->Retire(backend.GetFrameIndex(), traced + 1 != frame.Index);
+    }
+
+    void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
+    {
+        if (drawn == pass.Frame || !pass.BackBuffer || !pass.Depth || data.size() != sizeof(Marker))
+            return;
+        Marker marker = {};
+        std::memcpy(&marker, data.data(), sizeof(marker));
+        const auto recording = runner::render::vulkan::Pass::Open(backend, pass);
+        if (!recording)
+            return;
+        drawn = pass.Frame;
+        if (CanReconstruct())
+        {
+            fsr::Configure(marker.Upscaling);
+            if (marker.Upscaling.Major)
+            {
+                try
+                {
+                    if (!upscaler)
+                        upscaler = std::make_unique<fsr::Upscaler>(*recording, directory / "fsr");
+                    upscaler->Capture(*recording, pass, marker.Camera, marker.Upscaling);
+                    reconstructed = pass.Frame;
+                }
+                catch (const std::exception& error)
+                {
+                    DisableReconstruction(error);
+                }
+            }
+        }
+        if (!marker.Revision || !Available())
+            return;
+        const auto geometry = level.Get();
+        if (!geometry || geometry->Revision != marker.Revision)
+            return;
+        try
+        {
+            if (!renderer)
+                renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
+            marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
+            marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
+            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry);
+            traced = pass.Frame;
+        }
+        catch (const std::exception& e)
+        {
+            failed.store(true, std::memory_order_relaxed);
+            foundry::Logger::Error("rt: ray queries unavailable, {}", e.what());
+        }
+    }
+
+    void Effects::DisableReconstruction(const std::exception& error)
+    {
+        unavailable.store(true, std::memory_order_relaxed);
+        fsr::Configure({});
+        foundry::Logger::Error("fsr: reconstruction unavailable, {}", error.what());
+    }
+
+    bool Effects::ResolveScene(runner::render::Backend& backend, const runner::render::SceneInfo& source, const runner::render::PassInfo& target)
+    {
+        if (!upscaler || !source.Sample.Resolve || !CanReconstruct())
+            return false;
+        try
+        {
+            return upscaler->Resolve(backend, source, target);
+        }
+        catch (const std::exception& error)
+        {
+            DisableReconstruction(error);
+            return false;
+        }
+    }
+}

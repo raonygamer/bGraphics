@@ -18,45 +18,48 @@ namespace graphics
         /// Stable order of the definitions furnished to the shared options page.
         enum Setting : std::size_t
         {
-            MSAA,        ///< Multisample rasterization.
-            SMAA,        ///< Luma-based edge smoothing.
-            Foreground,  ///< Include interface elements in anti-aliasing.
-            Distance,    ///< Scene and particle visibility range.
-            Anisotropy,  ///< Mipmapped sampling.
-            Blur,        ///< Reload post-effect.
-            Lightmaps,   ///< Baked light contrast.
-            State,       ///< Texture generation status.
-            Generate,    ///< Start or resume the current recipe.
-            Stop,        ///< Stop at the next image boundary.
-            Clear,       ///< Remove all cache variants.
-            UseHD,       ///< Use player-generated textures.
-            Defaults,    ///< Reset the upscaler settings.
-            Network,     ///< Model selection page.
-            Scale,       ///< Output ratio.
-            Model,       ///< Network weights.
-            Augment,     ///< Eight-pass inference.
-            Fidelity,    ///< Correction page.
-            Colour,      ///< Colour residual strength.
-            Passes,      ///< Number of colour corrections.
-            Mask,        ///< Reflective mask residual strength.
-            MaskPasses,  ///< Number of reflective mask corrections.
-            Alpha,       ///< Other alpha residual strength.
-            Cache,       ///< Cache page.
-            Format,      ///< DDS encoding.
-            Effort,      ///< BC7 quality.
-            FullMips,    ///< Mip tail.
-            Performance, ///< Worker scheduling page.
-            Device,      ///< Compute device.
-            Load,        ///< Background or full throughput.
-            Rest,        ///< Proportion of work time to wait.
-            Tile,        ///< Network tile size.
-            Threads,     ///< Compressor worker count.
-            RayTracing,  ///< End of texture options and start of the ray query controls.
-            Quality,     ///< Spatial and temporal sampling preset.
-            Occlusion,   ///< Ambient visibility switch.
-            DebugView,   ///< Diagnostic display.
-            Strength,    ///< Occlusion contrast.
-            Radius       ///< Search radius in metres.
+            MSAA,           ///< Multisample rasterization.
+            SMAA,           ///< Luma-based edge smoothing.
+            Foreground,     ///< Include interface elements in anti-aliasing.
+            Distance,       ///< Scene and particle visibility range.
+            Anisotropy,     ///< Mipmapped sampling.
+            Blur,           ///< Reload post-effect.
+            Lightmaps,      ///< Baked light contrast.
+            State,          ///< Texture generation status.
+            Generate,       ///< Start or resume the current recipe.
+            Stop,           ///< Stop at the next image boundary.
+            Clear,          ///< Remove all cache variants.
+            UseHD,          ///< Use player-generated textures.
+            Defaults,       ///< Reset the upscaler settings.
+            Network,        ///< Model selection page.
+            Scale,          ///< Output ratio.
+            Model,          ///< Network weights.
+            Augment,        ///< Eight-pass inference.
+            Fidelity,       ///< Correction page.
+            Colour,         ///< Colour residual strength.
+            Passes,         ///< Number of colour corrections.
+            Mask,           ///< Reflective mask residual strength.
+            MaskPasses,     ///< Number of reflective mask corrections.
+            Alpha,          ///< Other alpha residual strength.
+            Cache,          ///< Cache page.
+            Format,         ///< DDS encoding.
+            Effort,         ///< BC7 quality.
+            FullMips,       ///< Mip tail.
+            Performance,    ///< Worker scheduling page.
+            Device,         ///< Compute device.
+            Load,           ///< Background or full throughput.
+            Rest,           ///< Proportion of work time to wait.
+            Tile,           ///< Network tile size.
+            Threads,        ///< Compressor worker count.
+            RayTracing,     ///< End of texture options and start of the ray query controls.
+            Quality,        ///< Spatial and temporal sampling preset.
+            Occlusion,      ///< Ambient visibility switch.
+            DebugView,      ///< Diagnostic display.
+            Strength,       ///< Occlusion contrast.
+            Radius,         ///< Search radius in metres.
+            Upscaler,       ///< Temporal provider.
+            UpscaleQuality, ///< Rendering ratio.
+            Sharpness       ///< RCAS intensity.
         };
 
         /// @param mask Counts available on both depth and colour attachments.
@@ -123,6 +126,9 @@ namespace graphics
                 Row::Choice("rt_debug_view", "DEBUG VIEW", { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
                 Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
+                Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2" }),
+                Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
+                Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
             };
         }
     }
@@ -132,7 +138,7 @@ namespace graphics
         samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
         filter(context),
         visibility(context),
-        rays(context),
+        effects(context),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
@@ -159,6 +165,14 @@ namespace graphics
             foundry::Logger::Warn("menu: translations unavailable, using English");
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
+        const auto monitor = catalog.Page(pages::Monitor.ID, std::string(pages::Monitor.Title), pages::Monitor.Order);
+        auto upscaler = page.MakeRow(Upscaler);
+        auto details = std::make_shared<foundry::ui::options::OptionPage>();
+        details->Title = "UPSCALER";
+        details->Add(page.MakeRow(UpscaleQuality), 0);
+        details->Add(page.MakeRow(Sharpness), 1);
+        upscaler.SetDetails(std::move(details));
+        monitor->Add(std::move(upscaler), 5);
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
         graphics->Add(page.MakeRow(MSAA), 47);
         graphics->Add(page.MakeRow(SMAA), 48);
@@ -199,7 +213,9 @@ namespace graphics
     void Settings::Apply()
     {
         constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
-        rays.Configure({ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
+        constexpr int Versions[] = { 0, 3, 3, 2 };
+        effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.Value(Sharpness) * 0.2f });
+        effects.Configure(rt::Options{ page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)] });
         const auto count = samples[page.Value(MSAA)];
         filter.Configure(page.IsEnabled(SMAA), page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -232,8 +248,10 @@ namespace graphics
 
     bool Settings::IsAvailable(std::size_t row) const
     {
+        if (row >= Upscaler)
+            return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
         if (row >= RayTracing)
-            return rays.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
+            return effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
         if (row == State)
             return true;
         if (row == SMAA)
@@ -267,7 +285,7 @@ namespace graphics
 
     std::string Settings::Describe(std::size_t row) const
     {
-        if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && !rays.Available()))
+        if ((row <= Blur && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && !effects.CanReconstruct()))
             return "UNSUPPORTED";
         if (row == State)
             return textures.Status();

@@ -1,0 +1,82 @@
+#pragma once
+
+#include <graphics/fsr/Options.hpp>
+#include <graphics/rt/Options.hpp>
+#include <graphics/scene/Camera.hpp>
+#include <graphics/scene/Level.hpp>
+#include <runner/Context.hpp>
+#include <runner/render/PassObserver.hpp>
+
+#include <atomic>
+#include <filesystem>
+
+namespace foundry
+{
+    struct ModContext;
+}
+
+/// Static scene ray queries and ambient occlusion.
+namespace graphics::rt
+{
+    class Renderer;
+
+}
+
+namespace graphics::fsr
+{
+    class Upscaler;
+}
+
+namespace graphics::scene
+{
+    /// Captures game state at the world boundary and dispatches on the playback thread.
+    class Effects final : public runner::render::PassObserver
+    {
+    public:
+        /// @param context Loader resources and lifetime-scoped hooks.
+        explicit Effects(const foundry::ModContext& context);
+        /// Drains queued markers and waits for the final submission before releasing device resources.
+        ~Effects();
+        /// @param options New title-thread preferences.
+        void Configure(rt::Options options);
+        /// @param options Temporal reconstruction preferences.
+        void Configure(fsr::Options options);
+        /// @return Support for temporal reconstruction on the active device.
+        bool CanReconstruct() const noexcept;
+        /// @return Whether this game revision and device support ray queries.
+        bool Available() const noexcept;
+
+    private:
+        /// Records the world before first-person and interface geometry.
+        void Capture();
+        /// @param backend Playback backend after waiting on this frame's completion slot.
+        /// @param frame Frame number in the title stream.
+        void FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame) override;
+        /// @param backend Playback backend.
+        /// @param pass Attachments at the marker.
+        /// @param data Camera, settings and unit generation recorded on the title thread.
+        void MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data) override;
+        /// @param backend Active playback backend.
+        /// @param source Scene before interface composition.
+        /// @param target Interface render target.
+        /// @return True when the scene stretch was replaced.
+        bool ResolveScene(runner::render::Backend& backend, const runner::render::SceneInfo& source, const runner::render::PassInfo& target) override;
+        /// Stops issuing temporal samples after a device failure.
+        /// @param error Failure reported by the effect.
+        void DisableReconstruction(const std::exception& error);
+        runner::Context& host;                     ///< Owns the guest and recording threads.
+        scene::Level level;                        ///< Checked snapshots of the two streaming slots.
+        std::filesystem::path directory;           ///< Packaged shader modules.
+        fsr::Options reconstruction;               ///< Temporal settings captured with the next camera.
+        std::unique_ptr<fsr::Upscaler> upscaler;   ///< Playback state for the active frame slots.
+        std::atomic<bool> unavailable = { false }; ///< Reconstruction failure on this device.
+        rt::Options requested;                     ///< Settings on the title thread.
+        std::uint32_t submitted = UINT32_MAX;      ///< Last title tick submitted.
+        std::uint64_t reconstructed = UINT64_MAX;  ///< Last frame with temporal reconstruction requested.
+        std::uint64_t traced = UINT64_MAX;         ///< Last frame using the acceleration structures.
+        std::uint64_t drawn = UINT64_MAX;          ///< Last frame accepted during playback.
+        bool listening = false;                    ///< Observer and game hook installed.
+        std::atomic<bool> failed = { false };      ///< Permanent GPU initialization failure.
+        std::unique_ptr<rt::Renderer> renderer;    ///< Device state only used during playback.
+    };
+}

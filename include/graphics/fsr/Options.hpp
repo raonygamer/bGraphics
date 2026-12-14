@@ -1,0 +1,22 @@
+#pragma once
+#include <runner/render/PassObserver.hpp>
+
+namespace graphics::fsr
+{
+    /// Choices copied with the camera into the render stream.
+    struct Options
+    {
+        int Major = 0;          ///< Zero for ordinary scaling.
+        int Quality = 2;        ///< Render scale, native AA, quality through ultra performance.
+        float Sharpness = 0.4f; ///< RCAS strength.
+    };
+
+    /// @param options Selections for sample planning. Zero major releases the override.
+    void Configure(Options options) noexcept;
+    /// @param frame Renderer frame number.
+    /// @param native Back buffer dimensions.
+    /// @param height Selected render height before quality mode.
+    /// @param output Fitted window dimensions.
+    /// @return Temporal offset, render size override and material mip bias.
+    runner::render::SceneSample Sample(std::uint64_t frame, runner::render::Extent native, std::uint32_t height, runner::render::Extent output) noexcept;
+}

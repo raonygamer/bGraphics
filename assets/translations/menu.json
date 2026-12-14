@@ -13,7 +13,10 @@
     "bgraphics/occlusion_radius": "RADIUS",
     "bgraphics/occlusion_strength": "STRENGTH",
     "bgraphics/quality": "QUALITY",
-    "bgraphics/ray_tracing": "RAY TRACING"
+    "bgraphics/ray_tracing": "RAY TRACING",
+    "bgraphics/frame_generation": "FRAME GEN.",
+    "bgraphics/sharpness": "SHARPNESS",
+    "bgraphics/upscaler": "UPSCALER"
   },
   "translations": {
     "fr": {
@@ -27,7 +30,10 @@
       "bgraphics/occlusion_radius": "Rayon",
       "bgraphics/occlusion_strength": "Intensité",
       "bgraphics/quality": "Qualité",
-      "bgraphics/ray_tracing": "Lancer de rayons"
+      "bgraphics/ray_tracing": "Lancer de rayons",
+      "bgraphics/frame_generation": "Gén. d'images",
+      "bgraphics/sharpness": "Netteté",
+      "bgraphics/upscaler": "Mise à l'échelle"
     },
     "de": {
       "bgraphics/anisotropic_filtering": "Anisotropische Filterung",
@@ -40,7 +46,10 @@
       "bgraphics/occlusion_radius": "Radius",
       "bgraphics/occlusion_strength": "Stärke",
       "bgraphics/quality": "Qualität",
-      "bgraphics/ray_tracing": "Raytracing"
+      "bgraphics/ray_tracing": "Raytracing",
+      "bgraphics/frame_generation": "Zwischenbilder",
+      "bgraphics/sharpness": "Schärfe",
+      "bgraphics/upscaler": "Upscaler"
     },
     "it": {
       "bgraphics/anisotropic_filtering": "Filtro anisotropico",
@@ -53,7 +62,10 @@
       "bgraphics/occlusion_radius": "Raggio",
       "bgraphics/occlusion_strength": "Intensità",
       "bgraphics/quality": "Qualità",
-      "bgraphics/ray_tracing": "Ray tracing"
+      "bgraphics/ray_tracing": "Ray tracing",
+      "bgraphics/frame_generation": "Gen. immagini",
+      "bgraphics/sharpness": "Nitidezza",
+      "bgraphics/upscaler": "Upscaler"
     },
     "es": {
       "bgraphics/anisotropic_filtering": "Filtro anisotrópico",
@@ -66,7 +78,10 @@
       "bgraphics/occlusion_radius": "Radio",
       "bgraphics/occlusion_strength": "Intensidad",
       "bgraphics/quality": "Calidad",
-      "bgraphics/ray_tracing": "Trazado de rayos"
+      "bgraphics/ray_tracing": "Trazado de rayos",
+      "bgraphics/frame_generation": "Gen. de imágenes",
+      "bgraphics/sharpness": "Nitidez",
+      "bgraphics/upscaler": "Escalador"
     }
   }
 }

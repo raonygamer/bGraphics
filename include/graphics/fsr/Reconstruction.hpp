@@ -1,0 +1,26 @@
+#pragma once
+
+#include <graphics/fsr/History.hpp>
+#include <graphics/gpu/Dispatch.hpp>
+
+namespace graphics::fsr
+{
+    /// One resolve after the foreground depth has been written.
+    struct Reconstruction
+    {
+        gpu::Dispatch& Programs;     ///< Active slot.
+        const gpu::Pass& Pass;       ///< Destination scope.
+        History& Images;             ///< Recycled input, output and feedback.
+        VkImageView Source;          ///< Scene colour before the HUD.
+        const scene::Camera& Camera; ///< Current projection.
+        std::array<float, 2> Jitter; ///< Current sample offset in pixels.
+        float Delta;                 ///< Time since the previous frame in seconds.
+        float Sharpness;             ///< RCAS strength, zero to skip sharpening.
+
+        /// @param world Preserved depth before foreground geometry.
+        /// @param depth Current resolved depth.
+        void Motion(VkImageView world, VkImageView depth) const;
+        /// Runs the selected SDK passes and composites once.
+        void Run() const;
+    };
+}

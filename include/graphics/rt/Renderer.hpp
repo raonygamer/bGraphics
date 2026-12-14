@@ -1,7 +1,8 @@
 #pragma once
 
-#include <graphics/rt/Effect.hpp>
+#include <graphics/rt/Options.hpp>
 #include <graphics/rt/Submission.hpp>
+#include <graphics/scene/Camera.hpp>
 
 namespace graphics::rt
 {

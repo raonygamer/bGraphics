@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.4.1 LANGUAGES C CXX)
+project(bGraphics VERSION 0.5.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -12,6 +12,7 @@ set(package "${mods}/bgraphics")
 include(cmake/Inference.cmake)
 
 add_library(graphics STATIC
+    src/fsr/Sampling.cpp
     src/scene/Camera.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
@@ -27,12 +28,17 @@ endif()
 
 add_library(bGraphics SHARED
     src/Mod.cpp
-    src/rt/Effect.cpp
+    src/scene/Effects.cpp
+    src/fsr/Upscaler.cpp
     src/rt/Renderer.cpp
     src/rt/Submission.cpp
     src/rt/Programs.cpp
     src/rt/Acceleration.cpp
     src/gpu/Resources.cpp
+    src/gpu/Programs.cpp
+    src/gpu/Dispatch.cpp
+    src/fsr/Reconstruction.cpp
+    src/fsr/History.cpp
     src/scene/Mesh.cpp
     src/scene/Level.cpp
     src/Settings.cpp
@@ -43,6 +49,7 @@ add_library(bGraphics SHARED
     src/upscale/Generation.cpp)
 include(cmake/Shaders.cmake)
 include(cmake/Effects.cmake)
+include(cmake/FidelityFX.cmake)
 configure_file(assets/translations/menu.json "${package}/assets/translations/menu.json" COPYONLY)
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/assets/translations/menu.json")
 target_link_libraries(bGraphics PRIVATE graphics)
@@ -52,7 +59,7 @@ if(NOT MSVC)
     target_link_options(bGraphics PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
 endif()
 foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2-9efd-1cf263771839
-    NAME bGraphics AUTHOR rydev DESCRIPTION "Ray-traced ambient occlusion, MSAA, SMAA, draw distance, lightmaps, anisotropy, reload blur and HD textures with Real-ESRGAN."
+    NAME bGraphics AUTHOR rydev DESCRIPTION "FidelityFX Super Resolution, ray-traced ambient occlusion, MSAA, SMAA, draw distance, lightmaps, anisotropy, reload blur and HD textures with Real-ESRGAN."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 add_custom_command(TARGET bGraphics POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"
@@ -68,5 +75,8 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsCameraTests tests/CameraTest.cpp)
     target_link_libraries(bGraphicsCameraTests PRIVATE graphics)
     add_test(NAME graphics-camera COMMAND bGraphicsCameraTests)
-    add_dependencies(bGraphicsTests bGraphicsCameraTests)
+    add_executable(bGraphicsSamplingTests tests/SamplingTest.cpp)
+    target_link_libraries(bGraphicsSamplingTests PRIVATE graphics)
+    add_test(NAME graphics-sampling COMMAND bGraphicsSamplingTests)
+    add_dependencies(bGraphicsTests bGraphicsCameraTests bGraphicsSamplingTests)
 endif()

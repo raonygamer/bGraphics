@@ -2,7 +2,7 @@
 
 #include <graphics/TextureSource.hpp>
 #include <graphics/antialiasing/SMAA.hpp>
-#include <graphics/rt/Effect.hpp>
+#include <graphics/scene/Effects.hpp>
 #include <graphics/visibility/Visibility.hpp>
 
 #include <chrono>
@@ -48,7 +48,7 @@ namespace graphics
         std::vector<std::uint8_t> samples;                       ///< Counts supported by both depth and colour.
         antialiasing::SMAA filter;                               ///< Ordered scene and foreground filtering.
         visibility::Visibility visibility;                       ///< Owns title visibility probes.
-        rt::Effect rays;                                         ///< Static world ray queries.
+        scene::Effects effects;                                  ///< Ordered world passes and scene resolve.
         TextureSource& textures;                                 ///< Outlives the page.
         bool supportsBC7;                                        ///< Active backend accepts compressed uploads.
         float maxFilter;                                         ///< Device sampling limit.

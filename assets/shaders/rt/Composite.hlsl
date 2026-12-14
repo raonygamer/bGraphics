@@ -6,11 +6,6 @@ Texture2D<float4> Refined : register(t6);
 
 static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which the effect leaves the haze alone
 
-float4 vertex(uint id : SV_VertexID) : SV_Position
-{
-    return float4(((id << 1) & 2) * 2.0 - 1, 1 - (id & 2) * 2.0, 0, 1);
-}
-
 float openness(float2 pixel, uint index, float depth)
 {
     if (Size.z > 1)

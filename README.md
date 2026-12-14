@@ -1,14 +1,20 @@
 # bGraphics
 
-bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds multisample anti-aliasing, anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
+bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds FidelityFX Super Resolution, ray-traced ambient occlusion, multisample and morphological anti-aliasing, anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
 
 ## Install
 
-Use the package for your operating system with bRunner context 31 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.4.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner context 32 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.5.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The mod contributes its rows to the shared Graphics page. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
 **MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
+
+## Temporal upscaling
+
+Open **Display → Monitor → Upscaler** to select Off, Auto, FSR 3 or FSR 2. The setting starts off. Auto chooses FSR 3. Press **Settings** for Quality and Sharpness. Render Scale follows the selected render height, Native AA uses the output height, and the remaining presets range from Quality to Ultra Performance. The game renders its 4∶3 scene before reconstruction to the fitted output. The interface retains its own resolution.
+
+Both versions use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) compute passes. The game supplies camera transforms and depth. The mod reconstructs camera motion for the world and isolates the first-person foreground. Moving objects lack individual motion vectors and can leave trails. Changing resolution or algorithm discards the previous history.
 
 ## Ray tracing
 
@@ -77,4 +83,4 @@ cmake --build --preset windows-release --target bGraphics bGraphicsTests -j "$((
 
 ## Source and licenses
 
-The [disc catalog](src/assets/Catalog.cpp), [generation worker](src/Streaming.cpp), [texture provider](src/TextureSource.cpp) and [settings](src/Settings.cpp) belong to this module. The material classification, reconstruction and compression paths build on the former Blackout runtime and texture upscaler. The mod is [GPL-3.0-only](LICENSE). The package includes license notices for Real-ESRGAN weights, Real-ESRGAN-ncnn-vulkan, ncnn, glslang, Vulkan-Headers and bc7enc under `assets/licenses/`.
+The [disc catalog](src/assets/Catalog.cpp), [generation worker](src/Streaming.cpp), [texture provider](src/TextureSource.cpp) and [settings](src/Settings.cpp) belong to this module. The material classification, reconstruction and compression paths build on the former Blackout runtime and texture upscaler. The mod is [GPL-3.0-only](LICENSE). The package includes license notices for Real-ESRGAN weights, Real-ESRGAN-ncnn-vulkan, ncnn, glslang, FidelityFX, Vulkan-Headers and bc7enc under `assets/licenses/`.

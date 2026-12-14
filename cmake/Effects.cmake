@@ -30,7 +30,12 @@ function(graphics_program name stage entry source)
         DEPENDS "${rt}/${source}.hlsl" ${rt_headers} "${BGRAPHICS_DXC}" VERBATIM)
     set(rt_modules ${rt_modules} "${output}" PARENT_SCOPE)
 endfunction()
-graphics_program(Fullscreen vs vertex Composite -fvk-invert-y)
+set(triangle "${package}/assets/shaders/Fullscreen.spv")
+add_custom_command(OUTPUT "${triangle}"
+    COMMAND "${BGRAPHICS_DXC}" -spirv -fspv-target-env=vulkan1.1 -fvk-invert-y -fspv-entrypoint-name=main
+            -T vs_6_0 -E vertex -Fo "${triangle}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/Fullscreen.hlsl"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/Fullscreen.hlsl" "${BGRAPHICS_DXC}" VERBATIM)
+list(APPEND rt_modules "${triangle}")
 foreach(shader Guides Occlusion Temporal Variance Wavelet Refine)
     graphics_program("${shader}" cs main "${shader}")
     graphics_program("${shader}MS" cs main "${shader}" -DMULTISAMPLED)

@@ -54,7 +54,7 @@ namespace graphics::gpu
         void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr);
     };
 
-    /// Single-mip image shared between compute dispatches as a storage or sampled image.
+    /// Image shared between compute dispatches as a storage or sampled image.
     struct Image
     {
         VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
@@ -72,6 +72,8 @@ namespace graphics::gpu
         /// @param device Physical and logical device properties.
         /// @param size Output extent.
         /// @param format Shader storage format.
-        void Create(const Device& device, VkExtent2D size, VkFormat format);
+        /// @param levels Number of mip levels accessible through the primary view.
+        /// @param clearable Include transfer destination usage for history initialization.
+        void Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels = 1, bool clearable = false);
     };
 }
