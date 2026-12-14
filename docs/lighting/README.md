@@ -1,0 +1,83 @@
+# Lighting on the USA disc
+
+A lamp can have a textured case, an additive cone, a pool of light in a baked atlas and a particle effect. Counting each as a new point light would overlight the scene. Keep the evidence separate. The disc gives us visual effects and their placement. The native renderer also supports lights whose state exists only while the game runs.
+
+## Generate the catalog
+
+Use Python 3.10 or later from the bGraphics root. Supply an extracted USA disc containing `default.xbe` and `levels/`.
+
+```sh
+python3 -B tools/lighting/catalog.py /path/to/Black_USA --output out/lighting
+python3 -B tools/lighting/test_catalog.py
+```
+
+The reader expects the USA XBE with SHA-1 `c5bfed25449c8212d7a976f15246e87ead57713f`. It validates the direct light calls against that image and reads the level files without launching the game. Keep the generated catalog local under the ignored `out/` tree. The mod neither packages nor loads this research output.
+
+`index.json` contains the revision, light call sites, attenuation coefficients and per-level counts. Each `level_NN.json` contains the units and the level-wide effects they share. Disc offsets are decimal byte offsets in the corresponding file. Dictionary keys are 16-digit hex strings. Use the level, unit, placement offset and part or draw offset together to distinguish repeated instances. For example, to find every placed flame and the colors of its individual layers in Treneska, run the following in the repository root.
+
+```python
+import json
+from pathlib import Path
+
+level = json.loads(Path("out/lighting/level_01.json").read_text())
+for unit in level["units"]:
+    for instance in unit["effects"]:
+        effect = level["effect_templates"][instance["template"]]
+        if effect["name"].startswith("FL_W_FIR_"):
+            for layer in effect["layers"]:
+                print(unit["unit"], instance["position"], layer["texture"], layer["rgba"])
+```
+
+## Coverage
+
+The USA release has eight level directories. Their numeric IDs differ from campaign order. The table counts authored content across units, including content in units that cannot all be resident together.
+
+| ID | Mission | Units | Baked atlases | Additive zone draws | Additive objects | FX templates | Placed FX | Notable evidence |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 00 | Veblensk City Streets | 1 | 21 | 5 | 6 | 80 | 10 | Three bulb objects and eight fires |
+| 01 | Treneska Border Crossing | 5 | 54 | 20 | 23 | 99 | 251 | 23 telescopic fixtures with 46 additive parts, 12 fires, 46 fairy effects, seven electrical effects |
+| 03 | Naszran Foundry | 5 | 37 | 49 | 159 | 103 | 76 | Three fires and three molten effects, distant orange geometry with strength up to 5.5 |
+| 04 | Tivliz Asylum | 7 | 47 | 20 | 95 | 88 | 27 | 80 lobby strip fixtures, four fairy effects |
+| 05 | Naszran Town | 7 | 64 | 26 | 0 | 86 | 175 | Five post draws and two fires |
+| 06 | Vratska Dockyard | 7 | 57 | 59 | 329 | 88 | 73 | Bulbs, metal lamps, four moon draws and 11 fires |
+| 07 | Graznei Bridge | 3 | 33 | 48 | 6 | 81 | 90 | Six metal lamps, fog, drift and oil particles |
+| 08 | Spetriniv Gulag | 7 | 38 | 78 | 69 | 96 | 56 | 47 lobby strip fixtures, 13 additional floodlight candidates and one fire |
+| **Total** | | **42** | **351** | **305** | **687** | **721** | **758** | |
+
+The extractor walked 4,615 zone batches, 3,704 unit model definitions, 7,626 placements and 3,178 particle layers. The additive objects contain 815 additive parts. Another 89 model placements and 59 zone draws match fixture texture names only. The stage and first-person files contributed 505 more model entries across 205 files. None of these matched the additive class or the fixture name filter. This check covers the model dictionaries, not every stage script or runtime-spawned effect.
+
+## Reading the evidence
+
+All positions use the game's Y-up world space, in game units conventionally treated as metres. Model positions are at the authored bind pose. A local effect frame is relative to the effect. A frame's forward axis is an orientation reference, which can differ from the direction of emission.
+
+* **Baked illumination.** `baked_atlases` is keyed by texture offset within the unit. Classes 1 and 8 bind their first texture as the lightmap. The list of batch offsets identifies the contributing surfaces. The 350 P8 atlases have a base-mip RGBA mean in byte units including padding. The single DXT1 atlas in Bridge unit 03 has a null mean. Alpha follows baked shadows in the [legacy shadow study](https://github.com/raonygamer/blackout-legacy/blob/67c596eaa04f67719473208898898ef9eade6470/docs/research/sun-direction.md). The independent meaning of RGB remains unknown. Atlas means cannot identify a lamp or yield luminous intensity.
+* **Additive geometry.** `zone_additive` and `objects[].additive` report the two authored RGBA vectors, including their unclamped alpha strengths, and the separate shader scalar. A single strip can contain many disconnected sheets. The 305 zone draws split into 4,983 components after ignoring degenerate joins and welding equal positions. Each component has bounds and a center. To estimate an axis, weight each edge vector by the change in summed RGB bytes. The length of the sum divided by the sum of lengths gives `gradient_agreement`. A ratio below 0.5 or a zero vector leaves `towards_brighter_vertices` null. This estimate points up the color gradient. A rim or sheet can give a coherent gradient without being a directional light.
+* **Fixtures.** `objects` retains the placement, primary model ID, secondary key, frame forward and matched texture names. An empty `additive` array means the texture name alone matched. `zone_fixture_candidates` is the equivalent for zone geometry. The name filter in [geometry.py](../../tools/lighting/geometry.py) deliberately excludes generic references to beams, concrete and bright colors. Fixture geometry has no verified physical power, cone angle or falloff.
+* **Effects.** `effects[].template` resolves into `effect_templates`. Its layers contain a local frame, texture name and color vectors. Templates can also refer to `effect_models`, where geometry is in model space. Smoke, dust and fog are included so that neighboring effects can be distinguished from fire, electrical sparks and flashes. Many templates have no explicit placement. The time, position, lifetime and instantaneous intensity of such effects depend on the running title.
+* **Sky.** `moon_draws` measures the direction from the world origin to a visible mesh. Treneska's three moons differ by unit. Dockyard's four moon draws share a center near (-270.642, 383.631, 567.951). Separately, [directions.json](directions.json) records azimuth, elevation and confidence from the legacy shadow study, keyed by disc ID and unit. `sky_estimate` converts those estimates into vectors towards the light using `(cos(el) cos(az), sin(el), cos(el) sin(az))`. Angles are in degrees. For Dockyard the outdoor estimate applies to the four moon units. The remaining 17 units without a supported estimate retain null. These 25 directions are prior fits, not directions recovered from an explicit sun field. Gulag unit 01 has an especially uncertain elevation, with shadows near 48° and glows near 14°.
+
+## Executable evidence
+
+Addresses below are virtual addresses in the USA executable. See also [DiscLayouts.hpp](../../include/graphics/assets/DiscLayouts.hpp) and [MaterialUsage.cpp](../../src/assets/MaterialUsage.cpp) for the resource containers bGraphics uses.
+
+| Path | Evidence in the title |
+|---|---|
+| Zone geometry | `0x1D3290` relocates Unit v24. Zones at +0x1C have count +0x90 and stride 48. `0x16130` resolves each 36-byte batch's parameter and material references against its zone. `0x1605D0` relocates each draw's indices. |
+| Material binding | `0x146E0` and `0x157DB0` build the dispatch table. The two lightmap binders are `0x1714F0` and `0x171350`. Class 10 reaches `0x1706F0` and `0x16E850` via `0x173209`. The latter takes RGBA at +0x10 and +0x20, scales a vector by the scalar at +0x30, and uploads shader constants. An optional runtime multiplier can change the strengths. |
+| Instanced geometry | `0x1D36AA` visits the placement table at +0x2C, count +0x92, stride 0x50, model key +0x40. `0x1640B0` resolves the model part table. `0x173740` selects part parameters. `0x1CBCA8` walks parent indices, and `0x1D9EB6` accesses model transforms. |
+| Level effects | LevelDat v17 +0x350 references TIGR v33. `0x1EB650` passes Unit +0x34 and byte count +0x94 to `0x163E50`. `0x163F00` compares both halves of the key. `0x177F00` updates the two resident slots. The placement frame starts at +0x10 in each 0x130-byte record. |
+| Particle styles | `0x164F84` indexes 0x34-byte layers. `0x164FD0` and `0x168729` resolve style data. Type 1 uses three float4 colors in a 224-byte record. Type 2 has four in a 192-byte record. `0x1766E2` looks up an optional model from the effect's +0x280 key. |
+
+A material-relative guess loses data. In all 151 additive zone batches the space between the parameter base and the material is 64 bytes per draw. The observed draw loop at `0x17325A` passes a shared parameter pointer and a separate ordinal. `0x16E850` reads the base vectors directly. Five batches contain a total of 48 later records whose values differ from that base. The catalog retains those as `alternate_constants` by ordinal without assuming the renderer uploads them. Town unit 02 has a base scalar of 15 and an alternate of 25. The other four cases are Dockyard units 01, 03, 05 and 07. Neither scalar nor distance alone separates distant halos from local effects.
+
+## Native runtime lighting
+
+The two direct calls to `SetLight` at `0x26AE50` identify possible runtime sources. `LightEnable` at `0x26B210` controls active slots through calls at `0x46E59`, `0x46E79` and `0x46EC9`.
+
+| Kind | Source and interpretation |
+|---|---|
+| Directional and ambient | `0x46A30` walks the current world's light list at +0x3C. Type 1 supplies RGBA from light +0x18 and direction from the parent frame's +0x20 axis, reaching the call at `0x46B21`. The other accepted entries contribute to the ambient sum at `0x46B35`. |
+| Local | `0x46CB0` reads type +1, range +0x14, RGBA +0x18 and frame position +0x30. Type 0x80 is a point light. Types 0x81 and 0x82 are spots using frame direction +0x20. The call is at `0x46E25`. |
+| Falloff and cones | Local attenuation coefficients are `(1, 0, 5 / range²)`. `0x432C0` converts the negative cosine at +0x28 to a half-angle. The outer angle is twice that in radians. The inner angle equals the outer for 0x81 and zero for 0x82. |
+
+This establishes what the renderer can consume. An offline scan cannot establish whether a slot is enabled in a particular draw, which light reaches a custom shader, or whether a level ever populates the world list. For an exact active-light inventory, capture those calls and the enabled slots alongside the relevant draw and resident unit IDs, including transitions, destruction and transient effects. No live light counts or photometric units are implied here.
