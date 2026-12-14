@@ -13,11 +13,12 @@ namespace graphics::gpu
         vkCmdPipelineBarrier(commands, stages, stages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     }
 
-    Dispatch::Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots) :
+    Dispatch::Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots, std::uint32_t linear) :
         owner(device.Handle),
         directory(std::move(folder)),
         frames(slots),
-        alignment(device.Properties.limits.minUniformBufferOffsetAlignment)
+        alignment(device.Properties.limits.minUniformBufferOffsetAlignment),
+        samplerIndex(linear)
     {
         for (auto& frame : frames)
             frame.Constants.Create(device, Capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
@@ -48,8 +49,8 @@ namespace graphics::gpu
             Check(vkResetDescriptorPool(owner, current->Pool, 0), "vkResetDescriptorPool");
             return;
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_SAMPLER, 24 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 48 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 96 }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 160 } };
-        const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 24, .poolSizeCount = 4, .pPoolSizes = Sizes };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_SAMPLER, 40 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 48 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 96 }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 160 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8 } };
+        const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 40, .poolSizeCount = 5, .pPoolSizes = Sizes };
         Check(vkCreateDescriptorPool(owner, &info, nullptr, &current->Pool), "vkCreateDescriptorPool");
     }
 
@@ -114,6 +115,13 @@ namespace graphics::gpu
         std::uint32_t count = 0;
         for (const auto& image : images)
         {
+            if (image.Storage.buffer)
+            {
+                bindings[count] = { image.Index, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, stage, nullptr };
+                writes[count] = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = image.Index, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &image.Storage };
+                ++count;
+                continue;
+            }
             const auto type = image.Index < 36 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             bindings[count] = { image.Index, type, 1, stage, nullptr };
             inputs[count] = { .imageView = image.View, .imageLayout = image.Layout };
@@ -130,7 +138,7 @@ namespace graphics::gpu
             ++binding;
             ++count;
         }
-        bindings[count] = { 1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stage, &sampler };
+        bindings[count] = { samplerIndex, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stage, &sampler };
         const auto& program = Compile(pass, shader, output, std::span(bindings).first(count + 1));
         VkDescriptorSet set = {};
         const VkDescriptorSetAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = current->Pool, .descriptorSetCount = 1, .pSetLayouts = &program.Set };
@@ -141,13 +149,13 @@ namespace graphics::gpu
         return { program, set };
     }
 
-    void Dispatch::Run(const Pass& pass, std::string_view shader, VkExtent2D groups, std::initializer_list<Binding> images, VkDescriptorBufferInfo first, VkDescriptorBufferInfo second)
+    void Dispatch::Run(const Pass& pass, std::string_view shader, VkExtent2D groups, std::initializer_list<Binding> images, VkDescriptorBufferInfo first, VkDescriptorBufferInfo second, std::uint32_t layers)
     {
         const VkDescriptorBufferInfo constants[] = { first, second };
         const auto [program, set] = Bind(pass, shader, images, std::span(constants, second.buffer ? 2 : 1), Output::Compute);
         vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.Pipeline);
         vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.Layout, 0, 1, &set, 0, nullptr);
-        vkCmdDispatch(pass.Commands, groups.width, groups.height, 1);
+        vkCmdDispatch(pass.Commands, groups.width, groups.height, layers);
         Synchronize(pass.Commands);
     }
 

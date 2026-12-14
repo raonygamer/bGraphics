@@ -1,0 +1,223 @@
+#include <algorithm>
+#include <foundry/Logger.hpp>
+#include <graphics/fsr/posix/Generation.hpp>
+
+namespace graphics::fsr
+{
+    thread_local Generation* Generation::Current = nullptr;
+
+    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept
+    {
+        if (failed)
+            return VK_NULL_HANDLE;
+        try
+        {
+            VkSurfaceCapabilitiesKHR limits = {};
+            gpu::Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, info.surface, &limits), "presentation capabilities");
+            auto request = info;
+            request.minImageCount = std::max(info.minImageCount, limits.minImageCount + 3);
+            if (limits.maxImageCount)
+                request.minImageCount = std::min(request.minImageCount, limits.maxImageCount);
+            if ((request.minImageCount < limits.minImageCount + 2) || info.imageColorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR || info.imageExtent.width < 128 || info.imageExtent.height < 128)
+                throw std::runtime_error("unsupported interpolation surface");
+            const std::uint32_t families[] = { queues.Drawing.Family, queues.Presenting.Family };
+            if (families[0] != families[1])
+            {
+                request.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
+                request.queueFamilyIndexCount = 2;
+                request.pQueueFamilyIndices = families;
+            }
+            draw = queues.Drawing.Handle;
+            present = queues.Presenting.Handle;
+            size = info.imageExtent;
+            gpu::Check(vkCreateSwapchainKHR(device, &request, nullptr, &chain), "interpolation swapchain");
+            std::uint32_t count = 0;
+            gpu::Check(vkGetSwapchainImagesKHR(device, chain, &count, nullptr), "presentation image count");
+            images.resize(count);
+            gpu::Check(vkGetSwapchainImagesKHR(device, chain, &count, images.data()), "presentation images");
+            acquired.resize(retained.size());
+            ready.resize(count);
+            constexpr VkSemaphoreCreateInfo Binary = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+            for (auto& semaphore : acquired)
+                gpu::Check(vkCreateSemaphore(device, &Binary, nullptr, &semaphore), "acquisition semaphore");
+            for (auto& semaphore : ready)
+                gpu::Check(vkCreateSemaphore(device, &Binary, nullptr, &semaphore), "presentation semaphore");
+            constexpr VkFenceCreateInfo Fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+            gpu::Check(vkCreateFence(device, &Fence, nullptr, &complete), "presentation fence");
+            worker = std::thread(&Generation::Run, this);
+            functions = { vkGetSwapchainImagesKHR, vkAcquireNextImageKHR, Present };
+            foundry::Logger::Info("fsr: native frame generation {}x{}", size.width, size.height);
+            return chain;
+        }
+        catch (const std::exception& error)
+        {
+            failed = true;
+            foundry::Logger::Warn("fsr: restoring standard presentation, {}", error.what());
+            Close();
+            return VK_NULL_HANDLE;
+        }
+    }
+
+    void Generation::Transfer(VkCommandBuffer commands, VkImage destination) const noexcept
+    {
+        const auto source = history->Output.Handle;
+        constexpr VkImageSubresourceRange Range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        constexpr VkImageSubresourceLayers Layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        const VkOffset3D end = { int(size.width), int(size.height), 1 };
+        const VkImageBlit blit = { Layer, { {}, end }, Layer, { {}, end } };
+        VkImageMemoryBarrier barriers[] = {
+            { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = source, .subresourceRange = Range },
+            { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = destination, .subresourceRange = Range }
+        };
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+        vkCmdBlitImage(commands, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        for (auto& barrier : barriers)
+        {
+            barrier.srcAccessMask = barrier.dstAccessMask;
+            barrier.dstAccessMask = 0;
+            barrier.oldLayout = barrier.newLayout;
+        }
+        barriers[0].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        barriers[0].dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barriers[1].newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+    }
+
+    void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
+    {
+        Current = this;
+        acquisition = VK_SUCCESS;
+        extra = UINT32_MAX;
+        if (recorded != frame.Frame || !history || frame.HDR10)
+            return;
+        const auto result = vkAcquireNextImageKHR(device, chain, 0, acquired[slot], VK_NULL_HANDLE, &extra);
+        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        {
+            extra = UINT32_MAX;
+            if (result != VK_NOT_READY && result != VK_TIMEOUT)
+                acquisition = result;
+            return;
+        }
+        constexpr VkPipelineStageFlags TransferStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &acquired[slot], .pWaitDstStageMask = &TransferStage };
+        acquisition = vkQueueSubmit(draw, 1, &submit, VK_NULL_HANDLE);
+        if (acquisition == VK_SUCCESS)
+            Transfer(commands, images[extra]);
+    }
+
+    VkResult Generation::Present(VkQueue queue, const VkPresentInfoKHR* info) noexcept
+    {
+        auto& self = *Current;
+        Current = nullptr;
+        // Draw the next pair while the presentation queue paces the previous one.
+        self.Drain();
+        if (self.acquisition != VK_SUCCESS)
+            return self.acquisition;
+        if (self.extra == UINT32_MAX)
+        {
+            if (self.status != VK_SUCCESS)
+                return self.status;
+            ++self.sources;
+            self.Show(*info->pImageIndices, *info->pWaitSemaphores);
+            return self.status;
+        }
+        if (self.status != VK_SUCCESS)
+            return self.status;
+        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = 1, .pSignalSemaphores = &self.ready[self.extra] };
+        const auto result = vkQueueSubmit(queue, 1, &submit, self.complete);
+        if (result != VK_SUCCESS)
+            return result;
+        const auto delay = std::chrono::microseconds(static_cast<long long>(std::clamp(self.signals->Delta, 0.f, 0.05f) * 500000.f));
+        {
+            std::lock_guard lock(self.mutex);
+            self.job = { *info->pImageIndices, *info->pWaitSemaphores, self.extra, delay };
+            self.busy = true;
+        }
+        self.changed.notify_one();
+        return VK_SUCCESS;
+    }
+
+    void Generation::Show(std::uint32_t index, VkSemaphore wait) noexcept
+    {
+        const VkPresentInfoKHR info = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &wait, .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &index };
+        const auto result = vkQueuePresentKHR(present, &info);
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
+            ++presents;
+        if (result != VK_SUCCESS && status >= VK_SUCCESS)
+            status = result;
+    }
+
+    void Generation::Run() noexcept
+    {
+        std::unique_lock lock(mutex);
+        while (true)
+        {
+            changed.wait(lock, [this]
+            {
+                return busy || stopping;
+            });
+            if (stopping)
+                return;
+            lock.unlock();
+            ++sources;
+            status = vkWaitForFences(device, 1, &complete, VK_TRUE, UINT64_MAX);
+            if (status == VK_SUCCESS)
+                status = vkResetFences(device, 1, &complete);
+            if (status == VK_SUCCESS)
+            {
+                const auto deadline = History::Clock::now() + job.Delay;
+                Show(job.Extra, ready[job.Extra]);
+                if (status >= VK_SUCCESS)
+                {
+                    std::this_thread::sleep_until(deadline);
+                    Show(job.Source, job.Ready);
+                }
+            }
+            lock.lock();
+            busy = false;
+            changed.notify_one();
+        }
+    }
+
+    void Generation::Drain() noexcept
+    {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [this]
+        {
+            return !busy;
+        });
+    }
+
+    void Generation::Close() noexcept
+    {
+        if (worker.joinable())
+        {
+            Drain();
+            {
+                std::lock_guard lock(mutex);
+                stopping = true;
+            }
+            changed.notify_one();
+            worker.join();
+            stopping = false;
+        }
+        if (sources)
+            foundry::Logger::Info("fsr: {} source frames, {} swapchain presents", sources, presents);
+        sources = 0;
+        presents = 0;
+        status = VK_SUCCESS;
+        recorded = UINT64_MAX;
+        history.reset();
+        for (auto semaphore : acquired)
+            vkDestroySemaphore(device, semaphore, nullptr);
+        for (auto semaphore : ready)
+            vkDestroySemaphore(device, semaphore, nullptr);
+        vkDestroyFence(device, complete, nullptr);
+        complete = VK_NULL_HANDLE;
+        acquired.clear();
+        ready.clear();
+        images.clear();
+        vkDestroySwapchainKHR(device, chain, nullptr);
+        chain = VK_NULL_HANDLE;
+    }
+}

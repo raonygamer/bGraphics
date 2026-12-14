@@ -16,6 +16,7 @@ namespace graphics::gpu
         std::uint32_t Index;                            ///< Vulkan binding number.
         VkImageView View;                               ///< Single level for storage, full chain for sampling.
         VkImageLayout Layout = VK_IMAGE_LAYOUT_GENERAL; ///< Layout when the shader executes.
+        VkDescriptorBufferInfo Storage = {};            ///< Optional structured storage in place of an image.
     };
 
     /// Output operation of the selected shader.
@@ -33,7 +34,8 @@ namespace graphics::gpu
         /// @param device Device for all pipelines.
         /// @param folder Directory containing the shader modules.
         /// @param slots Number of renderer completion slots.
-        Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots);
+        /// @param linear Binding of the shared linear sampler.
+        Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots, std::uint32_t linear = 1);
         /// Destroys pipelines after the last submission has drained.
         ~Dispatch();
         /// No shared ownership of handles.
@@ -54,7 +56,8 @@ namespace graphics::gpu
         /// @param images Sampled and writable bindings.
         /// @param first Frame constants at b0.
         /// @param second Optional program constants at b1.
-        void Run(const Pass& pass, std::string_view shader, VkExtent2D groups, std::initializer_list<Binding> images, VkDescriptorBufferInfo first, VkDescriptorBufferInfo second = {});
+        /// @param layers Z workgroups.
+        void Run(const Pass& pass, std::string_view shader, VkExtent2D groups, std::initializer_list<Binding> images, VkDescriptorBufferInfo first, VkDescriptorBufferInfo second = {}, std::uint32_t layers = 1);
         /// @param pass Destination render target.
         /// @param shader Fragment program using texture register zero.
         /// @param source Sampled colour in general layout.
@@ -102,6 +105,7 @@ namespace graphics::gpu
         std::vector<Arena> frames;                                                                         ///< One per submission slot.
         Arena* current = nullptr;                                                                          ///< Recycled arena on the playback thread.
         VkDeviceSize alignment;                                                                            ///< Required alignment for descriptor offsets.
+        std::uint32_t samplerIndex;                                                                        ///< Register used by these programs.
         VkSampler sampler = {};                                                                            ///< Linear edge-clamped sampling.
         std::map<std::tuple<std::string_view, Output, VkFormat, VkSampleCountFlagBits>, Program> programs; ///< Program names have static lifetime.
     };

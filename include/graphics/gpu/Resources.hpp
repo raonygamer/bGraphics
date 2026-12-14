@@ -69,6 +69,8 @@ namespace graphics::gpu
         Image& operator=(const Image&) = delete;
         /// Releases the view, image and allocation in dependency order.
         ~Image();
+        /// @param other Allocation to exchange without copying pixels.
+        void Swap(Image& other) noexcept;
         /// @param device Physical and logical device properties.
         /// @param size Output extent.
         /// @param format Shader storage format.

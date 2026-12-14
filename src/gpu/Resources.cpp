@@ -75,6 +75,14 @@ namespace graphics::gpu
         }
     }
 
+    void Image::Swap(Image& other) noexcept
+    {
+        std::swap(Owner, other.Owner);
+        std::swap(Handle, other.Handle);
+        std::swap(Memory, other.Memory);
+        std::swap(View, other.View);
+    }
+
     Image::~Image()
     {
         if (View)

@@ -6,6 +6,8 @@
 #include <graphics/fsr/Upscaler.hpp>
 #ifdef _WIN32
 #include <graphics/fsr/windows/Generation.hpp>
+#else
+#include <graphics/fsr/posix/Generation.hpp>
 #endif
 #include <graphics/raster/Renderer.hpp>
 #include <graphics/rt/Renderer.hpp>
@@ -56,6 +58,8 @@ namespace graphics::scene
 #ifdef _WIN32
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
         generation = std::make_unique<fsr::Generation>(*provider);
+#else
+        generation = std::make_unique<fsr::Generation>(directory / "interpolation");
 #endif
         packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
@@ -154,29 +158,45 @@ namespace graphics::scene
         host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
     }
 
-#ifdef _WIN32
     void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)
     {
-        if (provider->IsReady() || !pass.Color)
+#ifdef _WIN32
+        auto& capabilities = *provider;
+#else
+        auto& capabilities = *generation;
+#endif
+        if (capabilities.IsReady() || !pass.Color)
             return;
         auto colour = pass;
         colour.Depth = {};
         if (const auto recording = runner::render::vulkan::Pass::Open(backend, colour))
         {
-            provider->Discover(*recording);
+            capabilities.Discover(*recording);
+#ifdef _WIN32
             fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+#endif
         }
     }
+#ifndef _WIN32
+    void Effects::Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
+    {
+        generation->Record(backend, frame);
+    }
 #endif
-
     void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
     {
-#ifdef _WIN32
         generation->SetSignals(nullptr);
-        const bool available = provider->CanGenerate() && !generation->HasFailed() && generation->IsAvailable(backend);
+#ifdef _WIN32
+        const bool supported = provider->CanGenerate();
+#else
+        const bool supported = generation->CanGenerate();
+#endif
+        const bool available = supported && !generation->HasFailed() && generation->IsAvailable(backend);
         const bool wanted = available && generationRequested.load(std::memory_order_relaxed) && CanReconstruct();
         const auto accepted = generation->Select(backend, *this, wanted ? generation.get() : nullptr);
         generationAvailable.store(available && accepted, std::memory_order_relaxed);
+#ifndef _WIN32
+        generation->Retire(backend.GetFrameIndex(), accepted && wanted);
 #endif
         if (upscaler)
         {
@@ -273,12 +293,12 @@ namespace graphics::scene
 #ifdef _WIN32
             const auto resolved = upscaler->Resolve(backend, source, target, provider.get(), poses);
             fourth.store(provider->HasUpscaler(), std::memory_order_relaxed);
+#else
+            const auto resolved = upscaler->Resolve(backend, source, target, nullptr, poses);
+#endif
             if (resolved)
                 generation->SetSignals(upscaler->GetHistory());
             return resolved;
-#else
-            return upscaler->Resolve(backend, source, target, nullptr, poses);
-#endif
         }
         catch (const std::exception& error)
         {

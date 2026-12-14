@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner context 32 and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.10.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner c0d6d9c](https://github.com/raonygamer/bRunner/commit/c0d6d9c) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.11.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
@@ -18,9 +18,11 @@ Open **Display → Monitor → Upscaler** to select Off, Auto, FSR 3 or FSR 2. T
 
 FSR 2 and FSR 3 use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) compute passes. Windows packages also ship the signed AMD loader and upscaler under `assets/fidelityfx` with AMD’s notice in `assets/licenses/FidelityFX.md`. The FSR 4 path needs Vulkan 1.2 and an eligible adapter and driver. A failed FSR 4 context or dispatch returns to FSR 3. The mod reconstructs world motion from the camera and depth. For skinned characters and first-person models it reprojects the visible triangles with the two most recent bone palettes. Grass uses the game’s per-tile clump offsets, wind direction and vertex weights. New blades at a distance transition only acquire motion once they appear in both frames. Items that use the reflective item program keep their own transforms as they drop and rotate. Ambiguous instances, newly visible meshes and other moving props retain the world or foreground estimate and can still leave trails. Changing resolution or algorithm discards the previous history.
 
-**Frame Gen.** is directly below Upscaler. It needs an active upscaler, the Windows SDK, linear compute derivatives and independent Vulkan drawing, presentation and image-acquisition queues. Its default is Off. The SDK receives the depth, motion vectors and reconstructed picture before the HUD. It interpolates gameplay when the picture fills the swapchain and suspends interpolation for menu frames and mismatched extents. The game FPS counter measures source frames. The log reports source and presented frame counts when the generation swapchain closes.
+**Frame Gen.** sits directly below Upscaler and starts off. Enable an upscaler first. Frame generation needs independent Vulkan queues. It runs during gameplay when the reconstructed picture fills the swapchain. The game FPS counter counts source frames. Closing the swapchain logs both source frames and presentation requests. The monitor’s refresh rate and presentation mode determine how many are visible.
 
-Frame generation is experimental. The signed Vulkan provider reports storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames. Leave Frame Gen. off for regular play.
+Linux runs FidelityFX optical flow and frame interpolation on the renderer’s device. It uses the game’s depth, motion and HUD-free colour, then reads the composed picture for the HUD. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
+
+Windows uses the signed AMD Vulkan frame generation provider and requires linear compute derivatives. The Windows provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames.
 
 ## Ray tracing
 

@@ -34,7 +34,7 @@ namespace graphics::fsr
         bool Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, Provider* provider, scene::Poses& poses);
 
         /// @return Most recent scene signals. Only valid on the render thread.
-        const History* GetHistory() const noexcept
+        History* GetHistory() noexcept
         {
             return history.get();
         }
