@@ -5,6 +5,7 @@
 #include <graphics/visibility/Visibility.hpp>
 
 #include <chrono>
+#include <foundry/I18n.hpp>
 #include <foundry/ui/options/ModSettingsPage.hpp>
 #include <runner/render/DrawTypes.hpp>
 #include <vector>
@@ -51,6 +52,7 @@ namespace graphics
         float maxFilter;                                         ///< Device sampling limit.
         bool hasBlur;                                            ///< Instruction sites present.
         std::chrono::steady_clock::time_point confirmUntil = {}; ///< Second press deadline for deletion.
+        std::unique_ptr<foundry::I18n::Source> messages;         ///< Owns the package catalog until after all rows are gone.
         foundry::ui::options::ModSettingsPage page;              ///< Owns the rows and persistent values.
     };
 }

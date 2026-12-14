@@ -1,0 +1,42 @@
+{
+  "keys": {
+    "bgraphics/aa_ui": "AA UI",
+    "bgraphics/anisotropic_filtering": "ANISOTROPIC FILTERING",
+    "bgraphics/draw_distance": "DRAW DISTANCE",
+    "bgraphics/graphics": "GRAPHICS",
+    "bgraphics/msaa": "MSAA",
+    "bgraphics/reload_blur": "RELOAD BLUR",
+    "bgraphics/smaa": "SMAA",
+    "bgraphics/lightmaps": "LIGHTMAPS"
+  },
+  "translations": {
+    "fr": {
+      "bgraphics/anisotropic_filtering": "Filtrage anisotropique",
+      "bgraphics/draw_distance": "Distance d'affichage",
+      "bgraphics/graphics": "Graphismes",
+      "bgraphics/reload_blur": "Flou au rechargement",
+      "bgraphics/lightmaps": "Cartes d'éclairage"
+    },
+    "de": {
+      "bgraphics/anisotropic_filtering": "Anisotropische Filterung",
+      "bgraphics/draw_distance": "Sichtweite",
+      "bgraphics/graphics": "Grafik",
+      "bgraphics/reload_blur": "Nachlade-Unschärfe",
+      "bgraphics/lightmaps": "Lightmaps"
+    },
+    "it": {
+      "bgraphics/anisotropic_filtering": "Filtro anisotropico",
+      "bgraphics/draw_distance": "Distanza visiva",
+      "bgraphics/graphics": "Grafica",
+      "bgraphics/reload_blur": "Sfocatura in ricarica",
+      "bgraphics/lightmaps": "Mappe di luce"
+    },
+    "es": {
+      "bgraphics/anisotropic_filtering": "Filtro anisotrópico",
+      "bgraphics/draw_distance": "Distancia de dibujado",
+      "bgraphics/graphics": "Gráficos",
+      "bgraphics/reload_blur": "Desenfoque al recargar",
+      "bgraphics/lightmaps": "Mapas de luz"
+    }
+  }
+}

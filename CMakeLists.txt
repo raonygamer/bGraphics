@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.3.1 LANGUAGES C CXX)
+project(bGraphics VERSION 0.3.2 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -26,6 +26,8 @@ endif()
 
 add_library(bGraphics SHARED src/Mod.cpp src/Settings.cpp src/antialiasing/SMAA.cpp src/visibility/Visibility.cpp src/TextureSource.cpp src/Streaming.cpp src/upscale/Generation.cpp)
 include(cmake/Shaders.cmake)
+configure_file(assets/translations/menu.json "${package}/assets/translations/menu.json" COPYONLY)
+set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/assets/translations/menu.json")
 target_link_libraries(bGraphics PRIVATE graphics)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 if(NOT MSVC)

@@ -1,4 +1,5 @@
 #include <format>
+#include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/ui/options/OptionCatalog.hpp>
@@ -124,6 +125,7 @@ namespace graphics
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
+        messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
         page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t)
     {
         Apply();
@@ -141,6 +143,8 @@ namespace graphics
         return row == Generate ? textures.GetProgress() : -1.f;
     } })
     {
+        if (!messages || !messages->Asset("assets/translations/menu.json"))
+            foundry::Logger::Warn("Graphics translations unavailable, using the English labels");
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto graphics = catalog.Page(pages::Graphics.ID, std::string(pages::Graphics.Title), pages::Graphics.Order);
@@ -214,7 +218,7 @@ namespace graphics
             return maxFilter >= 2;
         if (row == Format && !supportsBC7)
             return false;
-        if ((row == Effort || row == Threads) && (!supportsBC7 || page.Value(Format) != 0))
+        if (row == Effort && (!supportsBC7 || page.Value(Format) != 0))
             return false;
         if (row == Blur)
             return hasBlur;
@@ -233,6 +237,8 @@ namespace graphics
 
     std::string Settings::Describe(std::size_t row) const
     {
+        if (row <= Blur && !IsAvailable(row))
+            return "UNSUPPORTED";
         if (row == State)
             return textures.Status();
         if (row == Generate)
