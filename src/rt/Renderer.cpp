@@ -230,6 +230,8 @@ namespace graphics::rt
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         if (!options.Lighting())
         {
+            frame.Lights.reset();
+            previousLights.clear();
             surface.reset();
             air.reset();
         }

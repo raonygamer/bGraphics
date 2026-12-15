@@ -17,10 +17,7 @@ cbuffer Scene : register(b0)
     float4 effectquality;
     float4 bouncedirections[16];
     float4 local_settings;
-    float4 local_position[8];
-    float4 local_color[8];
-    float4 local_direction[8];
-    float4 local_shape[8];
+    row_major float4x4 viewToWorld;
     float4 volume_size;
 };
 

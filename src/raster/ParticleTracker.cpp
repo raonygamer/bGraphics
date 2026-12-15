@@ -49,7 +49,7 @@ namespace graphics::raster
         count = live = 0;
     }
 
-    bool ParticleTracker::Track::Advance(float seconds, const scene::Camera& camera, LightSet& lights) noexcept
+    bool ParticleTracker::Track::Advance(float seconds, LightSet& lights)
     {
         // Sprite radius is five times the square root of its world diagonal.
         // Keep pinpoints and small sparks on the regular short response.
@@ -83,11 +83,11 @@ namespace graphics::raster
             if (tint[3] < .015f)
                 return false;
         }
-        lights.Add(camera, position, tint);
+        lights.Add(position, tint);
         return true;
     }
 
-    void ParticleTracker::Resolve(float seconds, const scene::Camera& camera, LightSet& lights) noexcept
+    void ParticleTracker::Resolve(float seconds, LightSet& lights)
     {
         if (!live && !count)
             return;
@@ -129,7 +129,7 @@ namespace graphics::raster
         unsigned kept = 0;
         for (auto& track : std::span(tracks).first(live))
         {
-            if (track.Advance(dt, camera, lights))
+            if (track.Advance(dt, lights))
                 tracks[kept++] = track;
         }
         live = kept;

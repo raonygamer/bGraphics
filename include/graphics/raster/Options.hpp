@@ -19,7 +19,6 @@ namespace graphics::raster
     {
         std::array<float, 4> Fade = {};   ///< Slope, intercept and upper limit of fog.
         std::array<float, 4> Colour = {}; ///< Normalized fog colour.
-        LightSet Lights;                  ///< Visible title and particle emitters.
         bool Classified = false;          ///< Material bits written by the scene.
     };
 

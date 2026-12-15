@@ -20,9 +20,8 @@ namespace graphics::raster
         /// @param registers Kelvin vertex constants and texture stage.
         /// @param draw Additive particle triangles.
         void Capture(const scene::Camera& camera, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw) noexcept;
-        /// @param camera Camera receiving the illumination.
         /// @param lights Native lights to combine with the sprite clusters.
-        void Resolve(const scene::Camera& camera, LightSet& lights) noexcept;
+        void Resolve(LightSet& lights);
 
     private:
         using Vector = LightSet::Vector;         ///< Four components.

@@ -38,6 +38,7 @@ namespace graphics::raster
     Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& directory) :
         path(directory),
         device(pass),
+        emitters(pass.SlotCount),
         programs(device, directory, pass.SlotCount),
         pending(pass.SlotCount)
     {
@@ -61,7 +62,7 @@ namespace graphics::raster
         return idle && lastSlot == UINT32_MAX;
     }
 
-    void Renderer::Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry)
+    void Renderer::Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights)
     {
         lastSlot = pass.Slot;
         const VkExtent2D size = { info.Size.Width, info.Size.Height };
@@ -70,7 +71,7 @@ namespace graphics::raster
         VkImageView shadow = {};
         if (options.Enhanced && (options.CastsShadows() || options.Lights > 0))
         {
-            const auto rows = constants.Illuminate(camera, options, geometry, atmosphere.Lights);
+            const auto rows = constants.Illuminate(camera, options, geometry);
             if (!fallback && geometry && options.CastsShadows())
             {
                 try
@@ -89,6 +90,15 @@ namespace graphics::raster
         }
         if (!shadow && shadows)
             shadows->Retire(pass.Slot, true);
+        auto& buffer = emitters.at(pass.Slot);
+        if (options.HasLights())
+        {
+            if (!buffer)
+                buffer = std::make_unique<gpu::LightBuffer>();
+            constants.Local[0] = float(buffer->Update(device, geometry, lights.Sources));
+        }
+        else
+            buffer.reset();
         const bool ambient = options.HasOcclusion();
         const bool volume = options.HasShafts() || (constants.Local[0] > 0 && options.Fog > 0 && options.Density > 0);
         if (!active || active->Size.width != size.width || active->Size.height != size.height || bool(active->Visibility.View) != ambient || bool(active->Radiance.View) != volume || bool(active->Temporary.View) != (volume && options.Smooth))
@@ -103,6 +113,7 @@ namespace graphics::raster
         };
         const VkExtent2D groups = { (size.width + 7) / 8, (size.height + 7) / 8 };
         const auto first = write();
+        const gpu::Binding local = { .Index = 12, .Storage = buffer && buffer->Get() ? VkDescriptorBufferInfo{ buffer->Get(), 0, VK_WHOLE_SIZE } : first };
         constexpr auto Read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         const gpu::Binding depth = { 8, pass.Depth.View, Read };
         const gpu::Binding stencil = { 10, mask, Read };
@@ -131,13 +142,13 @@ namespace graphics::raster
             {
                 const gpu::Binding scene = { 11, snapshot->Colour.View, Read };
                 if (shadow && mask)
-                    programs.Draw(pass, "SurfaceMaskedShadow", { depth, directional, stencil, scene }, first, gpu::Output::Replace);
+                    programs.Draw(pass, "SurfaceMaskedShadow", { depth, directional, stencil, scene, local }, first, gpu::Output::Replace);
                 else if (shadow)
-                    programs.Draw(pass, "SurfaceShadow", { depth, directional, scene }, first, gpu::Output::Replace);
+                    programs.Draw(pass, "SurfaceShadow", { depth, directional, scene, local }, first, gpu::Output::Replace);
                 else if (mask)
-                    programs.Draw(pass, "SurfaceMasked", { depth, stencil, scene }, first, gpu::Output::Replace);
+                    programs.Draw(pass, "SurfaceMasked", { depth, stencil, scene, local }, first, gpu::Output::Replace);
                 else
-                    programs.Draw(pass, "Surface", { depth, scene }, first, gpu::Output::Replace);
+                    programs.Draw(pass, "Surface", { depth, scene, local }, first, gpu::Output::Replace);
             }
         }
         if (!volume)
@@ -145,9 +156,9 @@ namespace graphics::raster
         const VkExtent2D reduced = { (size.width + 15) / 16, (size.height + 15) / 16 };
         const auto scattering = active->Radiance.View;
         if (shadow)
-            programs.Run(pass, "VolumeShadow", reduced, { depth, directional, { 36, scattering } }, first);
+            programs.Run(pass, "VolumeShadow", reduced, { depth, directional, { 36, scattering }, local }, first);
         else
-            programs.Run(pass, "Volume", reduced, { depth, { 36, scattering } }, first);
+            programs.Run(pass, "Volume", reduced, { depth, { 36, scattering }, local }, first);
         if (options.Smooth)
         {
             programs.Run(pass, "Filter", reduced, { { 11, scattering }, { 36, active->Temporary.View } }, first);

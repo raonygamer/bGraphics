@@ -2,19 +2,10 @@
 #define LIGHTING
 #include "Effect.hlsli"
 
-struct Emitter
-{
-    float4 position;
-    float4 colour;
-    float4 cone;
-    float4 shape;
-};
-
 cbuffer Illumination : register(b2)
 {
     float4 Sun;
     float4 Tint;
-    Emitter Lights[8];
     float4 Low;
     float4 High;
     float4 LastLow;
@@ -26,7 +17,6 @@ cbuffer Illumination : register(b2)
     uint4 Trace;
     uint4 Air;
     uint4 Counts;
-    float4 Changes[16];
 };
 
 #ifdef VOLUME

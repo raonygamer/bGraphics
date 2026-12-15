@@ -16,7 +16,7 @@ namespace graphics::rt
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7 * MaxSets } };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8 * MaxSets } };
         const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
         gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
         std::array<VkDescriptorSetLayout, MaxSets> layouts;
@@ -60,7 +60,7 @@ namespace graphics::rt
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
         const auto set = sets.at(index + (index == wavelet ? step : iterations));
-        std::array<VkWriteDescriptorSet, 17> updates = {};
+        std::array<VkWriteDescriptorSet, 18> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
         {
@@ -147,6 +147,12 @@ namespace graphics::rt
             auto& entry = bind(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
             entry.descriptorCount = coverage.size();
             entry.pBufferInfo = coverage.data();
+        }
+        VkDescriptorBufferInfo lights = {};
+        if (surface || stage == Stage::Scattering)
+        {
+            lights = { Lights->Get() ? Lights->Get() : (Geometry->Units[0] ? Geometry->Units[0] : Geometry->Units[1])->Indices.Handle, 0, VK_WHOLE_SIZE };
+            bind(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &lights;
         }
         vkUpdateDescriptorSets(owner, count, updates.data(), 0, nullptr);
         return set;

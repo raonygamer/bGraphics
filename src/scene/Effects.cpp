@@ -5,6 +5,7 @@
 #include <foundry/black/Game.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
+#include <graphics/black/ParticleSystem.hpp>
 #include <graphics/fsr/Upscaler.hpp>
 #include <runner/d3d/D3DLayout.hpp>
 #ifdef _WIN32
@@ -32,6 +33,28 @@ namespace graphics::scene
         raster::Environment Atmosphere; ///< Recording-side data.
         bool ActorsReady;               ///< Includes the last depth-writing character draws.
         rt::Options Settings;           ///< User's selection when drawing this frame.
+
+        /// @param storage Queue-specific scratch space recycled after submission.
+        /// @param sources Only the time-varying lights. The level owns all fixtures.
+        /// @return Contiguous packet for the next queue.
+        std::span<const std::byte> Pack(std::vector<std::byte>& storage, std::span<const Emitter> sources) const
+        {
+            storage.resize(sizeof(Marker) + sources.size_bytes());
+            std::memcpy(storage.data(), this, sizeof(Marker));
+            if (!sources.empty())
+                std::memcpy(storage.data() + sizeof(Marker), sources.data(), sources.size_bytes());
+            return storage;
+        }
+
+        /// @param bytes Immutable packet copied by the queue.
+        /// @param lights Reusable destination for the variable-length tail.
+        static void Unpack(std::span<const std::byte> bytes, raster::LightSet& lights)
+        {
+            bytes = bytes.subspan(sizeof(Marker));
+            lights.Sources.resize(bytes.size() / sizeof(Emitter));
+            if (!bytes.empty())
+                std::memcpy(lights.Sources.data(), bytes.data(), bytes.size());
+        }
     };
 
     namespace
@@ -42,6 +65,35 @@ namespace graphics::scene
             World,     ///< Project through the level camera.
             Foreground ///< Screen-relative geometry.
         };
+
+        /// @param effect Active effect owned by a loaded unit or an attachment.
+        /// @param lights Destination shared by raster and ray lighting.
+        void CaptureFire(const black::ParticleEffect& effect, raster::LightSet& lights)
+        {
+            if (!effect.Definition)
+                return;
+            const std::string_view name(effect.Definition.Get(), 12);
+            if (name.starts_with("FL_W_"))
+                lights.AddFire(effect.Position, name.starts_with("FL_W_FIR_S"));
+        }
+
+        /// Collect fires before the title clips or rotates their individual sprites.
+        /// @param system Current title effect pools.
+        /// @param lights Destination for the frame, with no borrowed effect data.
+        void CaptureFires(const black::ParticleSystem& system, raster::LightSet& lights)
+        {
+            if (system.Active && system.Count <= system.Attached.size())
+                for (unsigned i = 0; i < system.Count; ++i)
+                {
+                    const auto slot = system.Active[i];
+                    if (slot < system.Attached.size())
+                        CaptureFire(system.Attached[slot], lights);
+                }
+            for (const auto& unit : system.Units)
+                if (unit.Instances)
+                    for (unsigned i = 0; i < unit.Count; ++i)
+                        CaptureFire(unit.Instances[i].Effect, lights);
+        }
     }
 
     Effects::Effects(const foundry::ModContext& context) :
@@ -52,18 +104,25 @@ namespace graphics::scene
         const auto& caps = host.Renderer->GetCapabilities();
         if (caps.Backend != runner::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
             return;
+        constexpr foundry::game::CodeSite Pools[] = {
+            { 0x001EDC5B, "A1 ? ? ? ? E8 ? ? ? ? 8B 0D ? ? ? ?" },
+            { 0x00178124, "8D B7 90 56 06 00 E8 ? ? ? ? 8D B7 F0 8A 06 00" },
+            { 0x0017810D, "8D 8F 10 2B 08 00 E8 ? ? ? ? 8D 87 68 31 08 00" }
+        };
+        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "particle lights", Pools))
+            particles = decltype(particles)(bjit::guest::Load<bjit::guest::Address>(Pools[0].Address + 1));
         // RenderWare has enabled this object's slots and has yet to clear them for the next draw.
         constexpr foundry::game::CodeSite Lights[] = { { 0x00046E87, "83 3D ? ? ? ? 01 5E 74 72 A1 ? ? ? ? 0D 00 12 00 00" } };
         if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "local lights", Lights))
             context.Hooks.HookInstruction(Lights[0].Address, [this](bjit::hook::InstructionContext&)
             {
-                if (!lightCamera)
+                if (!collecting)
                     return;
                 using namespace runner::d3d::layout;
                 const foundry::GPointer<const Device> device(Device::Instance);
                 for (auto address : device->Lights)
                     if (const foundry::GPointer<const Light> light(address); light)
-                        enabled.Add(*lightCamera, *light);
+                        enabled.Add(*light);
             });
         // Skip the material batch before it binds the additive shader. Other
         // additive streams, including independent halos, still submit normally.
@@ -94,8 +153,10 @@ namespace graphics::scene
                 {
                     if (shading.CollectLights())
                     {
-                        enabled.Count = 0;
-                        lightCamera = view;
+                        enabled.Sources.clear();
+                        collecting = true;
+                        if (particles && *particles)
+                            CaptureFires(**particles, enabled);
                     }
                     const raster::View data = { *view, shading, world->Timer.Time };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
@@ -113,8 +174,7 @@ namespace graphics::scene
             if (mark)
                 select(Layer::Foreground);
             original(list);
-            if (lightCamera)
-                lightCamera.reset();
+            collecting = false;
             if (mark)
                 select(Layer::World);
             if (lateWorld)
@@ -125,7 +185,6 @@ namespace graphics::scene
 #endif
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
         surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster");
-        packet = std::make_unique<Marker>();
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
@@ -223,23 +282,29 @@ namespace graphics::scene
             foreground = bytes.front() == std::byte(Layer::Foreground);
             return {};
         }
-        if (bytes.size() != sizeof(Marker))
+        if (bytes.size() < sizeof(Marker) || (bytes.size() - sizeof(Marker)) % sizeof(Emitter))
             return bytes;
-        std::memcpy(packet.get(), bytes.data(), bytes.size());
-        if (packet->Shading.CollectLights())
+        Marker marker;
+        std::memcpy(&marker, bytes.data(), sizeof(marker));
+        marker.Atmosphere = atmosphere;
+        atmosphere = {};
+        try
         {
+            if (!marker.Shading.CollectLights())
+                return marker.Pack(packet, {});
             const auto frame = host.Renderer->GetFrameIndex();
             if (resolvedFrame != frame)
             {
-                resolvedLights = packet->Atmosphere.Lights;
+                Marker::Unpack(bytes, resolvedLights);
                 surfaces->Illuminate(resolvedLights);
                 resolvedFrame = frame;
             }
-            atmosphere.Lights = resolvedLights;
+            return marker.Pack(packet, resolvedLights.Sources);
         }
-        packet->Atmosphere = atmosphere;
-        atmosphere = {};
-        return std::as_bytes(std::span(packet.get(), 1));
+        catch (const std::bad_alloc&)
+        {
+            return bytes;
+        }
     }
 
     void Effects::Capture(bool actorsReady)
@@ -265,12 +330,8 @@ namespace graphics::scene
         if (live)
             submittedActors = frame;
         Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
-        if (shading.CollectLights())
-        {
-            marker.Atmosphere.Lights = enabled;
-            enabled.Count = 0;
-        }
-        host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&marker, 1)));
+        host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
+        enabled.Sources.clear();
     }
 
     void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)
@@ -331,7 +392,7 @@ namespace graphics::scene
 
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
     {
-        if (!pass.BackBuffer || !pass.Depth || data.size() != sizeof(Marker))
+        if (!pass.BackBuffer || !pass.Depth || data.size() < sizeof(Marker) || (data.size() - sizeof(Marker)) % sizeof(Emitter))
             return;
         Marker marker = {};
         std::memcpy(&marker, data.data(), sizeof(marker));
@@ -366,6 +427,7 @@ namespace graphics::scene
         const auto lens = marker.Camera.Projection;
         marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
         marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
+        Marker::Unpack(data, playback);
         auto geometry = marker.Revision ? level.Get() : nullptr;
         if (geometry && geometry->Revision != marker.Revision)
             geometry.reset();
@@ -375,7 +437,7 @@ namespace graphics::scene
             {
                 if (!rasterizer)
                     rasterizer = std::make_unique<raster::Renderer>(*recording, directory / "raster");
-                rasterizer->Record(backend, *recording, pass, marker.Camera, marker.Shading, marker.Atmosphere, geometry.get());
+                rasterizer->Record(backend, *recording, pass, marker.Camera, marker.Shading, marker.Atmosphere, geometry.get(), playback);
                 shaded = pass.Frame;
             }
             catch (const std::exception& error)
@@ -391,7 +453,7 @@ namespace graphics::scene
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
-            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, marker.Atmosphere.Lights);
+            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, playback);
             traced = pass.Frame;
         }
         catch (const std::exception& e)

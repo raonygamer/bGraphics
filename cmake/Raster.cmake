@@ -1,7 +1,7 @@
 set(raster "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/raster")
 set(raster_bin "${package}/assets/shaders/raster")
 file(MAKE_DIRECTORY "${raster_bin}")
-file(GLOB raster_headers CONFIGURE_DEPENDS "${raster}/*.hlsli" "${raster}/Surface.hlsl")
+file(GLOB raster_headers CONFIGURE_DEPENDS "${raster}/../Emitters.hlsli" "${raster}/*.hlsli" "${raster}/Surface.hlsl")
 function(raster_program name stage source entry)
     set(output "${raster_bin}/${name}.spv")
     add_custom_command(OUTPUT "${output}"

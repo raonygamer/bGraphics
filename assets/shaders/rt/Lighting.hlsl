@@ -1,4 +1,5 @@
 #include "Lighting.hlsli"
+#include "../Emitters.hlsli"
 #include "Rays.hlsli"
 #include "Surface.hlsli"
 #include "Mesh.hlsli"
@@ -51,7 +52,33 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     return weight;
 }
 
-float3 local(float3 origin, float3 normal, Emitter source)
+// Symmetric samples on the projected source disk. Keep them fixed in the world
+// so neither camera motion nor the temporal integration sequence moves an edge.
+float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius)
+{
+    if (radius < .04)
+        return visible(origin, direction, max(.003, distance - .04)) ? 1 : 0;
+    float3 tangent = normalize(cross(direction, abs(direction.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
+    float3 bitangent = cross(direction, tangent);
+    static const float2 offsets[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
+    uint pairs = Trace.z + 1;
+    float light = 0;
+    for (uint i = 0; i < pairs; ++i)
+    {
+        float3 shift = (offsets[i].x * tangent + offsets[i].y * bitangent) * min(radius, distance);
+        for (uint side = 0; side < 2; ++side)
+        {
+            float3 delta = direction * distance + (side ? shift : -shift);
+            float lengthToSample = length(delta);
+            float3 ray = delta / lengthToSample;
+            if (dot(normal, ray) > 0 && visible(origin, ray, max(.003, lengthToSample - .04)))
+                light += 1;
+        }
+    }
+    return light / (2 * pairs);
+}
+
+float3 local(float3 origin, float3 normal, Emitter source, bool direct)
 {
     float3 direction;
     float distance;
@@ -59,16 +86,17 @@ float3 local(float3 origin, float3 normal, Emitter source)
     weight *= saturate(dot(normal, direction));
     if (weight < .001)
         return 0;
-    if (!visible(origin, direction, max(.003, distance - .04)))
-        return 0;
-    return source.colour.rgb * weight;
+    float radius = direct && source.cone.w <= -1 ? source.colour.w : 0;
+    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, radius));
 }
 
-float3 nearby(float3 origin, float3 normal)
+float3 nearby(float3 origin, float3 normal, bool direct)
 {
     float3 sum = 0;
-    for (uint i = 0; i < Counts.x; ++i)
-        sum += local(origin, normal, Lights[i]);
+    uint cursor = 0;
+    Emitter source;
+    while (nextEmitter(cursor, Counts.x, origin, origin, source))
+        sum += local(origin, normal, source, direct);
     return sum;
 }
 
@@ -110,7 +138,7 @@ float3 bounce(float3 origin, float3 direction)
         }
     }
     const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
-    float3 incident = nearby(hit, normal);
+    float3 incident = nearby(hit, normal, false);
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
         incident += Tint.rgb * (cosine * Tint.w);
@@ -124,10 +152,11 @@ bool changed(float3 start, float3 end, float reach)
     const float inv = rcp(max(dot(delta, delta), .00001));
     for (uint i = 0; i < Counts.y; ++i)
     {
-        const float3 centre = Changes[i].xyz;
+        const float4 change = asfloat(emitters.Load4(Counts.x * 64 + i * 16));
+        const float3 centre = change.xyz;
         const float3 offset = centre - start;
         const float3 nearest = offset - delta * saturate(dot(offset, delta) * inv);
-        const float radius = Changes[i].w + reach;
+        const float radius = change.w + reach;
         if (dot(nearest, nearest) <= radius * radius)
             return true;
     }
@@ -146,11 +175,12 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     const float3 near = min(entry, exit), far = max(entry, exit);
     if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
         return true;
-    for (uint i = 0; i < Counts.x; ++i)
+    uint cursor = 0;
+    Emitter source;
+    while (nextEmitter(cursor, Counts.x, a, b, source))
     {
-        const float4 source = Lights[i].position;
-        const float3 delta = clamp(source.xyz, a, b) - source.xyz;
-        if (dot(delta, delta) <= source.w * source.w && all(max(b, source.xyz) >= low.xyz) && all(min(a, source.xyz) <= high.xyz))
+        const float radius = source.cone.w <= -1 ? source.colour.w : 0;
+        if (all(max(b, source.position.xyz + radius) >= low.xyz) && all(min(a, source.position.xyz - radius) <= high.xyz))
             return true;
     }
     return false;
@@ -180,16 +210,18 @@ float3 scattering(float3 start, float3 end)
     const float3 direction = delta / max(distance, .0001);
     float3 result = 0;
     // Integrate in the part of the ray inside each sphere, including very short intervals.
-    for (uint j = 0; j < Counts.x; ++j)
+    uint cursor = 0;
+    Emitter source;
+    while (nextEmitter(cursor, Counts.x, min(start,end), max(start,end), source))
     {
-        const Emitter source = Lights[j];
         // Directed projectors belong to the shafts pass. Isotropic fires and
         // bulbs contribute independently to volumetric lighting.
         if (source.cone.w > -1 ? !Air.y : !Air.x)
             continue;
         const float3 offset = source.position.xyz - start;
         const float along = dot(offset, direction);
-        const float radial = max(0, dot(offset, offset) - along * along);
+        const float3 perpendicular = offset - along * direction;
+        const float radial = dot(perpendicular, perpendicular);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
         const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
         if (hi <= lo)
@@ -229,10 +261,10 @@ float3 scattering(float3 start, float3 end)
             const float3 toLight = source.position.xyz - p;
             const float range = length(toLight);
             if (range <= .04 || visible(p, toLight / max(range, .001), max(.003, range - .04)))
-                result += source.colour.rgb * (energy * (b - a) * (source.cone.w > -1 ? .005 : .0015));
+                result += source.colour.rgb * (energy * (b - a) * (source.cone.w > -1 ? .001 : .00075));
         }
     }
-    return min(result, .6);
+    return result / (1 + 3 * max(result.r, max(result.g, result.b)));
 }
 
 float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility, out float3 direct)
@@ -246,7 +278,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out f
     {
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
-        direct = nearby(origin, normal) * fade;
+        direct = nearby(origin, normal, true) * fade;
     }
     if (Trace.y)
     {

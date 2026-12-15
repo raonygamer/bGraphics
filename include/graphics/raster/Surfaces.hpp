@@ -44,7 +44,7 @@ namespace graphics::raster
         /// @param view Camera data ahead of the draw list.
         void Begin(View view) noexcept;
         /// @param lights Shader slots at the first-person boundary.
-        void Illuminate(LightSet& lights) noexcept;
+        void Illuminate(LightSet& lights);
         /// @param registers State of the texture units and input streams.
         /// @param key Combiner configuration after texture binding.
         /// @param draw Command receiving the substituted program and constants.

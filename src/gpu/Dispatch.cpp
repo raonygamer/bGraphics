@@ -21,7 +21,7 @@ namespace graphics::gpu
         samplerIndex(linear)
     {
         for (auto& frame : frames)
-            frame.Constants.Create(device, Capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+            frame.Constants.Create(device, Capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         const VkSamplerCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = VK_LOD_CLAMP_NONE };
         Check(vkCreateSampler(owner, &info, nullptr, &sampler), "vkCreateSampler");
     }

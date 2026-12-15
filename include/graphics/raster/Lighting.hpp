@@ -10,7 +10,6 @@ namespace graphics::raster
     {
         using Vector = scene::Camera::Vector;   ///< HLSL float4.
         using Rows = std::array<Vector, 6>;     ///< Light-space projection rows for two cascades.
-        using Lights = std::array<Vector, 8>;   ///< One record per selected point or spot.
         Vector Lens = {};                       ///< Inverse scales and centre offset.
         Vector Depth = {};                      ///< Perspective depth numerator and bias.
         Vector Viewport = {};                   ///< Origin and dimensions.
@@ -27,10 +26,7 @@ namespace graphics::raster
         Vector Quality = {};                    ///< Reflection and bounce sampling.
         std::array<Vector, 16> Directions = {}; ///< Packed pairs of diffuse tap directions.
         Vector Local = {};                      ///< Count, intensity, fog and dithering.
-        Lights Positions = {};                  ///< View positions and radii.
-        Lights Colours = {};                    ///< RGB and exponent.
-        Lights Cones = {};                      ///< Direction and outer angle cosine.
-        Lights Attenuation = {};                ///< Falloff and inner angle cosine.
+        scene::Camera::Matrix World;            ///< View to world for local light queries.
         Vector Volume = {};                     ///< Reduced extent and mapping to output.
         /// @param camera View for the current scene.
         /// @param options Selected raster settings.
@@ -49,17 +45,15 @@ namespace graphics::raster
 
         /// @param camera Scene transform.
         /// @param geometry Units in view, when available.
-        /// @param lights Local emitters to supplement with fixtures, or null for directional light alone.
         /// @return The nearest celestial emitter, falling back to the original outdoor lighting.
-        static Sun Resolve(const scene::Camera& camera, const scene::Geometry* geometry, LightSet* lights);
+        static Sun Resolve(const scene::Camera& camera, const scene::Geometry* geometry);
 
         /// @param camera Scene transform.
         /// @param options User-selected distance and resolution.
         /// @param geometry Active level units, if already loaded.
-        /// @param lights Lights from the draw stream, before level fixtures.
         /// @return Corresponding world-space to light-space projections.
-        Rows Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry, LightSet lights = {});
+        Rows Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry);
     };
 
-    static_assert(sizeof(Lighting) == 69 * 16);
+    static_assert(sizeof(Lighting) == 41 * 16);
 }

@@ -1,5 +1,7 @@
 #pragma once
+
 #include <graphics/gpu/Dispatch.hpp>
+#include <graphics/gpu/LightBuffer.hpp>
 #include <graphics/raster/Options.hpp>
 #include <graphics/raster/Shadows.hpp>
 
@@ -25,17 +27,19 @@ namespace graphics::raster
         /// @param atmosphere Scene parameters and mask availability captured at submission.
         /// @param camera Lens including the active sampling offset.
         /// @param options Current configuration.
-        void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry);
+        /// @param lights Dynamic world emitters.
+        void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights);
 
     private:
         std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
         struct Targets;
-        std::filesystem::path path;                    ///< Packaged material shaders.
-        gpu::Device device;                            ///< Allocation and format limits.
-        std::unique_ptr<Shadows> shadows;              ///< Optional directional program.
-        bool fallback = false;                         ///< Use contact shadows on devices without layered depth support.
-        gpu::Dispatch programs;                        ///< Cached programs and per-frame descriptors.
-        std::shared_ptr<Targets> active;               ///< Current resolution.
-        std::vector<std::shared_ptr<Targets>> pending; ///< Frames retaining images across resolution changes.
+        std::filesystem::path path;                              ///< Packaged material shaders.
+        gpu::Device device;                                      ///< Allocation and format limits.
+        std::unique_ptr<Shadows> shadows;                        ///< Optional directional program.
+        bool fallback = false;                                   ///< Use contact shadows on devices without layered depth support.
+        std::vector<std::unique_ptr<gpu::LightBuffer>> emitters; ///< Per-slot light records.
+        gpu::Dispatch programs;                                  ///< Cached programs and per-frame descriptors.
+        std::shared_ptr<Targets> active;                         ///< Current resolution.
+        std::vector<std::shared_ptr<Targets>> pending;           ///< Frames retaining images across resolution changes.
     };
 }

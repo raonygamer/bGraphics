@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <foundry/debug/CollisionScene.hpp>
+#include <graphics/scene/Emitter.hpp>
 #include <graphics/scene/Mesh.hpp>
 
 namespace graphics::scene
@@ -10,6 +11,7 @@ namespace graphics::scene
     struct Geometry
     {
         std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
+        std::vector<Emitter> Lights;                      ///< Static light tree shared by shader passes.
         std::uint64_t Revision = 0;                       ///< Changes only as units stream in or out.
     };
 

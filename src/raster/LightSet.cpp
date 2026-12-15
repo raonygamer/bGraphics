@@ -6,23 +6,7 @@
 
 namespace graphics::raster
 {
-    namespace
-    {
-        /// @param camera Current eye transform.
-        /// @param value World coordinates.
-        /// @param translate Whether to apply camera translation.
-        /// @return Eye coordinates without a fourth component.
-        LightSet::Vector Transform(const scene::Camera& camera, const float* value, bool translate)
-        {
-            const auto& m = camera.WorldToView;
-            LightSet::Vector result = {};
-            for (int i = 0; i < 3; ++i)
-                result[i] = value[0] * m[0][i] + value[1] * m[1][i] + value[2] * m[2][i] + (translate ? m[3][i] : 0);
-            return result;
-        }
-    }
-
-    void LightSet::Insert(Source source, float weight) noexcept
+    void LightSet::Insert(scene::Emitter source)
     {
         const auto& p = source.Position;
         const auto finite = [](float v)
@@ -33,76 +17,59 @@ namespace graphics::raster
             return;
         if (source.Shape[0] + source.Shape[1] + source.Shape[2] <= 0)
             source.Shape = { 1, 0, 5 / (p[3] * p[3]), 1 };
-        source.Score = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) / std::max(1.f, weight);
-        if (!finite(source.Score))
-            return;
-        unsigned next = 0;
-        while (next < Count && Sources[next].Score <= source.Score)
+        if (!std::ranges::contains(Sources, source))
+            Sources.push_back(source);
+    }
+
+    void LightSet::Add(const Vector& p, const Vector& tint)
+    {
+        // The fire already accounts for the plume. Preserve a brighter, short-lived blast at the same site.
+        const auto brightness = std::max({ tint[0], tint[1], tint[2] }) * tint[3];
+        for (const auto& flame : Sources)
         {
-            const auto& old = Sources[next];
-            if (old.Position == p && old.Colour == source.Colour && old.Cone == source.Cone && old.Shape == source.Shape)
+            if (flame.Cone[3] != scene::Emitter::Fire || brightness > 1.4f * flame.Colour[0])
+                continue;
+            const float x = p[0] - flame.Position[0], y = p[1] - flame.Position[1], z = p[2] - flame.Position[2];
+            const float height = std::clamp(y, 0.f, flame.Position[3] * .55f);
+            const float width = .2f * flame.Position[3];
+            if (x * x + y * y + z * z + height * (height - 2 * y) < width * width)
                 return;
-            ++next;
         }
-        if (next == Sources.size())
-            return;
-        if (Count < Sources.size())
-            ++Count;
-        for (auto i = Count - 1; i > next; --i)
-            Sources[i] = Sources[i - 1];
-        Sources[next] = source;
+        const float radius = brightness >= .8f ? std::min(.6f, p[3] * p[3] * .01f) : 0;
+        Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } });
     }
 
-    void LightSet::Add(const scene::Camera& camera, const Vector& point, const Vector& tint) noexcept
+    void LightSet::AddFire(Vector origin, bool small)
     {
-        auto p = Transform(camera, point.data(), true);
-        p[3] = point[3];
-        if (p[2] + p[3] <= 0)
-            return;
-        Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], 1 } }, tint[3]);
+        const float scale = small ? .5f : 1.f;
+        origin[1] += .2f * scale;
+        scene::Emitter fire;
+        fire.Cone[3] = scene::Emitter::Fire;
+        fire.Position = origin;
+        fire.Position[3] = 8.f * scale;
+        fire.Colour = { 1.16f * scale, .70f * scale, .40f * scale, .52f * scale };
+        Insert(fire);
     }
 
-    void LightSet::Add(const scene::Camera& camera, const scene::Fixture& fixture) noexcept
-    {
-        Source source = {};
-        auto& p = source.Position;
-        p = Transform(camera, fixture.Position.data(), true);
-        p[3] = fixture.Range;
-        if (p[2] + p[3] <= 0 || p[2] > 100)
-            return;
-        for (unsigned i = 0; i < 3; ++i)
-            source.Colour[i] = fixture.Colour[i];
-        source.Colour[3] = 1;
-        if (fixture.Axis != scene::Fixture::Point{})
-        {
-            source.Cone = Transform(camera, fixture.Axis.data(), false);
-            source.Cone[3] = .36f;
-            source.Shape = { 1, 0, 5 / (p[3] * p[3]), .83f };
-        }
-        Insert(source, 1);
-    }
-
-    void LightSet::Add(const scene::Camera& camera, const runner::d3d::layout::Light& light) noexcept
+    void LightSet::Add(const runner::d3d::layout::Light& light)
     {
         constexpr unsigned Point = 1, Spot = 2;
         if ((light.Type != Point && light.Type != Spot) || !std::isfinite(light.Range))
             return;
-        Source source = {};
-        source.Position = Transform(camera, light.Position.data(), true);
+        scene::Emitter source = {};
+        std::copy_n(light.Position.begin(), 3, source.Position.begin());
         source.Position[3] = std::min(light.Range, 30.f);
-        if (source.Position[2] + light.Range <= 0)
-            return;
         for (int i = 0; i < 3; ++i)
         {
             source.Colour[i] = std::max(light.Diffuse[i], 0.f);
             source.Shape[i] = std::max(light.Attenuation[i], 0.f);
         }
-        source.Colour[3] = std::max(light.Falloff, .01f);
+        source.Colour[3] = light.Type == Spot ? std::max(light.Falloff, .01f) : 0;
         source.Shape[3] = std::cos(light.Theta * .5f);
         if (light.Type == Spot)
         {
             auto& axis = source.Cone;
-            axis = Transform(camera, light.Direction.data(), false);
+            std::copy_n(light.Direction.begin(), 3, axis.begin());
             const auto length = std::hypot(axis[0], axis[1], axis[2]);
             axis[3] = std::cos(light.Phi * .5f);
             if (!(length >= 1e-6f) || source.Shape[3] < axis[3])
@@ -110,6 +77,6 @@ namespace graphics::raster
             for (int i = 0; i < 3; ++i)
                 axis[i] /= length;
         }
-        Insert(source, 1);
+        Insert(source);
     }
 }

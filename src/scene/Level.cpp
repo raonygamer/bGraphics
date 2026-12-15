@@ -112,7 +112,18 @@ namespace graphics::scene
         if (changed)
         {
             ++current.Revision;
-            published.store(std::make_shared<const Geometry>(current));
+            auto snapshot = std::make_shared<Geometry>(current);
+            if (lights)
+            {
+                std::vector<Fixture> fixtures;
+                for (const auto& unit : current.Units)
+                    if (unit)
+                        for (const auto& fixture : unit->Fixtures)
+                            fixture.Add(fixtures);
+                snapshot->Lights.reserve(fixtures.size() * 2);
+                Emitter::Build(fixtures, snapshot->Lights);
+            }
+            published.store(std::move(snapshot));
         }
         return current.Revision;
     }

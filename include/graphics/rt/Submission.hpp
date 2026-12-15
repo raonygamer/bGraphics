@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/gpu/LightBuffer.hpp>
+
 #include <graphics/rt/LiveScene.hpp>
 #include <graphics/rt/Programs.hpp>
 
@@ -48,7 +50,8 @@ namespace graphics::rt
         std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
         std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
         static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
-        static constexpr std::uint32_t LightingBytes = 2048;  ///< Space for emitters and dynamic bounds.
+        static constexpr std::uint32_t LightingBytes = 256;   ///< Space for emitters and dynamic bounds.
+        std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.

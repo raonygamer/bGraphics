@@ -66,8 +66,7 @@ namespace graphics::scene
                     other = *this;
                 return;
             }
-        if (lights.size() < 512)
-            lights.push_back(*this);
+        lights.push_back(*this);
     }
 
     bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output)
@@ -164,7 +163,7 @@ namespace graphics::scene
             // Broad apertures and long sky streaks carry no local light. A compact
             // bright end also identifies portable floodlights in the static mesh.
             const bool projector = directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
-            if (!model && size > 1.25f && !projector)
+            if (size > 1.25f && !projector && !(model && directed))
                 continue;
             if (directed)
             {

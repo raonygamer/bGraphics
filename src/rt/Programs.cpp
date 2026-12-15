@@ -8,7 +8,7 @@ namespace graphics::rt
         owner(device),
         directory(std::move(path))
     {
-        std::array<VkDescriptorSetLayoutBinding, 17> entries = {};
+        std::array<VkDescriptorSetLayoutBinding, 18> entries = {};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
             auto& entry = entries[i];

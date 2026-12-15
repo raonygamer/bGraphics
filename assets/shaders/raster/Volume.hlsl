@@ -56,8 +56,13 @@ float4 volume_integrate(float4 position) {
     }
     // Integrate each small light volume at four positions along its sphere chord.
     // Bounds eliminate lights that cannot intersect this camera ray.
-    if(local_settings.z>0) [loop]for(uint light=0;light<uint(local_settings.x);++light) {
-        float3 center=local_position[light].xyz;float radius=local_position[light].w;
+    const float3 startWorld = viewToWorld[3].xyz;
+    const float3 endWorld = mul(float4(direction*distance,1),viewToWorld).xyz;
+    uint cursor = 0;
+    Emitter light;
+    if(local_settings.z>0) while(nextEmitter(cursor,uint(local_settings.x),min(startWorld,endWorld),max(startWorld,endWorld),light)) {
+        toEye(light);
+        float3 center=light.position.xyz;float radius=light.position.w;
         float closest=dot(center,direction),perpendicular=dot(center,center)-closest*closest;
         if(perpendicular>=radius*radius)continue;
         float half_chord=sqrt(max(0,radius*radius-perpendicular));
@@ -68,10 +73,10 @@ float4 volume_integrate(float4 position) {
             float t=lerp(start,end,(tap+.5)/4),r2;
             float3 sample=direction*t,delta=sample-center;r2=dot(delta,delta);
             float window=saturate(1-r2/(radius*radius));
-            float attenuation=1/max(.01,local_shape[light].x+local_shape[light].y*sqrt(r2)+local_shape[light].z*r2);
+            float attenuation=1/max(.01,light.shape.x+light.shape.y*sqrt(r2)+light.shape.z*r2);
             energy+=window*window*attenuation*LocalCone(light,sample)*LocalVisibility(sample,center)*exp(-.015*t);
         }
-        radiance+=local_color[light].rgb*(energy*(end-start)*shadowconfig.z*.2*local_settings.y*local_settings.z);
+        radiance+=light.colour.rgb*(energy*(end-start)*shadowconfig.z*.2*local_settings.y*local_settings.z);
     }
     float luminance=dot(radiance,float3(.2126,.7152,.0722));
     radiance=lerp(luminance.xxx,radiance,fxsettings.x);

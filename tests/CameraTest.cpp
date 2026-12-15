@@ -71,9 +71,10 @@ int main()
     unit->Fixtures.push_back({ { 6, 2, 4 }, { 1, .82f, .58f } });
     Geometry geometry = {};
     geometry.Units[0] = unit;
+    graphics::scene::Emitter::Build(unit->Fixtures, geometry.Lights);
     Lighting lighting(*camera, options, {}, 641, 481);
     const auto matrices = lighting.Illuminate(*camera, options, &geometry);
-    if (lighting.Volume[0] != 321 || lighting.Volume[1] != 241 || lighting.Local[0] != 1 || lighting.Positions[0][2] != 3 || lighting.Colour[2] <= lighting.Colour[0])
+    if (lighting.Volume[0] != 321 || lighting.Volume[1] != 241 || lighting.World != camera->ViewToWorld || geometry.Lights.size() != 1 || geometry.Lights.front().Position[2] != 4 || lighting.Colour[2] <= lighting.Colour[0])
         return 10;
     // Project the same point through the shadow caster and receiver paths.
     for (unsigned i = 0; i < matrices.size(); ++i)

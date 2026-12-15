@@ -106,9 +106,10 @@ namespace graphics::raster
         for (unsigned start = 0; start < draw.Count; start += 6)
         {
             Vector centre = {}, colour = {};
-            Vector lo = { INFINITY, INFINITY, INFINITY }, hi = { -INFINITY, -INFINITY, -INFINITY };
+            Vector corner = {};
+            float diagonal = 0;
             bool valid = true;
-            for (unsigned i = 0; i < 6; ++i)
+            for (unsigned i : { 0u, 1u, 2u, 5u })
             {
                 std::uint32_t index;
                 std::memcpy(&index, draw.Indices.data() + (start + i) * sizeof(index), sizeof(index));
@@ -130,9 +131,11 @@ namespace graphics::raster
                 for (int j = 0; j < 3; ++j)
                 {
                     const float value = m[0][j] * x + m[1][j] * y + m[2][j] * z + m[3][j];
-                    centre[j] += value / 6;
-                    lo[j] = std::min(lo[j], value);
-                    hi[j] = std::max(hi[j], value);
+                    centre[j] += value * .25f;
+                    if (i == 0)
+                        corner[j] = value;
+                    else if (i == 2)
+                        diagonal += (corner[j] - value) * (corner[j] - value);
                 }
                 colour[0] += float((v.Tint >> 16) & 255);
                 colour[1] += float((v.Tint >> 8) & 255);
@@ -141,25 +144,22 @@ namespace graphics::raster
             }
             if (!valid)
                 continue;
-            float diagonal = 0;
-            for (int i = 0; i < 3; ++i)
-                diagonal += (hi[i] - lo[i]) * (hi[i] - lo[i]);
             if (!(diagonal >= .015f * .015f && diagonal <= 400))
                 continue;
             const float size = std::sqrt(std::sqrt(diagonal));
             centre[3] = std::clamp(size * 5, 1.f, 18.f);
             for (int i = 0; i < 4; ++i)
-                colour[i] *= sample[i] / (6 * 255);
+                colour[i] *= sample[i] / (4 * 255);
             colour[3] = std::clamp(colour[3] * size * 12, 0.f, 4.f);
             tracker.Observe(centre, colour);
         }
     }
 
-    void ParticleLighting::Resolve(const scene::Camera& camera, LightSet& lights) noexcept
+    void ParticleLighting::Resolve(LightSet& lights)
     {
         const auto now = Clock::now();
         const float seconds = last == Clock::time_point{} ? 1.f / 60 : std::chrono::duration<float>(now - last).count();
         last = now;
-        tracker.Resolve(seconds, camera, lights);
+        tracker.Resolve(seconds, lights);
     }
 }

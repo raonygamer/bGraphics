@@ -109,10 +109,10 @@ namespace graphics::raster
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
     }
 
-    void Surfaces::Illuminate(LightSet& lights) noexcept
+    void Surfaces::Illuminate(LightSet& lights)
     {
         if (emitters && frame == renderer.GetFrameIndex())
-            emitters->Resolve(active.Camera, lights);
+            emitters->Resolve(lights);
     }
 
     void Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level) noexcept

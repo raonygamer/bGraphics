@@ -14,9 +14,8 @@ namespace graphics::raster
         /// @param tint Colour and intensity of this observation.
         void Observe(Vector position, Vector tint) noexcept;
         /// @param seconds Real time since the last camera.
-        /// @param camera Scene receiving the lights.
         /// @param lights Selected light volumes for this view.
-        void Resolve(float seconds, const scene::Camera& camera, LightSet& lights) noexcept;
+        void Resolve(float seconds, LightSet& lights);
         /// Discard live and pending observations at a camera discontinuity.
         void Reset() noexcept;
 
@@ -47,10 +46,9 @@ namespace graphics::raster
             float Rise = 0;        ///< Seconds since the onset of the burst.
 
             /// @param seconds Time elapsed between observations.
-            /// @param camera Current view.
             /// @param lights Lights selected for both direct and scattered contributions.
             /// @return False once the light has faded out.
-            bool Advance(float seconds, const scene::Camera& camera, LightSet& lights) noexcept;
+            bool Advance(float seconds, LightSet& lights);
         };
 
         std::array<Emitter, 128> clusters; ///< Observations since the previous world pass.

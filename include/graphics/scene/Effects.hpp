@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundry/GPointer.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/raster/Options.hpp>
 #include <graphics/rt/Options.hpp>
@@ -11,6 +12,11 @@
 
 #include <atomic>
 #include <filesystem>
+
+namespace black
+{
+    struct ParticleSystem;
+}
 
 namespace foundry
 {
@@ -121,7 +127,7 @@ namespace graphics::scene
         std::span<const std::byte> RecordMarker(std::span<const std::byte> bytes) noexcept override;
         std::unique_ptr<raster::Surfaces> surfaces; ///< Materials owned for the recording lifetime.
         raster::Environment atmosphere;             ///< GPU-thread observations since the previous marker.
-        std::unique_ptr<Marker> packet;             ///< Storage for a completed marker until the renderer copies it.
+        std::vector<std::byte> packet;              ///< Storage for a completed marker until the renderer copies it.
         bool foreground = false;                    ///< Recording the viewmodel list, independent of world list order.
         bool observing = false;                     ///< Owns the GPU scene observer slot.
         /// @param actorsReady Whether all world actors have contributed to the depth target.
@@ -141,29 +147,32 @@ namespace graphics::scene
         /// Stops issuing temporal samples after a device failure.
         /// @param error Failure reported by the effect.
         void DisableReconstruction(const std::exception& error);
-        runner::Context& host;                        ///< Owns the guest and recording threads.
-        std::optional<scene::Camera> lightCamera;     ///< Set only for a world list collecting title lights.
-        raster::LightSet resolvedLights;              ///< Same light snapshot for both boundaries of a recorded frame.
-        std::uint64_t resolvedFrame = UINT64_MAX;     ///< Recording frame owning the resolved lights.
-        raster::LightSet enabled;                     ///< Closest active lights before the first-person pass.
-        raster::Options shading;                      ///< Current raster settings.
-        std::unique_ptr<raster::Renderer> rasterizer; ///< Device resources for screen effects.
-        std::uint64_t shaded = UINT64_MAX;            ///< Last frame with raster enhancements.
-        std::atomic<bool> rasterFailed = { false };   ///< Raster programs failed to initialize.
-        scene::Level level;                           ///< Checked snapshots of the two streaming slots.
-        std::filesystem::path directory;              ///< Packaged shader modules.
-        fsr::Options reconstruction;                  ///< Temporal settings captured with the next camera.
-        std::unique_ptr<fsr::Upscaler> upscaler;      ///< Playback state for the active frame slots.
-        std::atomic<bool> unavailable = { false };    ///< Reconstruction failure on this device.
-        std::atomic<bool> tracing = { false };        ///< Retain programs during pauses only while queries are enabled.
-        rt::Options requested;                        ///< Settings on the title thread.
-        std::uint32_t submittedActors = UINT32_MAX;   ///< Last title tick with a completed actor list.
-        std::uint32_t submitted = UINT32_MAX;         ///< Last title tick submitted.
-        std::uint64_t reconstructed = UINT64_MAX;     ///< Last frame with temporal reconstruction requested.
-        std::uint64_t traced = UINT64_MAX;            ///< Last frame using the acceleration structures.
-        std::uint64_t drawn = UINT64_MAX;             ///< Last frame accepted during playback.
-        bool listening = false;                       ///< Observer and game hook installed.
-        std::atomic<bool> failed = { false };         ///< Permanent GPU initialization failure.
-        std::unique_ptr<rt::Renderer> renderer;       ///< Device state only used during playback.
+        runner::Context& host;                                                       ///< Owns the guest and recording threads.
+        foundry::GPointer<foundry::GPointer<const black::ParticleSystem>> particles; ///< Slot loaded by the effects update.
+        bool collecting = false;                                                     ///< Inside the draw list that submits title lights.
+        std::vector<std::byte> outgoing;                                             ///< Marker followed by active title emitters.
+        raster::LightSet playback;                                                   ///< Render thread copy of the current dynamic lights.
+        raster::LightSet resolvedLights;                                             ///< Same light snapshot for both boundaries of a recorded frame.
+        std::uint64_t resolvedFrame = UINT64_MAX;                                    ///< Recording frame owning the resolved lights.
+        raster::LightSet enabled;                                                    ///< Active lights before the first-person pass.
+        raster::Options shading;                                                     ///< Current raster settings.
+        std::unique_ptr<raster::Renderer> rasterizer;                                ///< Device resources for screen effects.
+        std::uint64_t shaded = UINT64_MAX;                                           ///< Last frame with raster enhancements.
+        std::atomic<bool> rasterFailed = { false };                                  ///< Raster programs failed to initialize.
+        scene::Level level;                                                          ///< Checked snapshots of the two streaming slots.
+        std::filesystem::path directory;                                             ///< Packaged shader modules.
+        fsr::Options reconstruction;                                                 ///< Temporal settings captured with the next camera.
+        std::unique_ptr<fsr::Upscaler> upscaler;                                     ///< Playback state for the active frame slots.
+        std::atomic<bool> unavailable = { false };                                   ///< Reconstruction failure on this device.
+        std::atomic<bool> tracing = { false };                                       ///< Retain programs during pauses only while queries are enabled.
+        rt::Options requested;                                                       ///< Settings on the title thread.
+        std::uint32_t submittedActors = UINT32_MAX;                                  ///< Last title tick with a completed actor list.
+        std::uint32_t submitted = UINT32_MAX;                                        ///< Last title tick submitted.
+        std::uint64_t reconstructed = UINT64_MAX;                                    ///< Last frame with temporal reconstruction requested.
+        std::uint64_t traced = UINT64_MAX;                                           ///< Last frame using the acceleration structures.
+        std::uint64_t drawn = UINT64_MAX;                                            ///< Last frame accepted during playback.
+        bool listening = false;                                                      ///< Observer and game hook installed.
+        std::atomic<bool> failed = { false };                                        ///< Permanent GPU initialization failure.
+        std::unique_ptr<rt::Renderer> renderer;                                      ///< Device state only used during playback.
     };
 }

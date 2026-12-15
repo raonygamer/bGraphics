@@ -43,20 +43,22 @@ namespace graphics::rt
         /// @param data Resident meshes and light fixtures.
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
-        void Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, raster::LightSet lights, VkImageView mask);
-        std::shared_ptr<LightField> surface;     ///< Direct and indirect lighting history.
-        std::shared_ptr<LightField> air;         ///< Scattering history.
-        bool cacheFailed = false;                ///< Use full tracing after an allocation failure until the mode changes.
-        std::vector<scene::Instance> instances;  ///< Temporary snapshot taken before reconstruction consumes poses.
-        scene::Actors actors;                    ///< Reused CPU geometry and receiver cells.
-        std::shared_ptr<gpu::Buffer> visibility; ///< Static visibility for this exact world and radius.
-        float reach = 0;                         ///< Query distance used to populate the cache.
-        std::uint64_t revision = 0;              ///< Stream generation of cached samples.
-        std::uint32_t lastSlot = UINT32_MAX;     ///< Most recent use. Empty after its completion fence.
-        RayDevice device;                        ///< Dispatch functions and immutable limits.
-        Programs programs;                       ///< Lazily created pipelines.
-        std::deque<Submission> frames;           ///< Transient references retained until the renderer reuses that slot.
-        std::shared_ptr<World> world;            ///< Rebuilt only when a unit changes.
-        std::shared_ptr<Signals> targets;        ///< Reused frame history and working images.
+        void Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        std::vector<scene::Emitter> previousLights; ///< Live lights at the last lighting dispatch.
+        std::vector<scene::Camera::Vector> changes; ///< Influence spheres of changed sources.
+        std::shared_ptr<LightField> surface;        ///< Direct and indirect lighting history.
+        std::shared_ptr<LightField> air;            ///< Scattering history.
+        bool cacheFailed = false;                   ///< Use full tracing after an allocation failure until the mode changes.
+        std::vector<scene::Instance> instances;     ///< Temporary snapshot taken before reconstruction consumes poses.
+        scene::Actors actors;                       ///< Reused CPU geometry and receiver cells.
+        std::shared_ptr<gpu::Buffer> visibility;    ///< Static visibility for this exact world and radius.
+        float reach = 0;                            ///< Query distance used to populate the cache.
+        std::uint64_t revision = 0;                 ///< Stream generation of cached samples.
+        std::uint32_t lastSlot = UINT32_MAX;        ///< Most recent use. Empty after its completion fence.
+        RayDevice device;                           ///< Dispatch functions and immutable limits.
+        Programs programs;                          ///< Lazily created pipelines.
+        std::deque<Submission> frames;              ///< Transient references retained until the renderer reuses that slot.
+        std::shared_ptr<World> world;               ///< Rebuilt only when a unit changes.
+        std::shared_ptr<Signals> targets;           ///< Reused frame history and working images.
     };
 }

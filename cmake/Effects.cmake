@@ -19,7 +19,7 @@ if(NOT BGRAPHICS_DXC)
 endif()
 
 set(rt "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/rt")
-file(GLOB rt_headers CONFIGURE_DEPENDS "${rt}/*.hlsli")
+file(GLOB rt_headers CONFIGURE_DEPENDS "${rt}/../Emitters.hlsli" "${rt}/*.hlsli")
 file(MAKE_DIRECTORY "${package}/assets/shaders/rt")
 function(graphics_program name stage entry source)
     set(output "${package}/assets/shaders/rt/${name}.spv")

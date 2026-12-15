@@ -11,35 +11,13 @@ namespace graphics::rt
         using Vector = scene::Camera::Vector;       ///< Four packed shader components.
         using UInt4 = std::array<std::uint32_t, 4>; ///< Four packed unsigned integers.
 
-        /// One emitter in world space, independent of camera motion.
-        struct Emitter
-        {
-            Vector Position; ///< Centre and radius.
-            Vector Colour;   ///< RGB intensity and spot exponent.
-            Vector Cone;     ///< World direction and outer cosine.
-            Vector Shape;    ///< Attenuation and inner cosine.
-
-            /// @param other Previously visible source.
-            /// @return Whether receiver lighting can be reused within transform precision.
-            bool Matches(const Emitter& other) const
-            {
-                if (Colour != other.Colour || Shape != other.Shape)
-                    return false;
-                for (unsigned i = 0; i < 4; ++i)
-                    if (std::abs(Position[i] - other.Position[i]) > .001f || std::abs(Cone[i] - other.Cone[i]) > .0001f)
-                        return false;
-                return true;
-            }
-        };
-
         /// Direct inputs that can change without a streaming transition.
         struct Sources
         {
-            Vector Direction;              ///< Direction towards the sky emitter.
-            Vector Tint;                   ///< Sky emitter colour and intensity.
-            std::array<Emitter, 8> Lights; ///< Nearby point and spot lights.
-            Vector Minimum;                ///< Lower extent of animated geometry and presence flag.
-            Vector Maximum;                ///< Upper extent of animated geometry.
+            Vector Direction; ///< Direction towards the sky emitter.
+            Vector Tint;      ///< Sky emitter colour and intensity.
+            Vector Minimum;   ///< Lower extent of animated geometry and presence flag.
+            Vector Maximum;   ///< Upper extent of animated geometry.
         };
 
         /// Register b2 for both compute programs and their composites.
@@ -55,26 +33,9 @@ namespace graphics::rt
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
             UInt4 Air;                          ///< Local volume and directional shaft switches.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
-            std::array<Vector, 16> Changes;     ///< Old and new influence spheres for changed lights.
         };
 
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
-
-        /// @param view Camera carrying the original light.
-        /// @param vector View position or direction.
-        /// @param translate Include the camera origin for points.
-        /// @return World-space vector with its fourth component preserved.
-        Vector Transform(const scene::Camera& view, const Vector& vector, bool translate)
-        {
-            Vector result = vector;
-            for (unsigned axis = 0; axis < 3; ++axis)
-            {
-                result[axis] = translate ? view.ViewToWorld[3][axis] : 0.f;
-                for (unsigned i = 0; i < 3; ++i)
-                    result[axis] += vector[i] * view.ViewToWorld[i][axis];
-            }
-            return result;
-        }
 
         /// @param commands Queue recording containing adjacent lighting passes.
         void Order(VkCommandBuffer commands)
@@ -122,9 +83,9 @@ namespace graphics::rt
         }
     };
 
-    void Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, raster::LightSet lights, VkImageView mask)
+    void Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
-        const auto sun = raster::Lighting::Resolve(camera, &data, &lights);
+        const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
         auto& current = parameters.Current;
         current.Direction = sun.Direction;
@@ -135,14 +96,9 @@ namespace graphics::rt
             std::copy_n(actors.Maximum.begin(), 3, current.Maximum.begin());
             current.Minimum[3] = 1;
         }
-        for (unsigned i = 0; i < lights.Count; ++i)
-        {
-            const auto& source = lights.Sources[i];
-            current.Lights[i] = { Transform(camera, source.Position, true), source.Colour, Transform(camera, source.Cone, false), source.Shape };
-        }
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
         parameters.Air = { options.Volume, options.Shafts, actors.Wind, 0 };
-        parameters.Counts[0] = lights.Count;
+        changes.clear();
         for (unsigned i = 0; i < 2; ++i)
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
                 parameters.Counts[2 + i] = static_cast<unsigned>(mesh->Indices.size());
@@ -180,18 +136,23 @@ namespace graphics::rt
             parameters.PreviousLens = previous->Camera.Projection;
             parameters.OldMinimum = previous->Emitters.Minimum;
             parameters.OldMaximum = previous->Emitters.Maximum;
-            const auto changes = [&](const Sources& from, const Sources& to)
+            if (previousLights != lights.Sources)
             {
-                for (const auto& source : from.Lights)
-                    if (source.Position[3] > 0 && std::ranges::none_of(to.Lights, [&](const Emitter& other)
-                    {
-                        return source.Matches(other);
-                    }))
-                        parameters.Changes[parameters.Counts[1]++] = source.Position;
-            };
-            changes(previous->Emitters, current);
-            changes(current, previous->Emitters);
+                const auto collect = [&](const auto& from, const auto& to)
+                {
+                    for (const auto& source : from)
+                        if (!std::ranges::contains(to, source))
+                            changes.push_back(source.Position);
+                };
+                collect(previousLights, lights.Sources);
+                collect(lights.Sources, previousLights);
+            }
         }
+        if (!frame.Lights)
+            frame.Lights = std::make_unique<gpu::LightBuffer>();
+        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes);
+        parameters.Counts[1] = static_cast<unsigned>(changes.size());
+        previousLights = lights.Sources;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
         Order(pass.Commands);
         const auto integrate = [&](LightField& t, Stage trace, Stage apply)

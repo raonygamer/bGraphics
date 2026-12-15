@@ -1,4 +1,5 @@
 #include "View.hlsli"
+#include "../Emitters.hlsli"
 
 Texture2D<float4> scene_color : register(t3);
 
@@ -90,10 +91,14 @@ float LocalVisibility(float3 position,float3 source) {
     }
     return visibility;
 }
-float LocalCone(uint light,float3 position) {
-    if(local_direction[light].w<0)return 1;
-    float cosine=dot(normalize(position-local_position[light].xyz),local_direction[light].xyz);
-    return pow(saturate((cosine-local_direction[light].w)/max(.001,local_shape[light].w-local_direction[light].w)),max(.01,local_color[light].w));
+void toEye(inout Emitter light) {
+    light.position.xyz = mul((float3x3)viewToWorld,light.position.xyz-viewToWorld[3].xyz);
+    light.cone.xyz = mul((float3x3)viewToWorld,light.cone.xyz);
+}
+float LocalCone(Emitter light,float3 position) {
+    if(light.cone.w<0)return 1;
+    float cosine=dot(normalize(position-light.position.xyz),light.cone.xyz);
+    return pow(saturate((cosine-light.cone.w)/max(.001,light.shape.w-light.cone.w)),max(.01,light.colour.w));
 }
 float4 Surface(float4 pos : SV_Position) : SV_Target {
     int2 pixel = int2(pos.xy);
@@ -116,20 +121,22 @@ float4 Surface(float4 pos : SV_Position) : SV_Target {
     surface = surface && all(isfinite(p)) && all(isfinite(n));
     float3 value = original.rgb;
     if (surface) {
-        // The constant buffer holds eight lights. A statically bounded loop also compiles on legacy FXC.
-        [unroll] for(uint light=0;light<8;++light) {
-            if(light>=uint(local_settings.x)) break;
-            float3 delta=local_position[light].xyz-p;
-            float radius=local_position[light].w,distance2=dot(delta,delta);
+        const float3 world = mul(float4(p,1),viewToWorld).xyz;
+        uint cursor = 0;
+        Emitter light;
+        while (nextEmitter(cursor,uint(local_settings.x),world,world,light)) {
+            toEye(light);
+            float3 delta=light.position.xyz-p;
+            float radius=light.position.w,distance2=dot(delta,delta);
             if(distance2>=radius*radius) continue;
             float distance=sqrt(max(distance2,.0001));
             float3 toward=delta/distance;
             float diffuse=saturate(dot(n,toward));
             if(diffuse<=0)continue;
-            float visibility=LocalVisibility(p+n*.04,local_position[light].xyz);
+            float visibility=LocalVisibility(p+n*.04,light.position.xyz);
             float falloff=saturate(1-distance2/(radius*radius));
-            falloff=falloff*falloff/max(.01,local_shape[light].x+local_shape[light].y*distance+local_shape[light].z*distance2);
-            value+=original.rgb*local_color[light].rgb*(local_settings.y*diffuse*falloff*visibility*LocalCone(light,p));
+            falloff=falloff*falloff/max(.01,light.shape.x+light.shape.y*distance+light.shape.z*distance2);
+            value+=original.rgb*light.colour.rgb*(local_settings.y*diffuse*falloff*visibility*LocalCone(light,p));
         }
         float3 origin=p+n*.025;
         // The title has already shaded the surface. Apply the light's visibility

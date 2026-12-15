@@ -4,14 +4,10 @@
 
 #include <cmath>
 
-/// @return Zero if selection, spot cones, clustering and temporal response match the active view.
+/// @return Zero if world lights, spot cones, clustering and temporal response match the active view.
 int main()
 {
     using namespace graphics::raster;
-    graphics::scene::Camera camera = {};
-    for (int i = 0; i < 4; ++i)
-        camera.WorldToView[i][i] = 1;
-    camera.WorldToView[3][0] = -5;
     runner::d3d::layout::Light light = {};
     light.Type = 2;
     light.Diffuse = { 1, .5f, 0, 1 };
@@ -22,81 +18,84 @@ int main()
     light.Phi = .8f;
     light.Attenuation = { 1, 0, 2 };
     LightSet lights;
-    lights.Add(camera, light);
-    lights.Add(camera, light);
-    const auto& first = lights.Sources.front();
-    if (lights.Count != 1 || first.Position[0] != 0 || first.Position[3] != 30 || first.Cone[1] != 1 || std::abs(first.Cone[3] - std::cos(.4f)) > 1.e-5f || first.Shape[2] != 2)
+    lights.Add(light);
+    lights.Add(light);
+    const auto first = [&]() -> const graphics::scene::Emitter&
+    {
+        return lights.Sources.front();
+    };
+    if (lights.Sources.size() != 1 || first().Position[0] != 5 || first().Position[3] != 30 || first().Cone[1] != 1 || std::abs(first().Cone[3] - std::cos(.4f)) > 1.e-5f || first().Shape[2] != 2)
         return 1;
     light.Position[2] = 4;
     light.Phi = .1f;
-    lights.Add(camera, light);
+    lights.Add(light);
     light.Type = 3;
-    lights.Add(camera, light);
-    if (lights.Count != 1)
+    lights.Add(light);
+    if (lights.Sources.size() != 1)
         return 2;
     light.Type = 1;
     for (int i = 12; i > 0; --i)
     {
         light.Position[2] = float(i);
-        lights.Add(camera, light);
+        lights.Add(light);
     }
-    if (lights.Count != 8 || first.Position[2] != 1 || first.Cone[3] != -1 || lights.Sources.back().Position[2] != 7)
+    if (lights.Sources.size() != 13 || lights.Sources[1].Position[2] != 12 || lights.Sources[1].Cone[3] != -1 || lights.Sources.back().Position[2] != 1)
         return 3;
-    lights.Add(camera, { 5, 0, 1.5f, 1 }, { 1, 1, 0, 4 });
-    if (first.Colour[0] != 4 || first.Shape[2] != 5)
+    lights.Add({ 5, 0, 1.5f, 1 }, { 1, 1, 0, 4 });
+    if (lights.Sources.back().Colour[0] != 4 || lights.Sources.back().Shape[2] != 5)
         return 4;
 
     ParticleTracker tracker;
-    lights.Count = 0;
+    lights.Sources.clear();
     tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
     tracker.Observe({ 5.25f, 0, 3, 2 }, { 0, 1, 0, 1 });
-    tracker.Resolve(.016f, camera, lights);
-    if (lights.Count != 1 || first.Position[0] != .125f || first.Colour[0] != .5f || first.Colour[1] != .5f)
+    tracker.Resolve(.016f, lights);
+    if (lights.Sources.size() != 1 || first().Position[0] != 5.125f || first().Colour[0] != .5f || first().Colour[1] != .5f)
         return 5;
-    lights.Count = 0;
-    tracker.Resolve(.016f, camera, lights);
-    if (lights.Count)
+    lights.Sources.clear();
+    tracker.Resolve(.016f, lights);
+    if (lights.Sources.size())
         return 6;
     for (int frame = 0; frame < 3; ++frame)
     {
-        lights.Count = 0;
+        lights.Sources.clear();
         tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
-        tracker.Resolve(.016f, camera, lights);
+        tracker.Resolve(.016f, lights);
     }
-    lights.Count = 0;
-    tracker.Resolve(.06f, camera, lights);
-    if (lights.Count != 1 || std::abs(first.Colour[0] - std::exp(-1.f)) > 1.e-5f)
+    lights.Sources.clear();
+    tracker.Resolve(.06f, lights);
+    if (lights.Sources.size() != 1 || std::abs(first().Colour[0] - std::exp(-1.f)) > 1.e-5f)
         return 7;
-    lights.Count = 0;
-    tracker.Resolve(.1f, camera, lights);
-    if (lights.Count)
+    lights.Sources.clear();
+    tracker.Resolve(.1f, lights);
+    if (lights.Sources.size())
         return 8;
     tracker.Observe({ 5, 0, 3, 2 }, { 1, 1, 1, 1 });
     tracker.Reset();
-    tracker.Resolve(.016f, camera, lights);
-    if (lights.Count)
+    tracker.Resolve(.016f, lights);
+    if (lights.Sources.size())
         return 9;
 
     // A single bright observation grows even after the sprite disappears.
     const auto burst = [&](float seconds)
     {
-        lights.Count = 0;
-        tracker.Resolve(seconds, camera, lights);
-        return lights.Count ? first.Colour[0] : 0.f;
+        lights.Sources.clear();
+        tracker.Resolve(seconds, lights);
+        return lights.Sources.size() ? first().Colour[0] : 0.f;
     };
     tracker.Observe({ 5, 0, 3, 8 }, { 1, .5f, .2f, 3 });
     const auto onset = burst(.015f);
-    if (onset <= 0 || onset >= 1.5f || first.Position[3] >= 8.f)
+    if (onset <= 0 || onset >= 1.5f || first().Position[3] >= 8.f)
         return 10;
     const auto peak = burst(.06f);
-    if (std::abs(peak - 3.f) > 1.e-5f || first.Position[3] < 7.99f)
+    if (std::abs(peak - 3.f) > 1.e-5f || first().Position[3] < 7.99f)
         return 11;
     const auto tail = burst(.22f);
     if (std::abs(tail - peak * std::exp(-1.f)) > 1.e-5f)
         return 12;
     for (int frame = 0; frame < 5; ++frame)
         burst(.2f);
-    if (lights.Count)
+    if (lights.Sources.size())
         return 13;
     tracker.Observe({ 5, 0, 3, 8 }, { 1, .5f, .2f, 3 });
     float split = 0;
@@ -138,5 +137,48 @@ int main()
     fixture.Transform({ { { 0, 1, 0, 0 }, { -1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 5, 0, 3, 1 } } });
     if (fixture.Axis[0] != 1 || std::abs(fixture.Position[0] - 1.12f) > .001f || fixture.Position[2] != 3)
         return 20;
+    lights.Sources.clear();
+    lights.AddFire({ 5, 0, -4, 1 }, false);
+    const auto flame = first();
+    lights.Add({ 5, 1, -4, 2 }, { 1, .2f, 0, .4f });
+    lights.Add({ 5.1f, .3f, -4, 8 }, { 1, .6f, .3f, 1.2f });
+    if (lights.Sources.size() != 1 || first() != flame || first().Colour[3] <= 0)
+        return 22;
+    lights.Add({ 5, .4f, -4, 8 }, { 1, .8f, .6f, 3 });
+    if (lights.Sources.size() != 2 || first() != flame)
+        return 23;
+
+    // The GPU skips disjoint subtrees with their negative size. Compare with a full scan.
+    fixtures.clear();
+    for (int i = -300; i <= 300; ++i)
+    {
+        fixture.Position = { float(i), 0, 0 };
+        fixture.Range = float(2 + i * i % 29);
+        fixture.Add(fixtures);
+    }
+    std::vector<graphics::scene::Emitter> records;
+    graphics::scene::Emitter::Build(fixtures, records);
+    if (fixtures.size() != 601 || records.size() != 1201)
+        return 24;
+    for (int x = -350; x <= 350; ++x)
+    {
+        int count = 0;
+        for (auto& light : fixtures)
+            count += std::abs(light.Position[0] - x) < light.Range;
+        for (std::size_t i = 0; i < records.size();)
+        {
+            const auto& node = records[i];
+            if (node.Position[3] > 0)
+                count -= std::abs(node.Position[0] - x) < node.Position[3];
+            else if (x < node.Position[0] || x > node.Colour[0])
+            {
+                i += static_cast<std::size_t>(-node.Position[3]);
+                continue;
+            }
+            ++i;
+        }
+        if (count)
+            return 25;
+    }
     return 0;
 }
