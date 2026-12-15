@@ -18,6 +18,8 @@ cbuffer Illumination : register(b2)
     uint4 Air;
     float4 Filter; // history at rest, history in motion, bounce reach, reuse permission
     float4 Specular; // strength, distance, diagnostic view, hit history valid
+    float4 WindLow;
+    float4 WindHigh;
     uint4 Counts;
 };
 

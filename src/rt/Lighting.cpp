@@ -35,6 +35,8 @@ namespace graphics::rt
             UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
             Vector Filter;                      ///< Diffuse age limits, bounce reach and reuse switch.
             Vector Specular;                    ///< Specular strength, maximum path and diagnostic switch.
+            Vector WindMinimum;                 ///< Earliest displaced vertex over one refresh cycle.
+            Vector WindMaximum;                 ///< Opposite corner of the swept wind region.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
         };
 
@@ -172,7 +174,32 @@ namespace graphics::rt
         }
         parameters.Specular = { options.ReflectionStrength, options.ReflectionDistance, float(options.View == Debug::Reflections), 0 };
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
-        parameters.Air = { options.Volume, options.Shafts, actors.Wind, 0 };
+        // A tile may last have seen grass eight frames ago. Include departed
+        // strips until every phase can refresh its previous visibility.
+        auto& low = parameters.WindMinimum;
+        auto& high = parameters.WindMaximum;
+        std::array<Vector, 2> patch = {};
+        if (actors.Wind)
+        {
+            std::copy_n(actors.WindLow.begin(), 3, patch[0].begin());
+            std::copy_n(actors.WindHigh.begin(), 3, patch[1].begin());
+            patch[0][3] = 1;
+        }
+        low = patch[0];
+        high = patch[1];
+        for (const auto& bounds : wind)
+        {
+            if (!bounds[0][3])
+                continue;
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                low[axis] = low[3] ? std::min(low[axis], bounds[0][axis]) : bounds[0][axis];
+                high[axis] = low[3] ? std::max(high[axis], bounds[1][axis]) : bounds[1][axis];
+            }
+            low[3] = 1;
+        }
+        wind[info.Frame % wind.size()] = patch;
+        parameters.Air = { options.Volume, options.Shafts, low[3] != 0, 0 };
         const bool cache = options.Tracing != Mode::Full;
         const bool diffuse = options.DenoiseGI();
         parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };

@@ -49,25 +49,26 @@ namespace graphics::rt
         /// @param frame Slot retaining the integrated volume.
         /// @param mask Foreground stencil, if available.
         void DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask);
-        std::vector<scene::Emitter> previousLights;   ///< Live lights at the last lighting dispatch.
-        std::vector<scene::Camera::Vector> changes;   ///< Influence spheres of changed sources.
-        std::shared_ptr<ReflectionField> reflections; ///< Single-sample hit history, when caching is available.
-        scene::Camera::Vector reflectionEye = {};     ///< Last candidate eye, including frames that bypassed the cache.
-        scene::Camera::Vector reflectionAxis = {};    ///< View direction at the last candidate frame.
-        bool reflectionFailure = false;               ///< Keep using direct rays after an allocation failure.
-        std::shared_ptr<LightField> surface;          ///< Direct and indirect lighting history.
-        std::shared_ptr<LightField> air;              ///< Scattering history.
-        bool cacheFailed = false;                     ///< Use full tracing after an allocation failure until the mode changes.
-        std::vector<scene::Instance> instances;       ///< Temporary snapshot taken before reconstruction consumes poses.
-        scene::Actors actors;                         ///< Reused CPU geometry and receiver cells.
-        std::shared_ptr<gpu::Buffer> visibility;      ///< Static visibility for this exact world and radius.
-        float reach = 0;                              ///< Query distance used to populate the cache.
-        std::uint64_t revision = 0;                   ///< Stream generation of cached samples.
-        std::uint32_t lastSlot = UINT32_MAX;          ///< Most recent use. Empty after its completion fence.
-        RayDevice device;                             ///< Dispatch functions and immutable limits.
-        Programs programs;                            ///< Lazily created pipelines.
-        std::deque<Submission> frames;                ///< Transient references retained until the renderer reuses that slot.
-        std::shared_ptr<World> world;                 ///< Rebuilt only when a unit changes.
-        std::shared_ptr<Signals> targets;             ///< Reused frame history and working images.
+        std::array<std::array<scene::Camera::Vector, 2>, 8> wind = {}; ///< Wind bounds since each tile last refreshed.
+        std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
+        std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.
+        std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
+        scene::Camera::Vector reflectionEye = {};                      ///< Last candidate eye, including frames that bypassed the cache.
+        scene::Camera::Vector reflectionAxis = {};                     ///< View direction at the last candidate frame.
+        bool reflectionFailure = false;                                ///< Keep using direct rays after an allocation failure.
+        std::shared_ptr<LightField> surface;                           ///< Direct and indirect lighting history.
+        std::shared_ptr<LightField> air;                               ///< Scattering history.
+        bool cacheFailed = false;                                      ///< Use full tracing after an allocation failure until the mode changes.
+        std::vector<scene::Instance> instances;                        ///< Temporary snapshot taken before reconstruction consumes poses.
+        scene::Actors actors;                                          ///< Reused CPU geometry and receiver cells.
+        std::shared_ptr<gpu::Buffer> visibility;                       ///< Static visibility for this exact world and radius.
+        float reach = 0;                                               ///< Query distance used to populate the cache.
+        std::uint64_t revision = 0;                                    ///< Stream generation of cached samples.
+        std::uint32_t lastSlot = UINT32_MAX;                           ///< Most recent use. Empty after its completion fence.
+        RayDevice device;                                              ///< Dispatch functions and immutable limits.
+        Programs programs;                                             ///< Lazily created pipelines.
+        std::deque<Submission> frames;                                 ///< Transient references retained until the renderer reuses that slot.
+        std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.
+        std::shared_ptr<Signals> targets;                              ///< Reused frame history and working images.
     };
 }

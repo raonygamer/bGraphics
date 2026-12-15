@@ -174,6 +174,38 @@ namespace graphics::scene
         return true;
     }
 
+    void Actors::MarkWind(const Canopy::Range& range, float radius)
+    {
+        // Degenerate connectors have already been removed. A strip may span
+        // the entire hillside even when it consists of isolated grass cards.
+        const auto& indices = Plants.Indices;
+        const auto end = range.First + range.Count;
+        for (auto i = range.First; i < end;)
+        {
+            auto low = Plants.Vertices[indices[i]].Position;
+            auto high = low;
+            const auto first = i;
+            do
+            {
+                const auto& p = Plants.Vertices[indices[i]].Position;
+                for (unsigned axis = 0; axis < 3; ++axis)
+                {
+                    low[axis] = std::min(low[axis], p[axis]);
+                    high[axis] = std::max(high[axis], p[axis]);
+                }
+                ++i;
+                if ((i - first) % 3 == 0)
+                {
+                    if (i == end || indices[i] != indices[i - 2] || indices[i + 1] != indices[i - 1])
+                        break;
+                    i += 2;
+                }
+            }
+            while (i < end);
+            Exclude(Sway, low, high, radius);
+        }
+    }
+
     void Actors::Include(const Point& low, const Point& high)
     {
         for (unsigned axis = 0; axis < 3; ++axis)
@@ -280,7 +312,7 @@ namespace graphics::scene
             return;
         }
 
-        const auto lastLow = windLow, lastHigh = windHigh;
+        const auto lastLow = WindLow, lastHigh = WindHigh;
         const bool hadWind = Wind;
         if (masked)
         {
@@ -310,21 +342,20 @@ namespace graphics::scene
             high.fill(std::numeric_limits<float>::lowest());
             if (!(masked ? AppendPlants(instance, rows, low, high) : AppendModel(instance, rows, low, high)))
                 return true;
-            if (radius > 0)
-                Exclude(Nearby, low, high, radius);
-
             if (instance.Geometry->Kind == Animation::Grass)
             {
                 for (unsigned axis = 0; axis < 3; ++axis)
                 {
-                    windLow[axis] = Wind ? std::min(windLow[axis], low[axis]) : low[axis];
-                    windHigh[axis] = Wind ? std::max(windHigh[axis], high[axis]) : high[axis];
+                    WindLow[axis] = Wind ? std::min(WindLow[axis], low[axis]) : low[axis];
+                    WindHigh[axis] = Wind ? std::max(WindHigh[axis], high[axis]) : high[axis];
                 }
                 Wind = true;
                 if (radius > 0)
-                    Exclude(Sway, low, high, radius);
+                    MarkWind(Plants.Draws.back(), radius);
                 return true;
             }
+            if (radius > 0)
+                Exclude(Nearby, low, high, radius);
             const auto match = instance.Geometry->Kind == Animation::Rigid ? std::ranges::find_if(previous, [&](const Solid& old)
             {
                 return old.Matches(instance, rows);
@@ -346,7 +377,7 @@ namespace graphics::scene
             PlantLayout = PlantRevision;
         }
         if (masked && hadWind && !Wind)
-            invalidate(lastLow, lastHigh);
+            Include(lastLow, lastHigh);
         previous.swap(current);
         current.clear();
         offsets.clear();
@@ -367,7 +398,10 @@ namespace graphics::scene
             Sway.fill(0);
             AssembleBatch(instances, camera, radius, true);
             for (std::size_t i = 0; i < Moving.size(); ++i)
+            {
+                Nearby[i] |= Sway[i];
                 Moving[i] |= last[i] ^ Sway[i];
+            }
         }
         else
             AssembleBatch(instances, camera, radius, true);

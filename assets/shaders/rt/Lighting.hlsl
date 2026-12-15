@@ -487,7 +487,9 @@ void main(uint3 id : SV_DispatchThreadID)
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
-    const bool wind = Air.z && ((phase + Trace.w) & 7u) == 0;
+    bool wind = false;
+    if (reusable && Air.z && ((phase + Trace.w) & 7u) == 0)
+        wind = moving(start, position, reach, WindLow, WindHigh);
     bool refresh = wind;
 #ifndef VOLUME
     const bool bounceChanged = Trace.y && (queued || bounceDirty);

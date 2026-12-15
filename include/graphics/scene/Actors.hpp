@@ -15,6 +15,8 @@ namespace graphics::scene
         Canopy Plants;                                   ///< Masked geometry in the current world pose.
         Point Minimum = {};                              ///< Lower extent of changed solids.
         Point Maximum = {};                              ///< Upper extent of changed solids.
+        Point WindLow = {};                              ///< Minimum vertex of wind-driven geometry.
+        Point WindHigh = {};                             ///< Maximum vertex of wind-driven geometry.
         bool Changed = false;                            ///< A solid entered, moved or left the visible set.
         bool Wind = false;                               ///< A wind-displaced strip is visible.
         std::uint64_t Revision = 0;                      ///< Geometry generation of the opaque batch.
@@ -60,8 +62,6 @@ namespace graphics::scene
         std::vector<Strip> strips;  ///< Inputs shared across wind poses.
         std::vector<Solid> opaque;  ///< Previously drawn solid objects.
         std::vector<Solid> leaves;  ///< Rigid cutouts in the previous batch.
-        Point windLow = {};         ///< Lower bound retained until the last wind patch departs.
-        Point windHigh = {};        ///< Upper bound retained until the last wind patch departs.
         std::vector<Solid> current; ///< Reused storage for matching rigid instances.
 
         /// @param instances Draws visible to the world camera.
@@ -81,6 +81,10 @@ namespace graphics::scene
         /// @param low Lower extent of the affected surface.
         /// @param high Upper extent of the affected surface.
         void Include(const Point& low, const Point& high);
+
+        /// @param range Current strip after removing degenerate triangles.
+        /// @param radius Reach of ambient queries around each connected run.
+        void MarkWind(const Canopy::Range& range, float radius);
 
         /// @param instance Alpha-tested tree or grass patch.
         /// @param rows Model to world affine transform.

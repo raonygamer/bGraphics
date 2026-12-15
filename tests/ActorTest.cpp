@@ -238,6 +238,29 @@ int main()
     options.View = graphics::rt::Debug::Geometry;
     if (options.Reflects() || options.Lighting())
         return 38;
+    // Two cards in a single draw are separated by 20 metres on world Z.
+    auto cards = std::make_shared<Skin>(*grass);
+    cards->Indices = { 0, 1, 2, 2, 3, 3, 4, 5 };
+    std::array<Skin::Blade, 6> separated = {};
+    for (unsigned i = 0; i < separated.size(); ++i)
+    {
+        separated[i] = blades[i % 3];
+        if (i >= 3)
+            separated[i].Position[0] += 20;
+    }
+    cards->Vertices.resize(sizeof(separated));
+    std::memcpy(cards->Vertices.data(), separated.data(), sizeof(separated));
+    Instance pair = plant;
+    pair.Geometry = cards;
+    pair.Transform.Bend = {};
+    pair.Count = cards->Indices.size();
+    Actors patches;
+    patches.Assemble(std::span(&pair, 1), camera, 1.5f);
+    if (!patches.Sway[2 * 32] || !patches.Sway[12 * 32] || patches.Nearby[7 * 32] || patches.Sway != patches.Nearby)
+        return 44;
+    patches.Assemble({}, camera, 1.5f);
+    if (!patches.Moving[2 * 32] || !patches.Moving[12 * 32] || patches.Moving[7 * 32])
+        return 45;
     for (const auto view : { graphics::rt::Debug::Traversal, graphics::rt::Debug::Candidates, graphics::rt::Debug::Reuse, graphics::rt::Debug::Rejection, graphics::rt::Debug::Rays })
     {
         options = { .Enabled = true, .View = view, .Tracing = graphics::rt::Mode::Cached, .Shadows = true, .Reflections = true };
