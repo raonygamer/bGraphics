@@ -200,20 +200,23 @@ namespace graphics::rt
         {
             auto original = camera;
             original.Projection = lens;
-            poses.CopyActors(info.Frame, instances);
+            poses.CopyActors(info.Frame, instances, panes);
+            if (!mask || !options.Reflects())
+                panes.clear();
             actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);
             instances.clear();
-            if (!actors.Indices.empty() || !actors.Plants.Indices.empty())
+            if (!actors.Indices.empty() || !actors.Plants.Indices.empty() || !panes.empty())
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
-                frame.Models->Build(pass, world, actors);
+                frame.Models->Build(pass, world, actors, panes);
                 frame.Combined = frame.Models->GetScene();
             }
         }
         else
         {
             frame.Models.reset();
+            scene::PaneVertices().swap(panes);
             if (actors.Positions.capacity() || instances.capacity())
             {
                 const auto modelRevision = actors.Revision;

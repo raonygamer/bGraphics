@@ -147,12 +147,7 @@ namespace graphics::scene
             constexpr std::size_t ClipStart = 10, PaletteStart = 60;
             const auto& constants = registers.GetConstants();
             std::scoped_lock lock(mutex);
-            auto& batch = batches[frame % batches.size()];
-            if (batch.Index != frame)
-            {
-                batch.Draws.clear();
-                batch.Index = frame;
-            }
+            auto& batch = Current(frame);
             for (const auto& other : batch.Draws)
                 if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
                     return true;
@@ -188,6 +183,55 @@ namespace graphics::scene
         }
     }
 
+    Poses::Batch& Poses::Current(std::uint64_t frame)
+    {
+        auto& batch = batches[frame % batches.size()];
+        if (batch.Index != frame)
+        {
+            batch.Draws.clear();
+            batch.Panes.clear();
+            batch.Index = frame;
+        }
+        return batch;
+    }
+
+    bool Poses::CapturePanes(std::uint64_t frame, const runner::render::DrawCall& draw) noexcept
+    {
+        constexpr std::size_t Limit = 3 * 65536;
+        constexpr std::size_t Stride = 24;
+        const auto vertices = draw.Vertices[0];
+        if (draw.Pipeline.PrimitiveTopology != runner::render::Topology::Triangles || draw.Pipeline.Bindings[0].Stride != Stride ||
+            !draw.WideIndices || !draw.Count || draw.Count % 3 || draw.Count > Limit ||
+            draw.Indices.size() != draw.Count * sizeof(std::uint32_t) || vertices.size() % Stride)
+            return false;
+        try
+        {
+            std::scoped_lock lock(mutex);
+            auto& panes = Current(frame).Panes;
+            const auto first = panes.size();
+            if (first + draw.Count > Limit)
+                return false;
+            panes.resize(first + draw.Count);
+            for (std::size_t i = 0; i < draw.Count; ++i)
+            {
+                std::uint32_t index;
+                std::memcpy(&index, draw.Indices.data() + i * sizeof(index), sizeof(index));
+                if (index >= vertices.size() / Stride)
+                {
+                    panes.resize(first);
+                    return false;
+                }
+                auto& position = panes[first + i];
+                std::memcpy(position.data(), vertices.data() + index * Stride, sizeof(position));
+            }
+            return true;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return false;
+        }
+    }
+
     void Poses::Release()
     {
         std::scoped_lock lock(mutex);
@@ -195,15 +239,18 @@ namespace graphics::scene
         meshes.clear();
     }
 
-    void Poses::CopyActors(std::uint64_t frame, std::vector<Instance>& instances)
+    void Poses::CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes)
     {
         instances.clear();
         std::scoped_lock lock(mutex);
-        const auto& batch = batches[frame % batches.size()];
-        if (batch.Index == frame)
-            for (const auto& draw : batch.Draws)
-                if (!draw.Foreground && (draw.Mask || draw.Geometry->Kind != Animation::Grass))
-                    instances.push_back(draw);
+        auto& batch = batches[frame % batches.size()];
+        panes.clear();
+        if (batch.Index != frame)
+            return;
+        panes.swap(batch.Panes);
+        for (const auto& draw : batch.Draws)
+            if (!draw.Foreground && (draw.Mask || draw.Geometry->Kind != Animation::Grass))
+                instances.push_back(draw);
     }
 
     void Poses::Take(std::uint64_t frame, std::vector<Instance>& instances)

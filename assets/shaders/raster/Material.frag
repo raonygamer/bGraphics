@@ -26,7 +26,19 @@ float distanceAt(float raw)
     return depth.x / (raw - depth.y);
 }
 
-#ifdef CUTOUT
+#ifdef TINT
+void main()
+{
+    if (round(diffuse.a * 255.) < smoke.z) discard;
+    // Amber and blue glazing get much of their tint from the sphere map.
+    // Use a direction-independent colour even on the single-mip retail maps.
+    vec3 tint = .25 * (textureLod(original, vec2(.25,.25), 8.).rgb +
+                       textureLod(original, vec2(.75,.25), 8.).rgb +
+                       textureLod(original, vec2(.25,.75), 8.).rgb +
+                       textureLod(original, vec2(.75,.75), 8.).rgb);
+    result = vec4(mix(diffuse.rgb, vec3(1), tint), diffuse.a);
+}
+#elif defined(CUTOUT)
 layout(location=8) in vec4 haze;
 void main()
 {

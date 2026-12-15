@@ -53,7 +53,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
 {
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
     RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))

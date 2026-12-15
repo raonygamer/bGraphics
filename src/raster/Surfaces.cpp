@@ -3,6 +3,7 @@
 #include <graphics/gpu/Programs.hpp>
 #include <graphics/raster/Lighting.hpp>
 #include <graphics/raster/Surfaces.hpp>
+#include <graphics/scene/Poses.hpp>
 #include <runner/nv2a/GPUThread.hpp>
 
 namespace graphics::raster
@@ -54,7 +55,7 @@ namespace graphics::raster
         const bool reflective = options.Enhanced && options.Reflections > 0;
         const bool models = options.Relight || options.TraceReflections;
         const bool world = options.Unbaked || options.TraceReflections;
-        if (options.Relight == bool(foliage) && models == bool(model) && world == bool(scenery) && options.CollectLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
+        if (options.Relight == bool(foliage) && models == bool(model) && world == bool(scenery) && options.CollectLights() == bool(emitters) && options.ReplacesWater() == bool(water) && options.TracePanes == bool(tint) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
             return;
         // Handles and draw commands share the NV2A recorder. Join its outstanding batch before
         // switching programs. The backend retires the old objects after their completion fences.
@@ -87,6 +88,7 @@ namespace graphics::raster
         select(models, model, "Model.spv");
         select(world, scenery, "Scenery.spv");
         select(options.ReplacesWater(), water, "Water.spv");
+        select(options.TracePanes, tint, "Tint.spv");
         select(reflective, glass, "Pane.spv");
         select(options.SoftParticles(), particle, "Particle.spv");
     }
@@ -97,6 +99,7 @@ namespace graphics::raster
         renderer.DestroyShader(model);
         renderer.DestroyShader(scenery);
         renderer.DestroyShader(particle);
+        renderer.DestroyShader(tint);
         renderer.DestroyShader(glass);
         renderer.DestroyShader(water);
     }
@@ -179,12 +182,12 @@ namespace graphics::raster
             emitters->Resolve(lights);
     }
 
-    void Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level) noexcept
+    bool Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level, scene::Poses& poses) noexcept
     {
         using namespace runner::nv2a::kelvin;
         const auto& p = draw.Pipeline;
         if (frame != renderer.GetFrameIndex() || !p.Blend.Enable || key.StageProgram != 1 || key.CombinerControl != 0x11101 || key.Materials[0] || key.AlphaKill || p.BindingCount != 1)
-            return;
+            return false;
         const auto& settings = active.Shading;
         const auto stride = p.Bindings[0].Stride;
         const auto src = p.Blend.SourceColor;
@@ -192,15 +195,20 @@ namespace graphics::raster
         if (emitters && !draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::One && key.Textures[0] == TextureKind::Normalized2D && Sprite(key, stride))
         {
             emitters->Capture(active.Camera, registers, draw);
-            return;
+            return false;
         }
         ShaderHandle replacement;
         if (!draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::InverseSourceAlpha && key.Textures[0] == TextureKind::Normalized2D)
         {
             if (settings.SoftParticles() && Sprite(key, stride))
                 replacement = particle;
-            else if (settings.Enhanced && settings.Reflections > 0 && Pane(key, stride))
-                replacement = glass;
+            else if (Pane(key, stride))
+            {
+                if (opaque && tint && settings.TracePanes && !draw.State.Stencil.Enable && p.DepthFormat == Format::Depth24Stencil8)
+                    replacement = tint;
+                else if (settings.Enhanced && settings.Reflections > 0)
+                    replacement = glass;
+            }
         }
         else if (water && settings.ReplacesWater() && draw.State.DepthWrite && stride == 24 && p.PrimitiveTopology == Topology::TriangleStrip && key.ColorInputs[0] == 0xC8200000 && key.FinalInputs1 == 0x1880)
         {
@@ -211,18 +219,18 @@ namespace graphics::raster
             {
                 // The repeated strip modulates the same pixels with the original 64 by 64 paletted waves.
                 draw.Count = 0;
-                return;
+                return false;
             }
         }
         if (!replacement)
-            return;
+            return false;
         const auto* pass = renderer.GetCurrentPass();
         const auto& viewport = draw.State.Viewport;
         if (!pass || !pass->Color || !pass->Depth || !pass->BackBuffer || viewport.X || viewport.Y || viewport.Width != pass->Size.Width || viewport.Height != pass->Size.Height)
-            return;
+            return false;
         using Constants = runner::shader::nv2a::FragmentConstants;
         if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
-            return;
+            return false;
         const auto* bytes = draw.FragmentUniforms.Bytes.data();
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
         std::memcpy(&uniforms.Smoke[2], bytes + offsetof(Constants, AlphaReference), sizeof(float));
@@ -246,7 +254,15 @@ namespace graphics::raster
             draw.Textures[2] = Snapshot(pass->Color, replacement == water ? 1 : 2);
         if (reflects || (replacement == particle && settings.Fade > 0))
             draw.Textures[3] = Snapshot(pass->Depth, replacement == water ? 1 : 2);
+        if (replacement == tint)
+        {
+            if (!poses.CapturePanes(frame, draw))
+                return false;
+            if (!key.AlphaTest)
+                uniforms.Smoke[2] = 0;
+        }
         Bind(draw, replacement);
+        return replacement == tint;
     }
 
     void Surfaces::Bind(DrawCall& draw, ShaderHandle replacement) noexcept

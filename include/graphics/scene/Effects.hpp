@@ -177,6 +177,7 @@ namespace graphics::scene
         std::atomic<bool> tracing = { false };                                       ///< Retain programs during pauses only while queries are enabled.
         /// @return Current unit revision for the title draw and renderer.
         std::uint64_t CaptureLevel();
+        bool glassHook = false;                     ///< Verified the point after the title submits its intact panes.
         bool beamHook = false;                      ///< Material dispatch and return sites verified.
         bool hideBeams = false;                     ///< Suppress matched streams in the current settings.
         std::uint32_t beamFrame = UINT32_MAX;       ///< Most recent check before an additive batch.

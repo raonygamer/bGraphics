@@ -14,6 +14,8 @@ namespace runner::nv2a
 
 namespace graphics::scene
 {
+    using PaneVertices = std::vector<std::array<float, 3>>; ///< Live glass triangles in world coordinates.
+
     /// Position calculation chosen by a retail vertex program.
     enum class Animation
     {
@@ -118,11 +120,19 @@ namespace graphics::scene
         /// @param mask Opacity for a masked ray instance.
         /// @return Whether the geometry matched a supported layout and has a recorded pose.
         bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept;
+        /// Copies the surviving pane triangles before the title reuses its transient stream.
+        /// @param frame Current recording frame.
+        /// @param draw Indexed glass draw.
+        /// @return False for invalid input or a full batch, leaving the original material intact.
+        /// @note Veblensk's glass combiner draws position triples matching the unit zone
+        /// pane records in 24-byte vertices, using 32-bit triangle list indices.
+        bool CapturePanes(std::uint64_t frame, const runner::render::DrawCall& draw) noexcept;
         /// Releases retained CPU meshes once neither reconstruction nor tracing needs them.
         void Release();
         /// @param frame World pass about to trace.
         /// @param instances Matching world surfaces, preserving the subsequent reconstruction batch.
-        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances);
+        /// @param panes Surviving glass, exchanged once at the world pass.
+        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes);
         /// @param frame Frame reaching reconstruction.
         /// @param instances Output vector, exchanged to reuse the previous frame's storage.
         void Take(std::uint64_t frame, std::vector<Instance>& instances);
@@ -136,9 +146,13 @@ namespace graphics::scene
         struct Batch
         {
             std::uint64_t Index = UINT64_MAX; ///< Frame owning the copied constants.
+            PaneVertices Panes;               ///< Surviving transparent receivers.
             std::vector<Instance> Draws;      ///< Submitted instances.
         };
 
+        /// @param frame Frame being recorded under the transfer lock.
+        /// @return Cleared slot on first access for a frame.
+        Batch& Current(std::uint64_t frame);
         /// @param draw Validated streams.
         /// @return Shared mesh for this draw, or null for invalid indices.
         /// @note Veblensk's loose rubble uses the clump shader with fully anchored

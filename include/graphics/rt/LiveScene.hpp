@@ -3,6 +3,8 @@
 #include <graphics/rt/Acceleration.hpp>
 #include <graphics/scene/Actors.hpp>
 
+#include <optional>
+
 namespace graphics::rt
 {
     /// Reusable acceleration data for the models drawn in one completion slot.
@@ -14,7 +16,10 @@ namespace graphics::rt
         /// @param pass Drawing commands and optional independent build commands for this slot.
         /// @param world Level acceleration shared with the static path.
         /// @param models Current world-space triangle list.
-        void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models);
+        /// @param panes Submitted glass geometry, exchanged when a slot needs rebuilding.
+        void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes);
+        /// @return Vertex triples for resolving the hit normal, or null without glass.
+        VkBuffer GetPanes() const noexcept;
         /// @return Candidate data for the wind-displaced instance.
         const Foliage& GetCoverage() const noexcept;
 
@@ -22,6 +27,22 @@ namespace graphics::rt
         VkAccelerationStructureKHR GetScene() const noexcept;
 
     private:
+        /// Glass is excluded from opaque visibility and has no depth attachment of its own.
+        struct Glass
+        {
+            /// @param device Owner of the transparent acceleration structure.
+            explicit Glass(const RayDevice& device) :
+                Triangles(device)
+            {
+            }
+
+            scene::PaneVertices Previous; ///< Last build input for this slot.
+            gpu::Buffer Vertices;         ///< Positions shared by the builder and reflection shader.
+            gpu::Buffer Scratch;          ///< Private build scratch.
+            Acceleration Triangles;       ///< Current surviving panes.
+        };
+
+        std::optional<Glass> glass;      ///< Allocated only when panes are present.
         const RayDevice& owner;          ///< Device owning every allocation.
         std::uint64_t revision = 0;      ///< Opaque batch built into this completion slot.
         std::uint64_t plantRevision = 0; ///< Cutout batch built into this completion slot.

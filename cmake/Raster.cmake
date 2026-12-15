@@ -30,7 +30,7 @@ raster_program(Surface ps Surface Surface)
 raster_program(SurfaceMasked ps Surface Surface -DCLASSIFIED)
 raster_program(SurfaceShadow ps Surface Surface -DCASCADES)
 raster_program(SurfaceMaskedShadow ps Surface Surface -DCLASSIFIED -DCASCADES)
-foreach(effect Water Pane Particle Model Scenery Cutout)
+foreach(effect Water Pane Tint Particle Model Scenery Cutout)
     string(TOUPPER "${effect}" variant)
     set(module "${raster_bin}/${effect}.spv")
     add_custom_command(OUTPUT "${module}"

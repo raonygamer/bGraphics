@@ -164,6 +164,16 @@ namespace graphics::scene
                     if (const foundry::GPointer<const Light> light(address); light)
                         enabled.Add(*light);
             });
+        // The call to 16FD60 submits breakable panes after LateWorld. Mark
+        // its return while the world colour and stencil are still attached.
+        constexpr foundry::game::CodeSite AfterGlass[] = { { 0x00178C93, "8D BB 20 D0 02 00 E8 ? ? ? ? 8D B3 C0 E2 04 00" } };
+        glassHook = caps.RayQueries && foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "window reflections", AfterGlass);
+        if (glassHook)
+            context.Hooks.HookInstruction(AfterGlass[0].Address, [this](bjit::hook::InstructionContext&)
+            {
+                if (shading.TracePanes)
+                    Capture(true);
+            });
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
             const auto* display = ((shading.Active() || shading.ChangesMaterials()) && CanShade()) || (requested.Active() && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
@@ -203,7 +213,7 @@ namespace graphics::scene
             collecting = false;
             if (mark)
                 select(Layer::World);
-            if (lateWorld)
+            if (lateWorld && !shading.TracePanes)
                 Capture(true);
         });
 #ifdef _WIN32
@@ -261,6 +271,7 @@ namespace graphics::scene
     {
         if (shading.NeedsLevel() && !options.NeedsLevel() && !requested.Active() && !hideBeams)
             level.Clear();
+        options.TracePanes = glassHook && options.TraceReflections && Available();
         if (surfaces)
             surfaces->Configure(options, host.GPUThread);
         shading = options;

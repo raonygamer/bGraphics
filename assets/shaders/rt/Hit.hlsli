@@ -13,7 +13,7 @@ float blocker(float3 origin, float3 direction, float distance)
     // Private to this invocation. Sequential inlined calls can share one
     // traversal stack. TraceRayInline initializes it afresh for every ray.
     static RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))

@@ -114,8 +114,15 @@ namespace graphics::scene
         auto& state = call.State;
         if (!state.DepthTest)
             return;
-        if (!foreground && call.Pipeline.Blend.Enable)
-            surfaces->Apply(registers, fragment, call, level);
+        if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, level, poses))
+        {
+            // The tint is already blended. The depth behind the pane must not
+            // darken it with the room’s albedo lighting or contact shadows.
+            state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = Transparent | Reflective, .WriteMask = Transparent | Reflective | FirstPerson | Grass | Albedo | ReflectionMask };
+            atmosphere.Reflective = true;
+            atmosphere.Classified = true;
+            return;
+        }
         if (!call.Count || !state.DepthWrite)
             return;
         const bool motion = motionRequested.load(std::memory_order_relaxed);

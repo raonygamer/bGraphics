@@ -157,6 +157,17 @@ namespace graphics::rt
                 const auto& unit = Geometry->Units[i] ? Geometry->Units[i] : Geometry->Units[i ^ 1];
                 streams[i + 2] = { unit->Data.Handle, 0, VK_WHOLE_SIZE };
             }
+            if (specular)
+            {
+                // Slot 13 is also used by the separate AO cache dispatch. Keep
+                // the descriptor valid when there is no pane instance to hit.
+                const auto glass = Combined && Models ? Models->GetPanes() : VK_NULL_HANDLE;
+                streams[0] = { glass ? glass : streams[2].buffer, 0, VK_WHOLE_SIZE };
+                streams[1] = streams[0];
+                auto& panes = bind(13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+                panes.descriptorCount = 2;
+                panes.pBufferInfo = streams.data();
+            }
             auto& entry = bind(14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
             entry.descriptorCount = 2;
             entry.pBufferInfo = streams.data() + 2;

@@ -26,7 +26,7 @@ bool recoverNormal(float3 position, float depth, inout float3 normal)
 #ifdef METRICS
     ++queries;
 #endif
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
     while (query.Proceed()) {}
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
@@ -91,7 +91,7 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
 #ifdef METRICS
         ++queries;
 #endif
-        query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
+        query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
         while (query.Proceed())
         {
 #ifdef METRICS

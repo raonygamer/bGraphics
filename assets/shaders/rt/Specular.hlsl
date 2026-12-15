@@ -36,7 +36,7 @@ uint2 intersection(float3 origin, float3 direction)
 {
     RayDesc ray = { origin, .002, direction, Specular.y };
     RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
@@ -146,7 +146,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint4 record = loadRecord(Hits, p);
     if (!record.x)
         return 0;
-    const float depth = viewDepth(storedDepth(p, 0));
+    // Glass retains the depth of the room behind the pane in the depth buffer.
+    const float depth = (Stencil.Load(int3(p, 0)) & 0xc0u) == 0xc0u ? f16tof32(record.x & 0x7fffu) : viewDepth(storedDepth(p, 0));
     const float3 offset = worldDirection(viewRay(position.xy) * depth);
     const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
     const float3 direction = reflect(normalize(offset), normal);
@@ -154,6 +155,31 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
 }
 #else
+ByteAddressBuffer Panes : register(t10);
+
+// Only the stencil-covered pixels pay for this primary intersection.
+// Mask 2 isolates the nearest surviving pane from the room behind it.
+bool paneSurface(float3 view, float farDepth, out float3 centre, out float3 normal)
+{
+    centre = normal = 0;
+    const float3 direction = worldDirection(view);
+    RayDesc ray = { cameraPosition(), .001, direction, farDepth };
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
+    while (query.Proceed()) {}
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return false;
+    const uint start = 36 * query.CommittedPrimitiveIndex();
+    const float3 a = asfloat(Panes.Load3(start));
+    const float3 b = asfloat(Panes.Load3(start + 12));
+    const float3 c = asfloat(Panes.Load3(start + 24));
+    normal = normalize(cross(b - a, c - a));
+    if (dot(normal, direction) > 0)
+        normal = -normal;
+    centre = view * query.CommittedRayT();
+    return true;
+}
+
 #if defined(REUSE) || defined(ROUGH)
 uint4 receiver(float4 position, uint index, out uint signal)
 {
@@ -170,29 +196,39 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint mask = Stencil.Load(int3(p, 0));
     // The viewmodel shares the world depth range. It can receive a
     // reflection, but it must never appear as scenery in projected().
-    if ((mask & 0xc0u) != 0x40u)
+    const bool glass = (mask & 0xc0u) == 0xc0u;
+    if (!(mask & 0x40u))
         return 0;
     // The game modulates its sphere map with base texture alpha and
     // its glossy scenery with interpolated vertex alpha. A single draw
     // may cover polished, painted and completely matte surfaces.
-    const float coverage = (mask & 4u) ? SceneColour.Load(int3(p, 0)).a : 1;
+    const float coverage = !glass && (mask & 4u) ? SceneColour.Load(int3(p, 0)).a : 1;
     if (coverage <= 0)
         return 0;
     const float stored = storedDepth(p, index);
-    if (isSky(stored))
-        return 0;
-    const float3 centre = viewRay(position.xy) * viewDepth(stored);
-    float trust;
-    const float3 normal = receiverNormal(position.xy, index, centre, trust);
-    if (trust <= 0)
-        return 0;
+    float3 centre, normal;
+    float trust = 1;
+    if (glass)
+    {
+        if (!paneSurface(viewRay(position.xy), isSky(stored) ? 1500 : viewDepth(stored) + .01, centre, normal))
+            return 0;
+    }
+    else
+    {
+        if (isSky(stored))
+            return 0;
+        centre = viewRay(position.xy) * viewDepth(stored);
+        normal = receiverNormal(position.xy, index, centre, trust);
+        if (trust <= 0)
+            return 0;
+    }
     const float3 offset = worldDirection(centre);
     const float3 eye = normalize(offset);
     const float3 direction = reflect(eye, normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(centre.z * .0008, .008, .04);
     const float fresnel = pow(saturate(1 + dot(normal, eye)), 5);
-    const bool rough = (mask & 0x10u) != 0;
-    const float response = rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
+    const bool rough = !glass && (mask & 0x10u) != 0;
+    const float response = glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
     const float weight = saturate(Specular.x * trust * response * coverage);
 #ifdef REUSE
     const uint2 xy = uint2(round(saturate(.5 * packNormal(normal) + .5) * 65535));
@@ -212,7 +248,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // BLACK has gloss classes and coverage, not a microfacet texture.
     // Project the lobe at the virtual hit. Reflections tighten near contact.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
-    const float spread = Specular.z * (rough ? .15 : lerp(.13, .085, coverage));
+    const float spread = Specular.z * (glass ? .05 : rough ? .15 : lerp(.13, .085, coverage));
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
     signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (uint(round(weight * 127)) << 21) |

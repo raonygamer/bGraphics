@@ -47,7 +47,7 @@ namespace graphics::rt
         /// @param positions Device address of the world positions.
         /// @param vertices Vertex count.
         /// @param masked Test alpha on the interleaved canopy stream.
-        /// @param indices Triangle list of 32-bit indices.
+        /// @param indices Triangle list of 32-bit indices, or zero for unindexed triples.
         /// @param count Number of triangles.
         /// @param temporary Scratch storage for this build.
         /// @param changing Prefer fast builds over traversal performance.
@@ -128,13 +128,14 @@ namespace graphics::rt
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
-        using Entries = std::array<VkAccelerationStructureInstanceKHR, 6>; ///< Two units and one animated stream, each with optional cutouts.
+        using Entries = std::array<VkAccelerationStructureInstanceKHR, 7>; ///< Two units and actors with optional cutouts, plus transparent panes.
 
         /// @param instances Instance table for the combined scene.
         /// @param grass Address of wind-displaced cutouts or zero.
         /// @param actors Address of this frame's opaque models or zero.
+        /// @param glass Address of the live pane triangles or zero.
         /// @return Number of instances written.
-        std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0) const;
+        std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0, VkDeviceAddress glass = 0) const;
         std::uint64_t Revision = 0;                 ///< Unit membership used for this build.
         std::array<std::shared_ptr<Unit>, 2> Units; ///< Geometry in instance ID order.
         Acceleration Scene;                         ///< Top-level structure referencing the live units.

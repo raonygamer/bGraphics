@@ -9,6 +9,41 @@
 int main()
 {
     using namespace graphics::scene;
+    {
+        // A failed draw must leave the preceding glass intact. A subsequently
+        // shattered pane must disappear even when the same frame slot is reused.
+        Poses poses;
+        runner::render::DrawCall draw = {};
+        draw.WideIndices = true;
+        draw.Pipeline.Bindings[0].Stride = 24;
+        draw.Pipeline.PrimitiveTopology = runner::render::Topology::Triangles;
+        std::array<Canopy::Vertex, 3> data = {};
+        data[2].Position = { 2, 3, 4 };
+        std::array<std::uint32_t, 3> indices = { 2, 1, 0 };
+        draw.Vertices[0] = std::as_bytes(std::span(data));
+        draw.Indices = std::as_bytes(std::span(indices));
+        draw.Count = 3;
+        if (!poses.CapturePanes(1, draw))
+            return 51;
+        indices[2] = 3;
+        if (poses.CapturePanes(1, draw))
+            return 52;
+        std::vector<Instance> models;
+        PaneVertices panes;
+        poses.Take(1, models);
+        poses.CopyActors(1, models, panes);
+        if (panes.size() != 3 || panes.front() != data[2].Position)
+            return 53;
+        poses.CopyActors(2, models, panes);
+        if (!panes.empty())
+            return 54;
+        indices[2] = 0;
+        if (!poses.CapturePanes(4, draw) || !poses.CapturePanes(7, draw))
+            return 55;
+        poses.CopyActors(7, models, panes);
+        if (panes.size() != 3)
+            return 56;
+    }
     Camera camera = {};
     camera.Projection = { 2, 3, .25f, .5f };
     camera.ViewToWorld[0][2] = 1;

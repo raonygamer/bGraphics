@@ -67,6 +67,7 @@ namespace graphics::rt
         std::shared_ptr<LightField> air;                               ///< Scattering history.
         bool cacheFailed = false;                                      ///< Use full tracing after an allocation failure until the mode changes.
         std::vector<scene::Instance> instances;                        ///< Temporary snapshot taken before reconstruction consumes poses.
+        scene::PaneVertices panes;                                     ///< Reusable frame handoff for transparent receivers.
         scene::Actors actors;                                          ///< Reused CPU geometry and receiver cells.
         std::shared_ptr<gpu::Buffer> visibility;                       ///< Static visibility for this exact world and radius.
         float reach = 0;                                               ///< Query distance used to populate the cache.

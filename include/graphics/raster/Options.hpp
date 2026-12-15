@@ -82,7 +82,8 @@ namespace graphics::raster
             return Enhanced && Lights > 0;
         }
 
-        bool TraceReflections = false; ///< Reserve opaque reflections for the ray pass, retaining pane shading.
+        bool TraceReflections = false; ///< Reserve opaque reflections for the ray pass.
+        bool TracePanes = false;       ///< The late ray pass also covers breakable glass.
         bool Relight = false;          ///< Replace vertex lighting on models that receive traced irradiance.
         bool Unbaked = false;          ///< Remove atlas lighting on recognised scenery.
         bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.

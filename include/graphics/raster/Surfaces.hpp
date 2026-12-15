@@ -15,6 +15,7 @@ namespace runner::nv2a
 namespace graphics::scene
 {
     class Level;
+    class Poses;
 }
 
 namespace graphics::raster
@@ -65,7 +66,9 @@ namespace graphics::raster
         /// @param key Combiner configuration after texture binding.
         /// @param draw Command receiving the substituted program and constants.
         /// @param level Immutable source of celestial lighting.
-        void Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Level& level) noexcept;
+        /// @param poses Live glass geometry handed to the tracing pass.
+        /// @return Whether this draw needs the glass receiver stencil bit.
+        bool Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Level& level, scene::Poses& poses) noexcept;
 
     private:
         using Vector = scene::Camera::Vector; ///< One shader constant register.
@@ -99,6 +102,7 @@ namespace graphics::raster
         runner::render::ShaderHandle scenery;       ///< Baked and glossy world material.
         bool opaque = false;                        ///< This frame has a ray receiver and an active material override.
         runner::render::ShaderHandle water;         ///< Water and wave replacement.
+        runner::render::ShaderHandle tint;          ///< Authored pane colour and opacity before tracing.
         runner::render::ShaderHandle glass;         ///< Reflective window material.
         runner::render::ShaderHandle particle;      ///< Depth-faded smoke.
         std::uint64_t frame = UINT64_MAX;           ///< Only active for the scene that supplied the camera.

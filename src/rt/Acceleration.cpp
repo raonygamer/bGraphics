@@ -173,7 +173,7 @@ namespace graphics::rt
             .vertexData = { .deviceAddress = positions },
             .vertexStride = masked ? sizeof(scene::Canopy::Vertex) : 3 * sizeof(float),
             .maxVertex = vertices - 1,
-            .indexType = VK_INDEX_TYPE_UINT32,
+            .indexType = indices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR,
             .indexData = { .deviceAddress = indices },
         };
         Build(commands, geometry, count, temporary, changing);
@@ -239,26 +239,31 @@ namespace graphics::rt
         Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
     }
 
-    std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass) const
+    std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass, VkDeviceAddress glass) const
     {
         std::uint32_t count = 0;
-        for (std::size_t i = 0; i < instances.size(); ++i)
+        const auto append = [&](unsigned id, VkDeviceAddress address, unsigned mask)
         {
-            const auto slot = i % 3;
-            const bool masked = i >= 3;
-            if (slot < Units.size() && !Units[slot])
-                continue;
-            const auto address = slot == Units.size() ? (masked ? grass : actors) : (masked ? Units[slot]->Leaves.Triangles.Address : Units[slot]->Triangles.Address);
             if (!address)
-                continue;
+                return;
             auto& instance = instances[count++];
             instance = {};
             for (unsigned axis = 0; axis < 3; ++axis)
                 instance.transform.matrix[axis][axis] = 1.f;
-            instance.instanceCustomIndex = static_cast<unsigned>(i);
-            instance.mask = 0xff;
+            instance.instanceCustomIndex = id;
+            instance.mask = mask;
             instance.accelerationStructureReference = address;
-        }
+        };
+        for (unsigned i = 0; i < Units.size(); ++i)
+            if (Units[i])
+            {
+                append(i, Units[i]->Triangles.Address, 1);
+                append(i + 3, Units[i]->Leaves.Triangles.Address, 1);
+            }
+        append(2, actors, 1);
+        append(5, grass, 1);
+        // Only camera rays on surviving glass pixels may intersect this instance.
+        append(6, glass, 2);
         return count;
     }
 
