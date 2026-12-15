@@ -14,14 +14,18 @@ static const uint s_Bank = 1u << 19;
 
 // Quantize the normal and the plane separately. Two sides of a thin wall
 // must not share lighting even when both land inside one world cell.
-uint2 probeKey(float3 position, float3 normal)
+uint2 probeKey(float3 position, float3 normal, float depth)
 {
     const int3 n = int3(round(16 * normal));
-    const uint orientation = uint(n.x + 16) | (uint(n.y + 16) << 6) | (uint(n.z + 16) << 12);
+    // Use finer probes for close receivers without widening the far grid.
+    // Include the scale in both hashes so nested cells cannot alias.
+    const float footprint = 2 * depth * Grid.z / (Viewport.w * abs(ProjectionXY.y));
+    const uint level = uint(footprint < .015625);
+    const uint orientation = (level << 18) | uint(n.x + 16) | (uint(n.y + 16) << 6) | (uint(n.z + 16) << 12);
     const uint plane = asuint(int(round(dot(position, float3(n)) * 2)));
-    const uint3 cell = asuint(int3(floor(position * 8)));
+    const uint3 cell = asuint(int3(floor(position * float(8u << level))));
     const uint index = hash(cell.x * 73856093u ^ cell.y * 19349663u ^ cell.z * 83492791u ^ orientation);
-    const uint tag = hash(cell.z ^ hash(cell.y ^ hash(cell.x ^ hash(orientation + plane * 262144u))));
+    const uint tag = hash(cell.z ^ hash(cell.y ^ hash(cell.x ^ hash(orientation + plane * 524288u))));
     return uint2(index & (s_Bank - 1), tag);
 }
 

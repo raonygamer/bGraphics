@@ -549,7 +549,7 @@ void main(uint3 id : SV_DispatchThreadID)
     bool traceBounce = Trace.y != 0;
 #ifdef PROBES
     const bool reliable = trust >= .98 && depth < 80 && !refresh && !queued && !bounceDirty && !dirty && !motion;
-    const uint2 key = probeKey(position, normal);
+    const uint2 key = probeKey(position, normal, depth);
     float4 prior;
     if (reliable && !stationary && Grid.w && (old.w >= 4 || Counts.y == 0) && probeAt(key, prior))
     {

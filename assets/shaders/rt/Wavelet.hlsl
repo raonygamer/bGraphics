@@ -8,6 +8,7 @@ static const float s_Sharpness = 2; // standard deviations of difference a step 
 #ifdef LOCAL_FILTER
 // A first-step 5x5 kernel covers a 12x12 footprint for 64 receivers.
 // Keep the same tap order as the wider sparse passes.
+groupshared uint Active;
 groupshared float2 TileSignal[144];
 groupshared float4 TileGuides[144];
 
@@ -45,8 +46,23 @@ float smoothedVariance(int2 texel, int cell, float centre)
 void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
 {
     const int cell = (lane.y + 2) * 12 + lane.x + 2;
+    const bool present = inside(id.xy);
+    const float4 statistics = Moments.Load(int3(min(id.xy, Size.xy - 1), 0));
 #ifdef LOCAL_FILTER
     {
+        // Even lanes outside a partial tile vote before any lane returns.
+        if (all(lane.xy == 0))
+            Active = 0;
+        GroupMemoryBarrierWithGroupSync();
+        if (present && statistics.z != 0 && statistics.w < 1)
+            InterlockedOr(Active, 1);
+        GroupMemoryBarrierWithGroupSync();
+        if (!Active)
+        {
+            if (present)
+                Output[id.xy] = Signal.Load(int3(id.xy, 0));
+            return;
+        }
         const int2 base = int2(id.xy - lane.xy) - 2;
         for (uint i = lane.y * 8 + lane.x; i < 144; i += 64)
         {
@@ -57,11 +73,10 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
         GroupMemoryBarrierWithGroupSync();
     }
 #endif
-    if (!inside(id.xy))
+    if (!present)
         return;
     const float2 centre = tap(id.xy, cell);
     const float4 guide = surface(id.xy, cell);
-    const float4 statistics = Moments.Load(int3(id.xy, 0));
     // Wider kernels cannot resolve noise below half an 8-bit output step.
     if (statistics.z == 0 || statistics.w >= 1 ||
         (StepWidth > 1 && Sequence.z && statistics.z >= 4 && centre.y < 0.25 / (255 * 255)))

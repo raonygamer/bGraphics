@@ -11,11 +11,11 @@ bool nearModel(float3 origin, uint offset)
 }
 
 // Two fingerprints of position and orientation. A replacement discards the estimate in one slot.
-uint2 surfaceKey(float3 origin, float3 normal, float width)
+uint2 surfaceKey(float3 origin, float3 normal, float width, uint level)
 {
     const uint3 cell = uint3(int3(floor(origin / width)));
     const uint3 n = uint3(round((normal + 1) * 8));
-    uint face = (n.x << 10) | (n.y << 5) | n.z;
+    uint face = (level << 15) | (n.x << 10) | (n.y << 5) | n.z;
     uint index = hash(cell.x * 73856093u ^ cell.y * 19349663u ^ cell.z * 83492791u ^ face);
     uint tag = hash(cell.z + hash(cell.y + hash(cell.x + hash(face))));
     return uint2(index & 0x3fffff, tag & 0xfffff000);
@@ -29,10 +29,13 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
     const float3 noise = float3(randomPair(seed, first), randomPair(seed.yx, first).x) - 0.5;
     // A cell spanning multiple pixels would correlate their noise. Close
     // surfaces accumulate independent rays until the filtered signal settles.
-    const float width = min(0.025, Settings.x * 0.032);
-    if (2 * depth * Size.z < width * Viewport.w * abs(ProjectionXY.y))
+    const float footprint = 2 * depth * Size.z / (Viewport.w * abs(ProjectionXY.y));
+    const float limit = min(.025, Settings.x * .032);
+    if (footprint < .5 * limit)
         return openShare(position, normal, depth, seed, first, rays, sharedRay);
-    uint2 key = surfaceKey(origin + (noise - normal * dot(normal, noise)) * width, normal, width);
+    const uint level = uint(footprint < limit);
+    const float width = level ? .5 * limit : limit;
+    uint2 key = surfaceKey(origin + (noise - normal * dot(normal, noise)) * width, normal, width, level);
     uint before;
     InterlockedOr(Samples[0][key.x], 0, before);
     uint tally = (before & 0xfffff000) == key.y ? before & 4095 : 0;
