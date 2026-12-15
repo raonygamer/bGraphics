@@ -36,7 +36,15 @@ void main(uint3 id : SV_DispatchThreadID)
         Metrics[id.xy] = 0;
 #endif
         Integrated[id.xy] = float2(value, 0);
-        Accumulated[id.xy] = float4(Moments.Load(int3(id.xy, 0)).xyz, estimate.y);
+        int2 source = id.xy;
+        const bool shifted = estimate.y >= 2;
+        if (shifted)
+        {
+            const float2 pixel = texelPixel(id.xy);
+            const float3 position = worldPosition(pixel, viewDepth(storedDepth(int2(pixel), 0)));
+            source = int2(round(previousTexel(mul(float4(position, 1), PreviousWorldToView).xyz)));
+        }
+        Accumulated[id.xy] = float4(Moments.Load(int3(source, 0)).xyz, estimate.y - float(shifted));
         return;
     }
     // Report the last gate reached by any contributing tap.
@@ -51,8 +59,7 @@ void main(uint3 id : SV_DispatchThreadID)
         const float3 before = mul(float4(worldPosition(pixel, depth), 1), PreviousWorldToView).xyz;
         if (before.z > 0)
         {
-            const float2 ndc = before.xy / before.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
-            const float2 texel = ((ndc * float2(0.5, -0.5) + 0.5) * Viewport.zw - 0.5) / Size.z;
+            const float2 texel = previousTexel(before);
             const int2 corner = int2(floor(texel));
             const float2 part = texel - corner;
             for (int i = 0; i < 4; ++i)

@@ -5,7 +5,27 @@
 
 static const float s_Sharpness = 2; // standard deviations of difference a step still averages
 
-float smoothedVariance(int2 texel, float centre)
+#ifdef LOCAL_FILTER
+// A first-step 5x5 kernel covers a 12x12 footprint for 64 receivers.
+// Keep the same tap order as the wider sparse passes.
+groupshared float2 TileSignal[144];
+groupshared float4 TileGuides[144];
+
+float2 tap(int2 q, int cell)
+{
+    return TileSignal[cell];
+}
+
+float4 surface(int2 q, int cell)
+{
+    return TileGuides[cell];
+}
+#else
+float2 tap(int2 q, int cell) { return Signal.Load(int3(q, 0)); }
+float4 surface(int2 q, int cell) { return Guides.Load(int3(q, 0)); }
+#endif
+
+float smoothedVariance(int2 texel, int cell, float centre)
 {
     float variance = 4 * centre, total = 4;
     for (int y = -1; y <= 1; ++y)
@@ -15,19 +35,32 @@ float smoothedVariance(int2 texel, float centre)
             if ((!x && !y) || !inside(q))
                 continue;
             const float weight = (2 - abs(x)) * (2 - abs(y));
-            variance += weight * Signal.Load(int3(q, 0)).y;
+            variance += weight * tap(q, cell + 12 * y + x).y;
             total += weight;
         }
     return variance / total;
 }
 
 [numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID)
+void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
 {
+    const int cell = (lane.y + 2) * 12 + lane.x + 2;
+#ifdef LOCAL_FILTER
+    {
+        const int2 base = int2(id.xy - lane.xy) - 2;
+        for (uint i = lane.y * 8 + lane.x; i < 144; i += 64)
+        {
+            const int2 q = clamp(base + int2(i % 12, i / 12), 0, int2(Size.xy) - 1);
+            TileSignal[i] = Signal.Load(int3(q, 0));
+            TileGuides[i] = Guides.Load(int3(q, 0));
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+#endif
     if (!inside(id.xy))
         return;
-    const float2 centre = Signal.Load(int3(id.xy, 0));
-    const float4 guide = Guides.Load(int3(id.xy, 0));
+    const float2 centre = tap(id.xy, cell);
+    const float4 guide = surface(id.xy, cell);
     const float4 statistics = Moments.Load(int3(id.xy, 0));
     // Wider kernels cannot resolve noise below half an 8-bit output step.
     if (statistics.z == 0 || statistics.w >= 1 ||
@@ -38,7 +71,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     static const float s_Kernel[3] = { 3.0 / 8, 1.0 / 4, 1.0 / 16 };
     const Plane plane = planeAt(guide, id.xy);
-    const float tolerance = s_Sharpness * sqrt(smoothedVariance(id.xy, centre.y)) + 0.01;
+    const float tolerance = s_Sharpness * sqrt(smoothedVariance(id.xy, cell, centre.y)) + 0.01;
     const int reach = int(Sequence.y);
     float value = centre.x, variance = centre.y, total = 1;
     for (int y = -reach; y <= reach; ++y)
@@ -47,9 +80,10 @@ void main(uint3 id : SV_DispatchThreadID)
             const int2 q = int2(id.xy) + int2(x, y) * int(StepWidth);
             if ((x == 0 && y == 0) || !inside(q))
                 continue;
-            const float2 other = Signal.Load(int3(q, 0));
+            const int slot = cell + 12 * y + x;
+            const float2 other = tap(q, slot);
             const float weight = s_Kernel[abs(x)] * s_Kernel[abs(y)] / (s_Kernel[0] * s_Kernel[0]) *
-                                 surfaceWeight(plane, q - int2(id.xy), Guides.Load(int3(q, 0))) * exp(-abs(other.x - centre.x) / tolerance);
+                                 surfaceWeight(plane, q - int2(id.xy), surface(q, slot)) * exp(-abs(other.x - centre.x) / tolerance);
             value += weight * other.x;
             variance += weight * weight * other.y;
             total += weight;

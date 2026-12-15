@@ -298,7 +298,8 @@ namespace graphics::rt
         {
             const auto size = (stage == Stage::Refine || stage == Stage::RefineMasked) ? full : t.Size;
             const auto set = frame.Bind(pass, stage, inputs, step);
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, inputs.Third != nullptr));
+            const auto program = stage == Stage::Wavelet && !step ? Stage::LocalWavelet : stage;
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(program, pass, inputs.Third != nullptr));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
             const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;

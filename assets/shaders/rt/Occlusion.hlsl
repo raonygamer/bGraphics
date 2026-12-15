@@ -11,25 +11,35 @@ Texture2D<float2> Filtered : register(t6);
 Texture2D<float4> PreviousMoments : register(t7);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Signal : register(u0);
 
-// Reuse the final filtered value in place. Accumulate subpixel movement since
-// the last trace so a slow pan cannot drag a converged edge with the camera.
-bool settled(uint2 texel, float3 position, float4 guide, out float travel)
+// Only the subpixel residual represents drift on a camera move. Carry the
+// prior filtered value and its moments together, bounding both the cumulative
+// error and the number of successive transfers across the sampling lattice.
+bool settled(uint2 texel, float3 position, float4 guide, out int2 source, out float travel)
 {
+    source = texel;
     travel = 0;
     if (Settings.w == 0 || Sequence.z == 0)
         return false;
-    const float4 moments = PreviousMoments.Load(int3(texel, 0));
+    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
+    if (previous.z <= 0)
+        return false;
+    const float2 projected = previousTexel(previous);
+    const int2 nearest = int2(round(projected));
+    const bool shift = any(nearest != int2(texel));
+    if (shift && (!inside(nearest) || dot(guide.xyz, guide.xyz) < .9))
+        return false;
+    source = nearest;
+    const float4 moments = PreviousMoments.Load(int3(source, 0));
     if (moments.z < 16 || moments.w < 0)
         return false;
-    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
-    const float4 other = PreviousGuides.Load(int3(texel, 0));
-    if (previous.z <= 0 || other.w <= 0 || abs(previous.z - other.w) > 0.002 + previous.z * 0.001 ||
-        dot(guide.xyz - other.xyz, guide.xyz - other.xyz) > 0.001)
+    travel = max(0, moments.w - 1) + length(projected - source) * Size.z;
+    if (shift)
+        travel += .0625;
+    if (travel >= .5)
         return false;
-    const float2 ndc = previous.xy / previous.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
-    const float2 offset = (ndc * float2(0.5, -0.5) + 0.5) * Viewport.zw - texelPixel(texel);
-    travel = max(0, moments.w - 1) + length(offset);
-    return travel < 0.5;
+    const float4 other = PreviousGuides.Load(int3(source, 0));
+    return other.w > 0 && abs(previous.z - other.w) <= .002 + previous.z * .001 &&
+           dot(guide.xyz - other.xyz, guide.xyz - other.xyz) <= .001;
 }
 
 #ifdef STATIC_CACHE
@@ -41,8 +51,7 @@ uint budget(float3 position, float4 guide, uint maximum)
     const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
     if (previous.z <= 0)
         return maximum;
-    const float2 ndc = previous.xy / previous.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
-    const int2 q = int2(round(((ndc * float2(.5, -.5) + .5) * Viewport.zw - .5) / Size.z));
+    const int2 q = int2(round(previousTexel(previous)));
     if (!inside(q))
         return maximum;
     const float4 other = PreviousGuides.Load(int3(q, 0));
@@ -99,12 +108,13 @@ void main(uint3 id : SV_DispatchThreadID)
     refresh = nearModel(origin, 2048) && ((phase + Sequence.x) & 7u) == 0;
 #endif
     float travel;
-    if (!moving && !refresh && settled(id.xy, position, guide, travel))
+    int2 source;
+    if (!moving && !refresh && settled(id.xy, position, guide, source, travel))
     {
 #ifdef METRICS
         Metrics[id.xy] = float2(0, Options.x == 7 ? 1 : 0);
 #endif
-        Signal[id.xy] = float2(Filtered.Load(int3(id.xy, 0)).x, 1 + travel);
+        Signal[id.xy] = float2(Filtered.Load(int3(source, 0)).x, (any(source != int2(id.xy)) ? 2 : 1) + travel);
         return;
     }
 #ifdef STATIC_CACHE

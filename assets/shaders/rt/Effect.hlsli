@@ -50,6 +50,13 @@ float3 worldPosition(float2 pixel, float depth)
     return cameraPosition() + worldDirection(viewRay(pixel)) * depth;
 }
 
+// Centre of a previous signal texel, in units of the sampling grid.
+float2 previousTexel(float3 previous)
+{
+    const float2 ndc = previous.xy / previous.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
+    return ((ndc * float2(.5, -.5) + .5) * Viewport.zw - .5) / Size.z;
+}
+
 bool inside(int2 texel)
 {
     return all(texel >= 0) && all(texel < int2(Size.xy));
