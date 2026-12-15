@@ -29,6 +29,8 @@ namespace graphics::rt
         Mixed,             ///< Direct visibility over independently accumulated indirect light.
         Probes,            ///< Diffuse queries with world-space irradiance samples.
         MixedProbes,       ///< World-space samples and direct lighting.
+        Resampled,         ///< Reuse local emitter samples for direct lighting.
+        ResampledProbes,   ///< Combine emitter reservoirs with irradiance probes.
         Scattering,        ///< Integrated illumination in the air.
         Denoise,           ///< Variance-guided diffuse light filter.
         DenoiseWide,       ///< Dilated second pass and direct visibility resolve.
@@ -62,6 +64,7 @@ namespace graphics::rt
         /// @param share Specialize the diffuse and AO programs for sharing.
         /// @return A cached compute or full-screen pipeline.
         VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false, bool share = false);
+        bool SupportsReservoirs = false;                 ///< Space for direct lighting sample banks.
         bool SupportsProbes = false;                     ///< Extra compute storage binding available on this device.
         VkDescriptorSetLayout Bindings = VK_NULL_HANDLE; ///< Descriptor layout common to the pass sequence.
         VkPipelineLayout Layout = VK_NULL_HANDLE;        ///< One set per invocation.

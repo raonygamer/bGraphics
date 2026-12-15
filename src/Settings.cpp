@@ -94,6 +94,7 @@ namespace graphics
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
+                Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
                 Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS")),
                 Row::Range("rt_reflection_strength", label("bgraphics/rt_reflection_strength", "STRENGTH"), 100, 10, 150, 10, "%"),
                 Row::Range("rt_reflection_distance", label("bgraphics/rt_reflection_distance", "DISTANCE"), 60, 10, 120, 10, " M"),
@@ -272,7 +273,12 @@ namespace graphics
         tracing->Add(page.MakeRow(Quality), 2);
         tracing->Add(page.MakeRow(TracingMode), 3);
         tracing->Add(std::move(effect), 10);
-        tracing->Add(page.MakeRow(RayShadows), 20);
+        auto shadows = page.MakeRow(RayShadows);
+        auto local = std::make_shared<foundry::ui::options::OptionPage>();
+        local->Title = shadows.GetLabel();
+        local->Add(page.MakeRow(ResampleLights), 0);
+        shadows.SetDetails(std::move(local));
+        tracing->Add(std::move(shadows), 20);
         auto indirect = page.MakeRow(Indirect);
         auto bounce = std::make_shared<foundry::ui::options::OptionPage>();
         bounce->Title = indirect.GetLabel();
@@ -353,6 +359,7 @@ namespace graphics
             .Radius = Radii[page.Value(Radius)],
             .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
             .Shadows = page.IsEnabled(RayShadows),
+            .Resample = page.IsEnabled(ResampleLights),
             .Reflections = page.IsEnabled(RayReflections),
             .ReflectionStrength = .01f * page.Value(ReflectionStrength),
             .ReflectionDistance = static_cast<float>(page.Value(ReflectionDistance)),
@@ -448,6 +455,9 @@ namespace graphics
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
         if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+            return false;
+        if (row == ResampleLights && (!page.IsEnabled(RayShadows) || page.Value(TracingMode) != int(rt::Mode::Cached) ||
+                                      (page.IsEnabled(Indirect) && (!page.IsEnabled(SVGF) || !page.IsEnabled(FilterGI)))))
             return false;
         if (row == ShareRays && (!page.IsEnabled(Occlusion) || !page.IsEnabled(Indirect) || page.Value(Quality) < 2 ||
                                  page.Value(TracingMode) != int(rt::Mode::Cached) || !page.IsEnabled(SVGF) || !page.IsEnabled(FilterAO) || !page.IsEnabled(FilterGI) ||

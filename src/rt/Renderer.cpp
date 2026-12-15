@@ -241,7 +241,7 @@ namespace graphics::rt
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const bool share = options.ShareRays && cached && options.DenoiseGI() && options.Reach >= options.Radius && Presets[options.Quality].Divisor == 1;
         const gpu::Image* bounce = nullptr;
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius) } };
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         if (!options.Lighting())
         {

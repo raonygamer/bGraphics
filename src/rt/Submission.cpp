@@ -17,7 +17,7 @@ namespace graphics::rt
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLER, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 10 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 * MaxSets } };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLER, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 10 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10 * MaxSets } };
         const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
         gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
         std::array<VkDescriptorSetLayout, MaxSets> layouts;
@@ -62,7 +62,7 @@ namespace graphics::rt
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
         const auto set = sets.at(index + (index == wavelet ? step : iterations));
-        std::array<VkWriteDescriptorSet, 21> updates = {};
+        std::array<VkWriteDescriptorSet, 22> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
         {
@@ -130,7 +130,10 @@ namespace graphics::rt
         const VkDescriptorBufferInfo probes = { inputs.Probes, 0, VK_WHOLE_SIZE };
         if (inputs.Probes)
             bind(20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &probes;
-        const bool surface = inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays;
+        const VkDescriptorBufferInfo reservoirs = { inputs.Reservoirs, 0, VK_WHOLE_SIZE };
+        if (inputs.Reservoirs)
+            bind(21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &reservoirs;
+        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
         {

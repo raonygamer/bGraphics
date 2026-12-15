@@ -8,6 +8,10 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Light : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guide : register(u1);
 
+#ifdef RESAMPLE
+#include "Reservoirs.hlsli"
+#endif
+
 #ifdef MIXED
 // Keep the deterministic local term out of the diffuse history.
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
@@ -329,7 +333,7 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, out float visibility, out float3 direct, out float ageScale)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, bool exact, out float visibility, out float3 direct, out float ageScale)
 {
     direct = 0;
     float3 gain = 0;
@@ -345,7 +349,12 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
 #endif
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
-        direct = nearby(origin, normal) * fade;
+#ifdef RESAMPLE
+        if (!exact)
+            direct = resampled(cell, position, origin, normal) * fade;
+        else
+#endif
+            direct = nearby(origin, normal) * fade;
     }
     ageScale = 1;
     if (traceBounce)
@@ -506,6 +515,10 @@ void main(uint3 id : SV_DispatchThreadID)
 #ifndef VOLUME
     const bool bounceChanged = Trace.y && (queued || bounceDirty);
     dirty = (Trace.x || reset) && dirty;
+#ifdef RESAMPLE
+    if (stationary && sampledLastFrame(id.xy))
+        dirty = true;
+#endif
     refresh = refresh || (bounceChanged && ((phase + Trace.w) & 3u) == 0);
     if (reusable && bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
@@ -567,7 +580,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 #endif
     float ageScale;
-    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, visibility, direct, ageScale) * lerp(.25, 1, trust);
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, visibility, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)
     {

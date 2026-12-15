@@ -87,6 +87,8 @@ namespace graphics::rt
         UInt4 Grid;                              ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;         ///< RGB and effective sample count.
         std::array<gpu::Image, 2> Guide;         ///< Normal, moment or visibility and depth, or air scattering guide.
+        gpu::Buffer Reservoirs;                  ///< Per-receiver direct candidate and its weight in two generations.
+        bool ReservoirFailure = false;           ///< Retry only when replacing the field.
         gpu::Buffer Probes;                      ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;               ///< Avoid retrying a failed allocation on every draw.
         gpu::Image Direct;                       ///< Direct illumination outside the diffuse filter.
@@ -106,24 +108,26 @@ namespace graphics::rt
         /// @param device Storage owner.
         /// @param commands Initializes the table on a new history generation.
         /// @param valid Whether the previous frame still belongs to this lighting setup.
-        void PrepareProbes(const gpu::Device& device, VkCommandBuffer commands, bool valid)
+        /// @param table Two generations of device-local records.
+        /// @param failed Skip repeated allocation attempts on the same field.
+        /// @param count Records per generation.
+        static void PrepareTable(const gpu::Device& device, VkCommandBuffer commands, bool valid, gpu::Buffer& table, bool& failed, VkDeviceSize count)
         {
-            if (ProbeFailure)
+            if (failed)
                 return;
-            if (!Probes.Handle)
+            if (!table.Handle)
             {
                 try
                 {
-                    // Two banks of 524288 entries. Readers never race publishers.
                     gpu::Buffer fresh;
-                    fresh.Create(device, 2 * (1u << 19) * sizeof(UInt4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-                    Probes.Swap(fresh);
+                    fresh.Create(device, 2 * count * sizeof(UInt4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+                    table.Swap(fresh);
                     valid = false;
                 }
                 catch (const std::exception& error)
                 {
-                    ProbeFailure = true;
-                    foundry::Logger::Warn("rt: irradiance table unavailable, using screen history, {}", error.what());
+                    failed = true;
+                    foundry::Logger::Warn("rt: light table unavailable, using independent queries, {}", error.what());
                     return;
                 }
             }
@@ -131,7 +135,7 @@ namespace graphics::rt
                 return;
             const VkMemoryBarrier before = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
-            vkCmdFillBuffer(commands, Probes.Handle, 0, VK_WHOLE_SIZE, 0);
+            vkCmdFillBuffer(commands, table.Handle, 0, VK_WHOLE_SIZE, 0);
             const VkMemoryBarrier after = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr);
         }
@@ -236,12 +240,18 @@ namespace graphics::rt
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
         const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached;
+        const auto stride = SurfaceSteps[options.Quality];
+        const VkDeviceSize cells = VkDeviceSize((full.width + stride - 1) / stride) * ((full.height + stride - 1) / stride);
+        const bool resample = options.Resample && options.Shadows && programs.SupportsReservoirs && options.Tracing == Mode::Cached &&
+                              (!options.Indirect || probes) && data.Lights.size() >= 3 && cells * 2 * sizeof(UInt4) <= device.Properties.limits.maxStorageBufferRange;
         // Pending submissions keep the previous buffer alive through their own field.
-        if (!probes && surface && surface->Probes.Handle)
+        if (surface && ((!probes && surface->Probes.Handle) || (!resample && surface->Reservoirs.Handle)))
             surface.reset();
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
         if (probes)
-            surface->PrepareProbes(device, pass.Commands, parameters.Ground[3]);
+            LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
+        if (resample && (!probes || surface->Probes.Handle))
+            LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, cells);
         prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume, cache);
         if (air && options.Shafts && air->BeamRevision != data.Revision)
         {
@@ -375,7 +385,7 @@ namespace graphics::rt
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
-            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
+            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
             if (diffuse && trace != Stage::Scattering)
             {
                 // Reprojection has consumed both old images. Only this frame's
@@ -405,7 +415,9 @@ namespace graphics::rt
         {
             const auto single = table ? Stage::Probes : Stage::Irradiance;
             const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
-            integrate(*surface, surface->Direct.Handle ? mixed : single);
+            const auto regular = surface->Direct.Handle ? mixed : single;
+            const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
+            integrate(*surface, surface->Reservoirs.Handle ? sampled : regular);
         }
         if (frame.Reflections)
         {

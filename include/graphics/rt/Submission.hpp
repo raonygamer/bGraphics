@@ -22,6 +22,7 @@ namespace graphics::rt
         const gpu::Image* Output = nullptr;   ///< First UAV.
         VkImageView Mask = VK_NULL_HANDLE;    ///< Resolved stencil for late actor tracing.
         const gpu::Image* Second = nullptr;   ///< Second UAV.
+        VkBuffer Reservoirs = VK_NULL_HANDLE; ///< Direct light sample banks.
         VkBuffer Probes = VK_NULL_HANDLE;     ///< Optional world-space irradiance table.
         const gpu::Image* Third = nullptr;    ///< Additional signal or diagnostic UAV.
     };

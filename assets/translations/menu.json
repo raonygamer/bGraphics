@@ -117,6 +117,8 @@
     "bgraphics/occlusion_radius/help": "Set how far nearby objects can darken a surface.",
     "bgraphics/trace_mode/help": "Cached reuses stable light. Full retraces. Level limits AO to scenery.",
     "bgraphics/rt_shadows": "SHADOWS",
+    "bgraphics/rt_resample_lights": "RESTIR DI",
+    "bgraphics/rt_resample_lights/help": "Sample overlapping lamps during movement. Needs Cached and the GI filter if GI is on. May add grain.",
     "bgraphics/rt_shadows/help": "Trace paths to the sun and nearby lights to cast shadows.",
     "bgraphics/rt_reflections": "REFLECTIONS",
     "bgraphics/rt_reflections/help": "Reflect the scene on glossy surfaces, including objects outside the camera view.",

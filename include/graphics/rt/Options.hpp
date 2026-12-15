@@ -39,6 +39,7 @@ namespace graphics::rt
         Mode Tracing = Mode::Static; ///< World and actor sampling policy.
 
         bool Shadows = false;            ///< Trace visibility to directional and nearby lights.
+        bool Resample = false;           ///< Reuse local light candidates on dense receivers.
         bool Reflections = false;        ///< Trace opaque reflective materials.
         float ReflectionStrength = 1.f;  ///< Specular gain.
         float ReflectionDistance = 60.f; ///< Maximum specular path in metres.
