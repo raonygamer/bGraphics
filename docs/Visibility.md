@@ -48,7 +48,21 @@ These are stationary-camera measurements. A camera move or disocclusion can requ
 
 The surface pass traces towards the sky and each point or spot source. A blocker between the receiver and a lamp removes that lamp's direct contribution. A separate cosine-weighted query gathers diffuse light at a secondary surface up to eight metres away. Upward misses also test the path to the sky. A surface hit uses the unit's material colour when available.
 
-When direct shadows and indirect lighting run together, the surface history holds only bounced light. A single RGBA16F image at the sampling resolution holds the combined result. A change to a lamp or blocker replaces the direct contribution immediately. An unchanged cell keeps its resolved value. Either effect on its own needs no extra image.
+When direct shadows and indirect lighting run together, a separate RGBA16F image at the sampling resolution keeps the direct contribution and solar visibility. A change to a lamp or blocker replaces that contribution immediately. An unchanged cell keeps it. Either effect on its own needs no extra image.
+
+The indirect history stores mean RGB, sample count and the second moment of luminance. Each refreshed cell takes one cosine-weighted sample. After reprojection consumes the previous frame, two variance-guided wavelet passes reuse its guide and radiance images as scratch space. The passes sample neighbours one and two cells apart, rejecting differences in surface normal, plane and luminance. Direct light joins the result after filtering. The next frame reads the unfiltered mean, so repeated passes do not spread light farther over time.
+
+### Diffuse lighting cost
+
+The following GPU timestamp medians cover lighting integration, filtering and composition in the Vratska Dockyard warehouse on an RX 7600. The scene used Ultra at 960×720 with a 60 FPS cap, no MSAA and no AO. Acceleration structure construction and unrelated rendering are excluded. Each run panned the camera and let it settle at the same view. The first column uses two bounce samples per refreshed cell and temporal accumulation alone. The second uses one sample and the two spatial passes. The last two columns show the cost once the cells have settled and stopped tracing.
+
+| Lighting | Pan before | Pan after | Still before | Still after |
+| --- | ---: | ---: | ---: | ---: |
+| GI | 3.41 ms | 1.85 ms | 0.049 ms | 0.092 ms |
+| GI and shadows | 4.16 ms | 2.67 ms | 0.053 ms | 0.096 ms |
+| GI, shadows and shafts | 5.10 ms | 3.66 ms | 0.069 ms | 0.113 ms |
+
+For GI alone the mean absolute difference between the first capture after the pan and the settled image fell from 0.49 to 0.25 on an eight-bit scale. Both captures averaged 35.5 over a 775×490 crop. This measures temporal stability at that view. It does not measure accuracy relative to a reference renderer.
 
 Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
 

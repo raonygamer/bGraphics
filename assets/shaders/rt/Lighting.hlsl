@@ -11,7 +11,7 @@ Texture2D<float4> History : register(t6);
 
 #ifdef MIXED
 // Keep the deterministic local term out of the diffuse history.
-[[vk::image_format("rgba16f")]] RWTexture2D<float4> Combined : register(u5);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
 #endif
 
 static const float s_Horizon = 180;
@@ -281,34 +281,8 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out f
         direct = nearby(origin, normal, true) * fade;
     }
     if (Trace.y)
-    {
-        float3 indirect = 0;
-        const uint count = Trace.z == 3 ? 2 : 1;
-        for (uint i = 0; i < count; ++i)
-            indirect += bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w * count + i)));
-        gain += indirect / count;
-    }
+        gain = bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w)));
     return min(gain, 4) * fade;
-}
-
-// Store the normal in two components to leave independent directional visibility.
-float2 fold(float2 v)
-{
-    return (1 - abs(v.yx)) * select(v.xy >= 0, 1., -1.);
-}
-
-float2 packNormal(float3 normal)
-{
-    normal /= max(dot(abs(normal), 1.), .00001);
-    return normal.z >= 0 ? normal.xy : fold(normal.xy);
-}
-
-float3 unpackNormal(float2 xy)
-{
-    float3 normal = float3(xy, 1 - dot(abs(xy), 1.));
-    if (normal.z < 0)
-        normal.xy = fold(xy);
-    return normalize(normal);
 }
 
 float4 reproject(float3 position, float3 normal, uint2 target, out bool stationary, out float4 guide)
@@ -334,7 +308,7 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
 #endif
     stationary = all(abs(screen - samplePixel(cell)) < .12);
 #ifdef MIXED
-    // The resolved signal is retained in place only for the same lattice cell.
+    // The direct term is retained in place only for the same lattice cell.
     stationary = stationary && all(uint2(cell) == target);
 #endif
 #ifdef VOLUME
@@ -365,7 +339,7 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         Light[id.xy] = 1;
 #ifdef MIXED
-        Combined[id.xy] = 1;
+        Direct[id.xy] = 1;
 #endif
         Guide[id.xy] = 0;
         return;
@@ -428,14 +402,14 @@ void main(uint3 id : SV_DispatchThreadID)
     float visibility;
     float3 direct;
     const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct);
-    const float3 indirect = lerp(old.xyz, sample, rcp(count));
-    const float4 resolved = float4(min(indirect + direct, 4), count);
-    Guide[id.xy] = float4(packNormal(normal), visibility, depth);
+    // Keep the unfiltered bounce and its second luminance moment across frames.
+    // Direct-only frames use the same guide channel for solar visibility.
+    const float luminance = brightness(sample);
+    const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, rcp(count)) : visibility;
+    Guide[id.xy] = float4(packNormal(normal), statistic, depth);
+    Light[id.xy] = float4(Trace.y ? lerp(old.xyz, sample, rcp(count)) : min(direct, 4), count);
 #ifdef MIXED
-    Light[id.xy] = float4(indirect, count);
-    Combined[id.xy] = resolved;
-#else
-    Light[id.xy] = resolved;
+    Direct[id.xy] = float4(direct, visibility);
 #endif
 #endif
 }

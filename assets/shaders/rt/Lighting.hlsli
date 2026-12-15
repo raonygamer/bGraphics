@@ -30,3 +30,27 @@ float2 samplePixel(uint2 cell)
 {
     return min(float2(cell * Grid.z + Grid.z / 2) + .5, Viewport.zw - .5);
 }
+
+float2 fold(float2 v)
+{
+    return (1 - abs(v.yx)) * select(v.xy >= 0, 1., -1.);
+}
+
+float2 packNormal(float3 normal)
+{
+    normal /= max(dot(abs(normal), 1.), .00001);
+    return normal.z >= 0 ? normal.xy : fold(normal.xy);
+}
+
+float3 unpackNormal(float2 xy)
+{
+    float3 normal = float3(xy, 1 - dot(abs(xy), 1.));
+    if (normal.z < 0)
+        normal.xy = fold(xy);
+    return normalize(normal);
+}
+
+float brightness(float3 rgb)
+{
+    return dot(rgb, float3(.2126, .7152, .0722));
+}

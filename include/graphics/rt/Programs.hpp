@@ -25,6 +25,8 @@ namespace graphics::rt
         Irradiance,    ///< Surface visibility or indirect light.
         Mixed,         ///< Direct visibility over independently accumulated indirect light.
         Scattering,    ///< Integrated illumination in the air.
+        Denoise,       ///< Variance-guided diffuse light filter.
+        DenoiseWide,   ///< Dilated second pass and direct visibility resolve.
         Relight,       ///< Apply opaque lighting.
         RelightMasked, ///< Apply lighting outside the foreground.
         Haze,          ///< Add single scattering.

@@ -41,7 +41,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         const float2 tent = lerp(1 - f, f, offset);
         const float error = (depth - z) / (.012 + .014 * z);
         const float w = depth > 0 ? tent.x * tent.y / (1 + error * error) : 0;
-        sum += w * float4(Light.Load(int3(cell, 0)).rgb, guide.z);
+        const float4 sample = Light.Load(int3(cell, 0));
+        sum += w * float4(sample.rgb, Trace.y ? sample.w : guide.z);
         weight += w;
     }
     if (weight < .001)

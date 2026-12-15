@@ -21,7 +21,7 @@ namespace graphics::rt
         const gpu::Image* Output = nullptr;   ///< First UAV.
         VkImageView Mask = VK_NULL_HANDLE;    ///< Resolved stencil for late actor tracing.
         const gpu::Image* Second = nullptr;   ///< Second UAV.
-        const gpu::Image* Combined = nullptr; ///< Resolved direct and indirect lighting.
+        const gpu::Image* Direct = nullptr;   ///< Direct radiance and visibility before adding the bounce.
     };
 
     /// Descriptor sets and constant allocations recycled with one of the renderer's completion slots.

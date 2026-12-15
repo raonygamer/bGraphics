@@ -52,8 +52,8 @@ namespace graphics::rt
         VkExtent2D Full;                    ///< Actual world viewport.
         UInt4 Grid;                         ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
-        std::array<gpu::Image, 2> Guide;    ///< Packed normal and visibility or sky integral, plus view depth.
-        gpu::Image Combined;                ///< Shaded output when only the bounce belongs in temporal history.
+        std::array<gpu::Image, 2> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
+        gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
         Sources Emitters = {};              ///< Sources at last integration.
         scene::Camera Camera = {};          ///< View at last integration.
         std::uint64_t Last = UINT64_MAX;    ///< Last submitted frame.
@@ -73,7 +73,7 @@ namespace graphics::rt
         {
             std::array<VkImageMemoryBarrier, 5> barriers = {};
             unsigned count = 0;
-            const std::array images = { &Light[0], &Light[1], &Guide[0], &Guide[1], &Combined };
+            const std::array images = { &Light[0], &Light[1], &Guide[0], &Guide[1], &Direct };
             for (auto* image : std::span(images).first(mixed ? 5 : 4))
             {
                 image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
@@ -112,7 +112,7 @@ namespace graphics::rt
                 field.reset();
                 return;
             }
-            if (!field || bool(field->Combined.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+            if (!field || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
                 field = std::make_shared<LightField>(device, pass.Commands, full, stride, mixed);
             auto& t = *field;
             mode |= options.Quality << 4;
@@ -158,13 +158,28 @@ namespace graphics::rt
         const auto integrate = [&](LightField& t, Stage trace, Stage apply)
         {
             const auto i = t.Index;
-            const auto* combined = t.Combined.Handle ? &t.Combined : nullptr;
-            const auto set = frame.Bind(pass, trace, { .Previous = &t.Guide[i ^ 1], .History = &t.Light[i ^ 1], .Output = &t.Light[i], .Second = &t.Guide[i], .Combined = combined });
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(trace, pass));
-            vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-            vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
-            Order(pass.Commands);
-            pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = combined ? combined : &t.Light[i], .Mask = mask }));
+            const auto dispatch = [&](Stage stage, const Inputs& inputs)
+            {
+                const auto set = frame.Bind(pass, stage, inputs);
+                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
+                vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+                vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
+                Order(pass.Commands);
+            };
+            const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
+            const auto* signal = &t.Light[i];
+            dispatch(trace, { .Previous = &t.Guide[i ^ 1], .History = &t.Light[i ^ 1], .Output = signal, .Second = &t.Guide[i], .Direct = direct });
+            if (options.Indirect && trace != Stage::Scattering)
+            {
+                // Reprojection has consumed both old images. Only this frame's
+                // unfiltered light and guide survive into the next frame.
+                const auto* first = &t.Guide[i ^ 1];
+                const auto* result = &t.Light[i ^ 1];
+                dispatch(Stage::Denoise, { .Guides = &t.Guide[i], .Signal = signal, .Output = first });
+                dispatch(Stage::DenoiseWide, { .Guides = &t.Guide[i], .Signal = first, .History = direct ? direct : signal, .Output = result });
+                signal = result;
+            }
+            pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
             t.Index ^= 1;
             t.Camera = camera;
             t.Last = info.Frame;
@@ -173,7 +188,7 @@ namespace graphics::rt
             t.Emitters = current;
         };
         if (surface)
-            integrate(*surface, surface->Combined.Handle ? Stage::Mixed : Stage::Irradiance, mask ? Stage::RelightMasked : Stage::Relight);
+            integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance, mask ? Stage::RelightMasked : Stage::Relight);
         if (air)
             integrate(*air, Stage::Scattering, mask ? Stage::HazeMasked : Stage::Haze);
     }

@@ -97,9 +97,9 @@ namespace graphics::rt
             bind(6 + i, i < 5 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &images[i];
         }
         VkDescriptorImageInfo resolvedLight = {};
-        if (inputs.Combined)
+        if (inputs.Direct)
         {
-            resolvedLight = { .imageView = inputs.Combined->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+            resolvedLight = { .imageView = inputs.Direct->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
             bind(16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &resolvedLight;
         }
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
