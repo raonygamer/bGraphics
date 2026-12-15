@@ -54,6 +54,7 @@ namespace graphics::scene
         };
 
         static_assert(sizeof(Vertex) == 36 && sizeof(Blade) == 32 && sizeof(Item) == 24);
+        bool GroundDetail = false;          ///< Low anchored ground cover that receives light without a separate silhouette.
         Animation Kind = Animation::Skin;   ///< Vertex interpretation.
         std::vector<std::byte> Vertices;    ///< Borrowed range copied once for upload.
         std::vector<std::uint16_t> Indices; ///< Triangle strip.
@@ -140,6 +141,9 @@ namespace graphics::scene
 
         /// @param draw Validated streams.
         /// @return Shared mesh for this draw, or null for invalid indices.
+        /// @note Veblensk's loose rubble uses the clump shader with fully anchored
+        /// vertices rising at most 0.21 m over a 1 m radius. Upright grass has
+        /// free tips and must remain in the animated visibility mesh.
         std::shared_ptr<const Skin> Find(const runner::render::DrawCall& draw);
         std::mutex mutex;                              ///< Protects transfer of completed batches.
         std::array<Batch, 3> batches;                  ///< Recording, queued and resolving frames.

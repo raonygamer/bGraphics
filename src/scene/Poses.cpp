@@ -101,12 +101,18 @@ namespace graphics::scene
         std::memcpy(mesh->Indices.data(), draw.Indices.data(), draw.Indices.size());
         if (std::ranges::max(mesh->Indices) >= count)
             return {};
+        bool anchored = grass;
+        float height = 0, radius = 0;
         for (std::size_t i = 0; i < count; ++i)
         {
             if (grass)
             {
                 Skin::Blade blade = {};
                 std::memcpy(&blade, vertices.data() + i * stride, offsetof(Skin::Blade, Padding));
+                anchored &= (blade.Colour >> 24) == 255;
+                const auto& p = blade.Position;
+                height = std::max(height, std::abs(p[1]));
+                radius = std::max(radius, std::max(std::abs(p[0]), std::abs(p[2])));
                 if (blade.Clump[0] < 0 || blade.Clump[0] >= 132)
                     return {};
             }
@@ -119,6 +125,7 @@ namespace graphics::scene
                         return {};
             }
         }
+        mesh->GroundDetail = anchored && height * 4 < radius;
         mesh->Vertices.assign(vertices.begin(), vertices.end());
         std::erase_if(meshes, [](const auto& ptr)
         {

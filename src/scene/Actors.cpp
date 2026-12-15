@@ -275,7 +275,7 @@ namespace graphics::scene
         {
             for (const auto& instance : instances)
             {
-                if (instance.Foreground || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
+                if (instance.Foreground || instance.Geometry->GroundDetail || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
                     continue;
                 const auto rows = WorldRows(instance.Transform, camera);
                 if (instance.Geometry->Kind == Animation::Rigid && std::ranges::any_of(parts, [&](const RigidPart& part)

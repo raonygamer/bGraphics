@@ -260,6 +260,9 @@ namespace graphics::scene
                 }
             }
 
+            /// @note Veblensk's class 0 Debrisedge stream covers the perimeter of
+            /// solid class 1 rubble with flat, alpha-tested detail. Treating
+            /// that overlay as another occluder shadows the gaps under it.
             /// @param batch Range group sharing one vertex stream.
             /// @param location Address supplying the physical mapping window.
             void Append(const black::UnitBatch& batch, GPointer<black::UnitBatch> location)
@@ -282,6 +285,11 @@ namespace graphics::scene
                 if ((material.Class == 0 || cutout) && Read(material.Texture, texture))
                 {
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
+                    if (cutout && material.Class == 0 && name == "Debrisedge")
+                    {
+                        mesh.MaskedStreams.push_back(batch.Vertices(location).GetAddress() & 0x0fffffffu);
+                        return;
+                    }
                     const bool moon = name == "Moon" || name == "moon" || name == "MOON";
                     const bool sky = moon || name == "Sun" || name == "sun" || name == "SUN";
                     if (sky || name == "Bulb")
@@ -326,7 +334,7 @@ namespace graphics::scene
                 if (cutout)
                 {
                     if (vertices && mesh.Cutouts.Vertices.size() + vertices <= MaxVertices && mesh.Cutouts.Indices.size() + triangles.size() <= MaxIndices)
-                        Cutout(texture, batch.Vertices(location), vertices, material.Texture.GetAddress());
+                        Cutout(texture, batch.Vertices(location), vertices, material.Texture.GetAddress(), material.Class == 0);
                     return;
                 }
                 const auto base = static_cast<std::uint32_t>(mesh.Positions.size());
@@ -394,7 +402,9 @@ namespace graphics::scene
             /// @param stream Interleaved title vertices.
             /// @param count Referenced prefix of the vertex stream.
             /// @param address Physical mapping window of the texture.
-            void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address)
+            /// @param textureOnly Use the sampled opacity without vertex modulation.
+            /// @note Class 0 cutouts use alpha combiner 0xD8301010, selecting just the texture.
+            void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address, bool textureOnly)
             {
                 using namespace runner::nv2a;
                 auto& leaves = mesh.Cutouts;
@@ -414,6 +424,9 @@ namespace graphics::scene
                 const auto base = std::uint32_t(leaves.Vertices.size());
                 leaves.Vertices.resize(base + count);
                 std::memcpy(leaves.Vertices.data() + base, bytes.data(), bytes.size());
+                if (textureOnly)
+                    for (std::uint32_t i = 0; i < count; ++i)
+                        leaves.Vertices[base + i].Colour |= 0xff000000u;
                 leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), std::uint32_t(leaves.Alpha.size()), width, height });
                 for (auto index : triangles)
                     leaves.Indices.push_back(base + index);

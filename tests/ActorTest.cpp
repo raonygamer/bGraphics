@@ -158,6 +158,13 @@ int main()
         return 23;
     if (actors.Wind || !actors.Plants.Indices.empty() || !actors.Plants.Draws.empty())
         return 17;
+    auto overlay = std::make_shared<Skin>(*grass);
+    overlay->GroundDetail = true;
+    auto stones = plant;
+    stones.Geometry = overlay;
+    actors.Assemble(std::span(&stones, 1), camera, 1.5f);
+    if (actors.Wind || !actors.Plants.Indices.empty() || actors.Nearby != Actors::Grid{})
+        return 57;
     auto canopy = item;
     canopy.Mask = mask;
     canopy.Cutoff = 129;
