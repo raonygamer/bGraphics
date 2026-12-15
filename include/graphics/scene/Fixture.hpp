@@ -30,6 +30,20 @@ namespace graphics::scene
         float HalfLength = 0;            ///< Distance from the centre of a shaft to either end, zero for a lamp.
         std::array<float, 2> Radii = {}; ///< Transverse radii at the bright and dim ends.
         float BeamCosine = .83f;         ///< Cosine of the visible beam half-angle.
+        Point Tube = {};                 ///< Half span of a fluorescent tube, zero for compact sources.
+        float Spacing = 0;               ///< Distance from the fitting centre to either tube.
+        float Aperture = 0;              ///< Radius of the projector lens at the start of a strip.
+
+        /// Anchor a twin fluorescent fitting to the emissive faces inside the housing.
+        /// @param minimum Lower bound of the tube pair in model space.
+        /// @param maximum Upper bound of the tube pair in model space.
+        void FitTubes(const Point& minimum, const Point& maximum);
+
+        /// Trim the hidden part of a beam inside a projector housing.
+        /// @param minimum Lower bound of the lens in model space.
+        /// @param maximum Upper bound of the lens in model space.
+        /// @param frame Placement of the projector in the unit.
+        void FitProjector(const Point& minimum, const Point& maximum, const Matrix& frame);
 
         /// @param frame Local to parent transform.
         void Transform(const Matrix& frame);

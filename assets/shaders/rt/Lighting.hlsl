@@ -16,6 +16,7 @@ Texture2D<float4> History : register(t6);
 
 static const float s_Horizon = 180;
 static const float s_Reach = 8;
+static const float s_MovingSamples = 12;
 
 bool visible(float3 origin, float3 direction, float distance)
 {
@@ -78,6 +79,24 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     return light / (2 * pairs);
 }
 
+// The fluorescent mesh is behind its grille. The gap is smaller than the
+// endpoint bias for ordinary projectors. Sample both tubes in world space.
+float tubes(float3 origin, Emitter source)
+{
+    const float3 span = source.tubes.xyz;
+    const float3 side = normalize(cross(source.cone.xyz, span)) * source.tubes.w;
+    const float3 sample = side + .5 * span;
+    float light = 0;
+    for (uint j = 0; j < 2; ++j)
+    {
+        const float3 delta = source.position.xyz - origin + (j ? -sample : sample);
+        const float distance = max(.005, length(delta));
+        if (visible(origin, delta / distance, distance - .002))
+            light += .5;
+    }
+    return light;
+}
+
 float3 local(float3 origin, float3 normal, Emitter source)
 {
     float3 direction;
@@ -86,6 +105,8 @@ float3 local(float3 origin, float3 normal, Emitter source)
     weight *= saturate(dot(normal, direction));
     if (weight < .001)
         return 0;
+    if (source.tubes.w > 0)
+        return source.colour.rgb * (weight * tubes(origin, source));
     float radius = source.cone.w <= -1 ? source.colour.w : 0;
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, radius));
 }
@@ -124,12 +145,12 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
         {
             tint = source.colour.rgb * (strength / power);
             selected = axis;
-            limit = distance;
+            limit = distance - (source.tubes.w > 0 ? .002 : .04);
         }
     }
     if (total <= 0)
         return 0;
-    return visible(hit, selected, max(.003, limit - .04)) ? tint * total : 0;
+    return visible(hit, selected, max(.003, limit)) ? tint * total : 0;
 }
 
 float3 bounce(float3 origin, float3 direction, uint seed)
@@ -239,50 +260,78 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     return false;
 }
 
-// A window strip is a finite volume. Trace back along its own axis at the
-// closest approach of the eye ray, preserving the width of both ends.
+// Intersect the visible eye segment with the finite taper of a window beam.
+// Its closest point on an infinite ray can be behind the eye or beyond a wall.
 float3 stripLight(Emitter strip, float3 start, float3 direction, float distance)
 {
-    const float3 offset = strip.position.xyz - start;
     const float3 axis = strip.cone.xyz;
-    const float halfLength = strip.cone.w;
-    const float cosine = dot(axis, direction);
-    const float centre = dot(offset, direction);
-    const float along = dot(offset, axis);
-    const float squared = max(0, 1 - cosine * cosine);
-    const float t = squared > .0001 ? (centre - cosine * along) / squared : centre;
-    const float height = clamp(t * cosine - along, -halfLength, halfLength);
-    const float3 delta = offset + height * axis;
-    const float projected = dot(delta, direction);
-    const float3 radial = delta - projected * direction;
-    const float fraction = height / (2 * halfLength) + .5;
-    const float radius = max(.025, lerp(strip.shape.x, strip.shape.y, fraction));
-    const float r2 = dot(radial, radial) / (radius * radius);
-    if (r2 >= 1 || projected < -radius || projected > distance + radius)
-        return 0;
-    // Start on the emitting side of the opening. Project the sample back
-    // parallel to the strip, so a blocker clips only the part it covers.
-    const float reach = height + halfLength - .12;
-    const float3 source = strip.position.xyz - (halfLength - .12) * axis;
-    float visibility = 1;
-    if (reach > .04)
+    const float length = 2 * strip.cone.w;
+    const float3 source = strip.position.xyz - strip.cone.w * axis;
+    const float3 offset = start - source;
+    const float height = dot(offset, axis);
+    const float slope = dot(direction, axis);
+    float2 interval = float2(0, distance);
+    if (abs(slope) > .00001)
     {
-        const float3 across = dot(radial, axis) * axis - radial;
-        const float3 receiver = source + reach * axis + across;
-        const float3 aperture = across * min(1, strip.shape.x / radius);
-        const uint samples = Trace.z < 2 || dot(aperture, aperture) < .000004 ? 1 : 3;
-        visibility = 0;
-        for (uint i = 0; i < samples; ++i)
-        {
-            const float3 origin = source + aperture * ((i + .5) / samples);
-            const float3 delta = receiver - origin;
-            const float lengthToPoint = length(delta);
-            if (visible(origin, delta / lengthToPoint, lengthToPoint - .02))
-                visibility += rcp(float(samples));
-        }
+        const float2 ends = (float2(0, length) - height) / slope;
+        interval.x = max(interval.x, min(ends.x, ends.y));
+        interval.y = min(interval.y, max(ends.x, ends.y));
     }
-    const float coverage = smoothstep(-radius, radius, projected) * smoothstep(-radius, radius, distance - projected);
-    return strip.colour.rgb * (visibility * coverage * (1 - fraction) * (1 - r2) * (1 - r2) * exp(-.012 * max(0, projected)));
+    else if (height < 0 || height > length)
+        return 0;
+    if (interval.y <= interval.x)
+        return 0;
+
+    // In units of the local radius the taper becomes a cylinder. Clip the
+    // chord in that space, then undo the perspective divide at both ends.
+    const float3 radial = offset - height * axis;
+    const float3 tangent = direction - slope * axis;
+    const float2 radii = max(.025, strip.shape.xy);
+    const float2 radius = lerp(radii.x, radii.y, saturate((height + slope * interval) / length));
+    const float3 first = (radial + tangent * interval.x) / radius.x;
+    const float3 last = (radial + tangent * interval.y) / radius.y;
+    const float3 chord = last - first;
+    const float squared = dot(chord, chord);
+    if (squared > .000001)
+    {
+        const float centre = -dot(first, chord) / squared;
+        const float3 nearest = first + chord * saturate(centre);
+        if (dot(nearest, nearest) >= 1)
+            return 0;
+        const float3 normal = first + chord * centre;
+        const float halfChord = sqrt(max(0, 1 - dot(normal, normal)) / squared);
+        const float2 ends = saturate(centre + float2(-halfChord, halfChord));
+        const float2 weight = ends * radius.x / lerp(radius.y, radius.x, ends);
+        interval = lerp(interval.x, interval.y, weight);
+    }
+    else if (dot(first, first) >= 1)
+        return 0;
+
+    // Integrate visibility along the chord. A stair tread should block
+    // only the part of the view segment lying in its shadow.
+    const float span = interval.y - interval.x;
+    const uint samples = Trace.z < 2 ? 1 : 3;
+    // Stratify the existing visibility rays across the lens. Neighbouring
+    // strips use the same world-space aperture as the camera turns.
+    const float3 up = abs(axis.y) < .95 ? float3(0, 1, 0) : float3(1, 0, 0);
+    const float3 vertical = normalize(up - dot(up, axis) * axis);
+    const float3 horizontal = cross(vertical, axis);
+    float energy = 0;
+    for (uint i = 0; i < samples; ++i)
+    {
+        const float t = interval.x + span * ((i + .5) / samples);
+        const float depth = height + t * slope;
+        const float fraction = saturate(depth / length);
+        const float width = lerp(radii.x, radii.y, fraction);
+        const float3 across = radial + tangent * t;
+        const float edge = saturate(1 - dot(across, across) / (width * width));
+        const float3 lens = samples == 1 ? 0 : strip.shape.z * ((float(i) - 1) * .68 * vertical + (i == 1 ? .7 : -.35) * horizontal);
+        const float3 delta = axis * (depth - .12) + across * (1 - min(1, radii.x / width)) - lens;
+        const float reach = sqrt(dot(delta, delta));
+        if (depth <= .16 || visible(start + direction * t - delta, delta / max(.001, reach), max(.003, reach - .02)))
+            energy += edge * edge * (1 - fraction) * saturate(span / (2 * width)) * exp(-.012 * t);
+    }
+    return strip.colour.rgb * (energy / samples);
 }
 
 float3 scattering(float3 start, float3 end)
@@ -324,9 +373,9 @@ float3 scattering(float3 start, float3 end)
         {
             // Integrate the bright core of a projector. Its wider penumbra illuminates
             // receivers but does not fill the entire sphere with visible mist.
-            const float cosine = source.shape.w;
+            const float cosine = lerp(source.shape.w, source.cone.w, .06);
             source.cone.w = cosine;
-            source.shape.w = lerp(cosine, 1, .75);
+            source.shape.w = lerp(source.shape.w, 1, .65);
             // Parameterise about closest approach. A narrow beam can fit between
             // two samples of the original sphere, so clip to the cone first.
             const float slope = dot(direction, source.cone.xyz);
@@ -369,7 +418,11 @@ float3 scattering(float3 start, float3 end)
                 const float t = lerp(a, b, (k + .5) * .25);
                 float3 axis;
                 float radius;
-                const float weight = falloff(start + direction * t, source, axis, radius) * exp(-.012 * t);
+                // A soft pool of scattering near the bulb gives a regular lamp
+                // a short visible shaft without brightening the whole room.
+                float weight = falloff(start + direction * t, source, axis, radius) * exp(-.012 * t);
+                if (source.cone.w > -1)
+                    weight *= 1 + 6 * (1 - smoothstep(.02, .26, radius / min(12, source.position.w)));
                 energy += weight;
                 moment += t * weight;
             }
@@ -378,11 +431,22 @@ float3 scattering(float3 start, float3 end)
             const float3 p = start + direction * (moment / energy);
             const float3 toLight = source.position.xyz - p;
             const float range = length(toLight);
-            if (range <= .04 || visible(p, toLight / max(range, .001), max(.003, range - .04)))
+            const float bias = source.tubes.w > 0 ? .002 : .04;
+            if (range <= bias || visible(p, toLight / max(range, .001), max(.003, range - bias)))
                 result += source.colour.rgb * (energy * (b - a) * (source.cone.w > -1 ? .001 : .00075));
         }
     }
     return result / (1 + 3 * max(result.r, max(result.g, result.b)));
+}
+
+// Give each 2x2 neighbourhood all four quadrants of the diffuse sampling
+// domain before the wavelet passes gather them. Rotate the set over time.
+float2 diffuseSample(uint2 cell, uint frame)
+{
+    const uint seed = hash((cell.x >> 1) + hash(cell.y >> 1));
+    const uint2 rotation = uint2(seed, hash(seed)) + frame * uint2(0xc13fa9a9u, 0x91e10da5u);
+    const uint2 sample = rotation ^ ((cell & 1u) << 31);
+    return (sample >> 8) * (1. / 16777216);
 }
 
 float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility, out float3 direct)
@@ -399,7 +463,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out f
         direct = nearby(origin, normal) * fade;
     }
     if (Trace.y)
-        gain = bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w)), hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w));
+        gain = bounce(origin, cosineDirection(normal, diffuseSample(cell, Trace.w)), hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w));
     return min(gain, 4) * fade;
 }
 
@@ -425,6 +489,11 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
     if (Trace.y && any(abs(screen - samplePixel(cell)) >= .12))
     {
         const int2 corner = int2(floor(lattice));
+        // Compare each tap to the receiver plane in the previous view. On
+        // sloping floors a one-cell offset can exceed the depth tolerance.
+        const float3 oldNormal = mul(float4(normal, 0), OldView).xyz;
+        const float2 slope = float2(2, -2) / (Viewport.zw * OldLens.xy);
+        const float3 view = old / old.z;
         float4 total = 0;
         float second = 0, weight = 0;
         for (int i = 0; i < 4; ++i)
@@ -433,7 +502,10 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
             if (any(q < 0) || any(q >= int2(Grid.xy)))
                 continue;
             const float4 prior = Previous.Load(int3(q, 0));
-            if (prior.w <= 0 || abs(prior.w - old.z) > .012 + old.z * .007 || dot(unpackNormal(prior.xy), normal) < .94)
+            if (prior.w <= 0 || abs(prior.w - old.z) > .02 + old.z * .05 || dot(unpackNormal(prior.xy), normal) < .94)
+                continue;
+            const float3 offset = view * (prior.w - old.z) + float3((samplePixel(q) - screen) * slope * prior.w, 0);
+            if (abs(dot(oldNormal, offset)) > .012 + old.z * .003)
                 continue;
             const float2 kernel = 1 - abs(lattice - q);
             const float w = kernel.x * kernel.y;
@@ -509,11 +581,14 @@ void main(uint3 id : SV_DispatchThreadID)
     const bool queued = old.w < 0;
     old.w = abs(old.w);
     bool dirty = false, reset = false, bounceDirty = false;
-    if (old.w > 0)
+    // A shifted sample always retraces direct visibility and already has
+    // a short diffuse history. Only stationary cells can reuse actor shadows.
+    const bool reusable = stationary && old.w >= min(s_MovingSamples, limit);
+    if (reusable || (limit > 1 && old.w > 2))
         changes(start, position, reach, dirty, reset, bounceDirty);
-    const bool motion = old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh));
-    if (motion)
-        old.w = min(old.w, 4);
+    bool motion = false;
+    if (reusable)
+        motion = moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh);
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
@@ -544,7 +619,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     if (reset)
         old.w = min(old.w, 2);
-    const float count = min(old.w + 1, stationary ? limit : min(10, limit));
+    const float count = min(old.w + 1, stationary && !motion ? limit : min(s_MovingSamples, limit));
     float visibility;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp

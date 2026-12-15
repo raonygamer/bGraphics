@@ -21,6 +21,7 @@ namespace graphics::scene
                 std::ranges::copy(light.Axis, leaf.Cone.begin());
                 leaf.Cone[3] = light.HalfLength;
                 std::ranges::copy(light.Radii, leaf.Shape.begin());
+                leaf.Shape[2] = light.Aperture;
                 return;
             }
             leaf.Shape = { 1, 0, 5 / (range * range), 1 };
@@ -31,6 +32,11 @@ namespace graphics::scene
                 leaf.Cone[3] = std::min(.36f, light.BeamCosine);
                 leaf.Shape[3] = light.BeamCosine;
                 leaf.Colour[3] = 1;
+                if (light.Spacing > 0)
+                {
+                    std::ranges::copy(light.Tube, leaf.Shape.begin());
+                    leaf.Colour[3] = -light.Spacing;
+                }
             }
             return;
         }

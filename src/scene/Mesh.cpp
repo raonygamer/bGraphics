@@ -130,18 +130,76 @@ namespace graphics::scene
                     mesh.Shafts.push_back(stream.GetAddress() & 0x0fffffff);
             }
 
+            /// Local emitters and projector lens shared by matching placements.
+            struct Fitting
+            {
+                std::vector<Fixture> Lights; ///< Glow meshes in model space.
+                Fixture::Point Low = {};     ///< Minimum of the projector lens.
+                Fixture::Point High = {};    ///< Maximum, equal to Low without a lens.
+            };
+
+            /// @param address Relocated model.
+            /// @param model Its relocated material and vertex tables.
+            /// @param fitting Emitting faces before placement.
+            void FindFaces(GPointer<black::UnitModel> address, const black::UnitModel& model, Fitting& fitting)
+            {
+                for (unsigned i = 0; i < model.Count; ++i)
+                {
+                    const auto& part = parts[i];
+                    const auto& stream = streams[i];
+                    if (part.Frame != 255 || part.Material < 0 || unsigned(part.Material) + sizeof(black::UnitMaterial) > model.MaterialBytes || stream.Stride != 24)
+                        continue;
+                    black::UnitMaterial material = {};
+                    black::UnitTexture texture = {};
+                    if (!Read((model.Materials + part.Material).As<black::UnitMaterial>(), material) || (material.Class != 0 && material.Class != 2) || !Read(material.Texture, texture))
+                        continue;
+                    const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
+                    const bool tubes = name == "LobbyStripLight" && fitting.Lights.size() == 1 && fitting.Lights.front().Axis != Fixture::Point{};
+                    if ((!tubes && name != "JL_Bnk_Light") || !Array(stream.Draws, stream.Count, draws))
+                        continue;
+                    const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
+                    triangles.clear();
+                    unsigned count = 0;
+                    for (const auto& draw : draws)
+                        count = std::max(count, Triangles(draw));
+                    if (!Array(base, count * stream.Stride, bytes, 65536 * 24))
+                        continue;
+                    Fixture::Point low, high;
+                    for (std::size_t j = 0; j < triangles.size(); ++j)
+                    {
+                        Fixture::Point position;
+                        std::memcpy(position.data(), bytes.data() + triangles[j] * stream.Stride, sizeof(position));
+                        if (!j)
+                            low = high = position;
+                        for (unsigned k = 0; k < 3; ++k)
+                        {
+                            low[k] = std::min(low[k], position[k]);
+                            high[k] = std::max(high[k], position[k]);
+                        }
+                    }
+                    if (tubes)
+                        fitting.Lights.front().FitTubes(low, high);
+                    else
+                    {
+                        fitting.Low = low;
+                        fitting.High = high;
+                    }
+                    return;
+                }
+            }
+
             /// @param address Relocated model definition.
             /// @param output Emitters in model space, shared by all placements.
-            void Model(GPointer<black::UnitModel> address, std::vector<Fixture>& output)
+            void Model(GPointer<black::UnitModel> address, Fitting& output)
             {
                 black::UnitModel model = {};
-                if (!Read(address, model) || !model.Materials || !model.Parameters || !Array(model.Parts, model.Count, parts) || !Array(model.Batches, model.Count, streams))
+                if (!Read(address, model) || !model.Materials || !Array(model.Parts, model.Count, parts) || !Array(model.Batches, model.Count, streams))
                     return;
                 for (unsigned i = 0; i < model.Count; ++i)
                 {
                     const auto& part = parts[i];
                     const auto& stream = streams[i];
-                    if (stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
+                    if (!model.Parameters || stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
                         continue;
                     std::uint8_t kind = 0;
                     if (!Read((model.Materials + part.Material).As<std::uint8_t>(), kind) || kind != 10 || !Array(stream.Draws, stream.Count, draws))
@@ -160,8 +218,10 @@ namespace graphics::scene
                     }
                     if (frame == -1)
                         for (const auto& source : local)
-                            source.Add(output);
+                            source.Add(output.Lights);
                 }
+                if (!mesh.Beams.empty() || output.Lights.size() == 1)
+                    FindFaces(address, model, output);
             }
 
             /// @param header Loaded unit containing both the dictionary and object placements.
@@ -173,7 +233,7 @@ namespace graphics::scene
                 if (!Read(header.Models, bundle) || !Array(bundle.Entries, bundle.Count, entries) || !Array(header.Props, header.PropCount, props, 65535))
                     return;
                 std::ranges::sort(entries, {}, &black::UnitModels::Entry::Key);
-                std::unordered_map<std::uint32_t, std::vector<Fixture>> cache;
+                std::unordered_map<std::uint32_t, Fitting> cache;
                 for (const auto& placement : props)
                 {
                     const std::array key = { placement.Keys[0], placement.Keys[1] };
@@ -183,7 +243,11 @@ namespace graphics::scene
                     const auto [model, inserted] = cache.try_emplace(it->Model.GetAddress());
                     if (inserted)
                         Model(it->Model, model->second);
-                    for (auto light : model->second)
+                    const auto& fitting = model->second;
+                    if (fitting.Low != fitting.High)
+                        for (auto& beam : mesh.Beams)
+                            beam.FitProjector(fitting.Low, fitting.High, placement.Matrix);
+                    for (auto light : fitting.Lights)
                     {
                         light.Transform(placement.Matrix);
                         light.Add(mesh.Fixtures);

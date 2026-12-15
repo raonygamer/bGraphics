@@ -37,17 +37,62 @@ namespace graphics::scene
         }
     }
 
+    void Fixture::FitTubes(const Point& minimum, const Point& maximum)
+    {
+        const auto extent = Difference(maximum, minimum);
+        if (!(extent[2] > extent[0] && extent[0] > 2 * extent[1] && extent[1] > 0 && extent[2] < 8))
+            return;
+        // The two hexagonal tubes run along model Z. Put the source just outside
+        // their lower faces, above the separate bars in the zone mesh.
+        Position = { (minimum[0] + maximum[0]) * .5f, minimum[1] - .002f, (minimum[2] + maximum[2]) * .5f };
+        Axis = { 0, -1, 0 };
+        Tube = { 0, 0, extent[2] * .5f };
+        Spacing = .5f * (extent[0] - extent[1] * 2 / std::sqrt(3.f));
+    }
+
+    void Fixture::FitProjector(const Point& minimum, const Point& maximum, const Matrix& frame)
+    {
+        if (Aperture > 0 || HalfLength <= 0)
+            return;
+        // The bank light faces model -Z. Its zone strips start behind the
+        // glass. The housing itself comes and goes with the game's draw list.
+        const float radius = (maximum[1] - minimum[1]) * .5f;
+        const float width = maximum[0] - minimum[0];
+        if (!(radius > 0 && width > radius && minimum[2] < 0))
+            return;
+        const Point forward = { -frame[2][0], -frame[2][1], -frame[2][2] };
+        const float cosine = std::inner_product(Axis.begin(), Axis.end(), forward.begin(), 0.f);
+        if (cosine < .7f)
+            return;
+        Point offset;
+        for (int i = 0; i < 3; ++i)
+            offset[i] = Position[i] - HalfLength * Axis[i] - frame[3][i];
+        if (Length(offset) > width)
+            return;
+        const float trim = (-minimum[2] - std::inner_product(offset.begin(), offset.end(), forward.begin(), 0.f)) / cosine;
+        if (!(trim > 0 && trim < HalfLength))
+            return;
+        for (int i = 0; i < 3; ++i)
+            Position[i] += trim * .5f * Axis[i];
+        Radii[0] = std::lerp(Radii[0], Radii[1], trim / (2 * HalfLength));
+        HalfLength -= trim * .5f;
+        Range = std::hypot(HalfLength, std::max(Radii[0], Radii[1]));
+        Aperture = radius;
+    }
+
     void Fixture::Transform(const Matrix& frame)
     {
-        const auto point = Position, axis = Axis;
+        const auto point = Position, axis = Axis, tube = Tube;
         for (unsigned i = 0; i < 3; ++i)
         {
             Position[i] = frame[3][i];
             Axis[i] = 0;
+            Tube[i] = 0;
             for (unsigned j = 0; j < 3; ++j)
             {
                 Position[i] += point[j] * frame[j][i];
                 Axis[i] += axis[j] * frame[j][i];
+                Tube[i] += tube[j] * frame[j][i];
             }
         }
         const auto magnitude = Length(Axis);

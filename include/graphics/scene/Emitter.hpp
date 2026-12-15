@@ -9,7 +9,9 @@ namespace graphics::scene
 {
     /// One world-space light, or a branch spanning several fixed lights in the GPU traversal.
     /// In the atmospheric tree, leaves store centre and bounding radius in Position,
-    /// axis and half length in Cone and the two end radii in Shape.
+    /// axis and half length in Cone and the two end radii and lens radius in Shape.
+    /// A negative Colour.w encodes half the tube spacing. Shape.xyz then
+    /// holds the tube half span in place of the standard fixture attenuation.
     struct Emitter
     {
         static constexpr float Fire = -2;      ///< Isotropic flame with its own additive sprites.

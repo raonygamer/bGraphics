@@ -60,9 +60,15 @@ void main(uint3 id : SV_DispatchThreadID)
             float4 signal = Signal.Load(int3(q, 0));
             float otherVariance = noise(other, signal);
             float tolerance = .012 + 3 * sqrt(variance + otherVariance);
-            float kernel = x && y ? .25 : .5;
-            float w = kernel * edgeWeight(normal, unpackNormal(other.xy), offset, guide.w)
-                * exp(-abs(brightness(signal.rgb) - luminance) / tolerance);
+            float kernel = x && y ? .49 : .7;
+            float w = kernel * edgeWeight(normal, unpackNormal(other.xy), offset, guide.w);
+            // With too little history, a bright first hit can reject every
+            // dark neighbour and survive both passes as an isolated spark.
+            float agreement = exp(-abs(brightness(signal.rgb) - luminance) / tolerance);
+#ifndef WIDE
+            agreement = lerp(1, agreement, smoothstep(1, 8, min(abs(centre.w), abs(signal.w))));
+#endif
+            w *= agreement;
             sum += w * signal.rgb;
             propagated += w * w * otherVariance;
             weight += w;

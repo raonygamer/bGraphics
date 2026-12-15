@@ -6,6 +6,9 @@ struct Emitter
     float4 colour;
     float4 cone;
     float4 shape;
+#ifdef LIGHTING
+    float4 tubes;
+#endif
 };
 
 #ifdef LIGHTING
@@ -38,6 +41,17 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
         source.colour = colour;
         source.cone = asfloat(emitters.Load4(offset + 32));
         source.shape = asfloat(emitters.Load4(offset + 48));
+#ifdef LIGHTING
+        source.tubes = 0;
+#endif
+        if (colour.w < 0 && source.cone.w > -1)
+        {
+#ifdef LIGHTING
+            source.tubes = float4(source.shape.xyz, -colour.w);
+#endif
+            source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
+            source.colour.w = 1;
+        }
         return true;
     }
     return false;
