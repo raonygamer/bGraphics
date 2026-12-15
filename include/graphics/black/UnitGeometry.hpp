@@ -2,6 +2,7 @@
 
 #include <foundry/GPointer.hpp>
 #include <foundry/Padding.hpp>
+#include <foundry/black/UnitFile.hpp>
 
 #include <array>
 #include <cstddef>
@@ -53,18 +54,97 @@ namespace black
         Padding<4> Unknown2C;                     ///< Draw trailer.
     };
 
+    /// @note The class 10 shader at 0x16E850 reads two colour vectors and the fade distance.
+    struct AdditiveParameters
+    {
+        Padding<16> Unknown0;           ///< Shader state.
+        std::array<float, 4> Colour;    ///< First gradient colour.
+        std::array<float, 4> Secondary; ///< Second gradient colour.
+        float Distance;                 ///< Visibility range.
+    };
+
+    /// @note Model batches share the last 28 bytes of a zone batch.
+    struct ModelBatch
+    {
+        Padding<4> Common;        ///< Vertex buffer common flags.
+        std::uint32_t Physical;   ///< Xbox vertex data.
+        Padding<4> Lock;          ///< Lock state.
+        GPointer<UnitDraw> Draws; ///< Indexed passes.
+        std::uint32_t Count;      ///< Number of passes.
+        std::uint32_t Stride;     ///< Bytes per vertex.
+        Padding<4> Flags;         ///< Rendering flags.
+    };
+
+    /// @note Part descriptors at 0x1640B0 use byte offsets into two separate tables.
+    struct ModelPart
+    {
+        std::int16_t Material;   ///< Offset of the shader.
+        std::int16_t Parameters; ///< Offset of its constants.
+        std::uint8_t Frame;      ///< Local frame or 255 for model space.
+        Padding<1> Flags;        ///< Part flags.
+    };
+
+    /// @note Bind transforms are composed through the parent table at 0x1CBCA8.
+    struct UnitModel
+    {
+        using Matrix = decltype(PropPlacement::Matrix); ///< Row-vector affine transform.
+        Padding<0x1c> Bounds;                           ///< Model metadata.
+        GPointer<ModelBatch> Batches;                   ///< One batch per part.
+        GPointer<ModelPart> Parts;                      ///< Part descriptors.
+        std::uint32_t Count;                            ///< Number of parts.
+        Padding<16> Distances;                          ///< LOD boundaries.
+        GPointer<std::byte> Materials;                  ///< Material data.
+        std::uint32_t MaterialBytes;                    ///< Size in bytes.
+        GPointer<std::byte> Parameters;                 ///< Shader data.
+        std::uint32_t ParameterBytes;                   ///< Size in bytes.
+        Padding<12> Textures;                           ///< Texture dictionary references.
+        GPointer<Matrix> Frames;                        ///< Bind poses.
+        GPointer<std::int32_t> Parents;                 ///< Parent indices, with -1 at a root.
+        std::uint32_t FrameCount;                       ///< Number of joint matrices.
+    };
+
+    /// Relocated model bundle in a unit.
+    struct UnitModels
+    {
+        /// One resource keyed by the first two placement words.
+        struct Entry
+        {
+            std::array<std::uint32_t, 2> Key; ///< Model identifier.
+            GPointer<UnitModel> Model;        ///< Relocated geometry.
+            Padding<4> Flags;                 ///< Entry metadata.
+        };
+
+        Padding<8> Key;          ///< Bundle identifier.
+        std::uint32_t Count;     ///< Number of entries.
+        GPointer<Entry> Entries; ///< Relocated dictionary.
+    };
+
+    static_assert(sizeof(ModelPart) == 6 && sizeof(ModelBatch) == 0x1C && sizeof(UnitModels::Entry) == 16);
+    static_assert(offsetof(UnitModel, Frames) == 0x54 && offsetof(UnitModel, Materials) == 0x38);
+    static_assert(offsetof(AdditiveParameters, Distance) == 0x30);
+
+    /// @note Material dispatch at 0x173209 has four saved registers and five stack arguments.
+    struct BatchDispatch
+    {
+        Padding<0x14> Saved;                     ///< Saved registers and return address.
+        GPointer<ModelBatch> Batch;              ///< Vertex stream and draw ranges.
+        GPointer<UnitMaterial> Material;         ///< Shader class.
+        Padding<4> Unknown1C;                    ///< Draw state.
+        GPointer<AdditiveParameters> Parameters; ///< Per-material constants.
+    };
+
     /// One material's interleaved vertex stream and its ranges.
     struct UnitBatch
     {
-        Padding<4> Unknown0;             ///< Batch header.
-        GPointer<UnitMaterial> Material; ///< Rendering flags.
-        Padding<4> Unknown8;             ///< Vertex buffer common field.
-        std::uint32_t Physical;          ///< Physical address stored by Direct3D.
-        Padding<4> Unknown10;            ///< Vertex buffer lock field.
-        GPointer<UnitDraw> Draws;        ///< Ranges sharing this vertex buffer.
-        std::uint32_t Count;             ///< Number of ranges.
-        std::uint32_t Stride;            ///< Bytes between positions.
-        Padding<4> Unknown20;            ///< Batch trailer.
+        GPointer<AdditiveParameters> Parameters; ///< Class 10 shader constants.
+        GPointer<UnitMaterial> Material;         ///< Rendering flags.
+        Padding<4> Unknown8;                     ///< Vertex buffer common field.
+        std::uint32_t Physical;                  ///< Physical address stored by Direct3D.
+        Padding<4> Unknown10;                    ///< Vertex buffer lock field.
+        GPointer<UnitDraw> Draws;                ///< Ranges sharing this vertex buffer.
+        std::uint32_t Count;                     ///< Number of ranges.
+        std::uint32_t Stride;                    ///< Bytes between positions.
+        Padding<4> Unknown20;                    ///< Batch trailer.
 
         /// @param address Location of this batch in title memory.
         /// @return Vertex data in the same physical mapping window as the containing batch.
@@ -89,8 +169,12 @@ namespace black
     {
         Padding<0x1C> Unknown0;         ///< Unit header.
         GPointer<UnitZone> Zones;       ///< Relocated zone array.
-        Padding<0x90 - 0x20> Unknown20; ///< Other resident arrays.
+        GPointer<UnitModels> Models;    ///< Placed model resources.
+        Padding<8> Unknown24;           ///< Additional dictionaries.
+        GPointer<PropPlacement> Props;  ///< Placed object transforms.
+        Padding<0x90 - 0x30> Unknown30; ///< Other resident arrays.
         std::uint16_t Count;            ///< Number of static zones.
+        std::uint16_t PropCount;        ///< Number of object placements.
     };
 
     static_assert(offsetof(UnitGeometry, Zones) == 0x1C && offsetof(UnitGeometry, Count) == 0x90);

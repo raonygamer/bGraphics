@@ -1,4 +1,5 @@
 #include <graphics/raster/ParticleTracker.hpp>
+#include <graphics/scene/Fixture.hpp>
 #include <runner/d3d/D3DLayout.hpp>
 
 #include <cmath>
@@ -104,5 +105,30 @@ int main()
     if (std::abs(split - tail) > 1.e-4f)
         return 14;
     tracker.Reset();
-    return burst(.01f) ? 15 : 0;
+    if (burst(.01f))
+        return 15;
+
+    using graphics::scene::Fixture;
+    const Fixture::Vertex strip[] = {
+        { { -.1f, 4, 0 }, 1, 0xffffff, {} },
+        { { .1f, 4, 0 }, 1, 0xffffff, {} },
+        { { -1, 0, 0 }, 1, 0, {} },
+        { { 1, 0, 0 }, 1, 0, {} }
+    };
+    std::vector<Fixture> fixtures;
+    const std::uint32_t beam[] = { 0, 1, 2, 2, 1, 3 }, invalid[] = { 1, 2, 4 };
+    if (Fixture::Extract(strip, invalid, { 1, 1, 1 }, true, fixtures) || !fixtures.empty())
+        return 16;
+    if (!Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures) || fixtures.size() != 1)
+        return 17;
+    auto fixture = fixtures.front();
+    if (std::abs(fixture.Position[1] - 3.88f) > .001f || fixture.Axis[1] != -1)
+        return 18;
+    fixture.Add(fixtures);
+    if (fixtures.size() != 1)
+        return 19;
+    fixture.Transform({ { { 0, 1, 0, 0 }, { -1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 5, 0, 3, 1 } } });
+    if (fixture.Axis[0] != 1 || std::abs(fixture.Position[0] - 1.12f) > .001f || fixture.Position[2] != 3)
+        return 20;
+    return 0;
 }

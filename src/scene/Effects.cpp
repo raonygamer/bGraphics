@@ -69,6 +69,25 @@ namespace graphics::scene
                     if (const foundry::GPointer<const Light> light(address); light)
                         enabled.Add(*lightCamera, *light);
             });
+        // Skip the material batch before it binds the additive shader. Other
+        // additive streams, including independent halos, still submit normally.
+        static constexpr foundry::game::CodeSite Beams[] = {
+            { 0x00173209, "0F BE 55 00 A1 ? ? ? ? 8B BC 90 C0 CE 00 00" },
+            { 0x00173290, "5F 5E 5D 5B C2 14 00" }
+        };
+        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "light shafts", Beams))
+            context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!requested.Shafts || !requested.Lighting() || !Available())
+                    return;
+                using bjit::guest::Register;
+                const foundry::GPointer<const black::UnitMaterial> material(cpu.GetRegister(Register::EBP));
+                if (material->Class != 10)
+                    return;
+                const foundry::GPointer<const black::BatchDispatch> draw(cpu.GetRegister(Register::ESP));
+                if (level.IsBeam(draw->Batch->Physical))
+                    cpu.ContinueAt(Beams[1].Address);
+            });
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
             const auto* display = ((shading.Active() || shading.ChangesMaterials()) && CanShade()) || (requested.Active() && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
@@ -243,7 +262,7 @@ namespace graphics::scene
         if (!camera)
             return;
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
-        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows(), requested.Lighting() && requested.Indirect && Available()) : 0;
+        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows(), requested.Lighting() && requested.Indirect && Available(), shading.CollectLights()) : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;

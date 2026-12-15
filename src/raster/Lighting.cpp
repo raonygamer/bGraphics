@@ -88,8 +88,8 @@ namespace graphics::raster
                     }
                 }
                 if (lights)
-                    for (const auto& point : unit->Bulbs)
-                        lights->Add(camera, { point[0], point[1], point[2], 12 }, { 1, .82f, .58f, 1 }, true);
+                    for (const auto& fixture : unit->Fixtures)
+                        lights->Add(camera, fixture);
             }
         return { sun, moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f }, moon };
     }

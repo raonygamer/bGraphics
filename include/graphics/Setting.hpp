@@ -48,6 +48,7 @@ namespace graphics
         TracingMode,             ///< Level-only, full or cached hemisphere tracing.
         RayShadows,              ///< Direct light visibility.
         Indirect,                ///< Diffuse interreflection.
+        RayShafts,               ///< Directional scattering through visibility rays.
         Volumetric,              ///< Single scattering through the world.
         Upscaler,                ///< Temporal provider.
         UpscaleQuality,          ///< Rendering ratio.

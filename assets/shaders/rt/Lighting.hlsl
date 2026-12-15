@@ -72,7 +72,11 @@ float3 bounce(float3 origin, float3 direction)
     {
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
-        return Tint.rgb * (Tint.w * .22 * saturate(.5 + direction.y * .5));
+    {
+        if (direction.y <= 0 || !visible(origin + direction * s_Reach, direction, s_Horizon - s_Reach))
+            return 0;
+        return Tint.rgb * (Tint.w * (.25 + .5 * direction.y));
+    }
 
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
@@ -166,6 +170,10 @@ float3 scattering(float3 start, float3 end)
     for (uint j = 0; j < Counts.x; ++j)
     {
         const Emitter source = Lights[j];
+        // Directed projectors belong to the shafts pass. Isotropic fires and
+        // bulbs contribute independently to volumetric lighting.
+        if (source.cone.w > -1 ? !Air.y : !Air.x)
+            continue;
         const float3 offset = source.position.xyz - start;
         const float along = dot(offset, direction);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - dot(offset, offset) + along * along));
@@ -203,15 +211,17 @@ float3 scattering(float3 start, float3 end)
     return min(result, .6);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility)
 {
-    float3 gain = 1;
+    float3 gain = 0;
+    visibility = 1;
+    const float fade = 1 - smoothstep(80, 140, depth);
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     if (Trace.x)
     {
         if (!visible(origin, Sun.xyz, s_Horizon))
-            gain -= Tint.w * .68;
-        gain += .72 * nearby(origin, normal);
+            visibility -= Tint.w * .68 * fade;
+        gain += nearby(origin, normal);
     }
     if (Trace.y)
     {
@@ -221,7 +231,27 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth)
             indirect += bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w * count + i)));
         gain += indirect / count;
     }
-    return lerp(min(gain, 3), 1, smoothstep(80, 140, depth));
+    return min(gain, 4) * fade;
+}
+
+// Store the normal in two components to leave independent directional visibility.
+float2 fold(float2 v)
+{
+    return (1 - abs(v.yx)) * select(v.xy >= 0, 1., -1.);
+}
+
+float2 packNormal(float3 normal)
+{
+    normal /= max(dot(abs(normal), 1.), .00001);
+    return normal.z >= 0 ? normal.xy : fold(normal.xy);
+}
+
+float3 unpackNormal(float2 xy)
+{
+    float3 normal = float3(xy, 1 - dot(abs(xy), 1.));
+    if (normal.z < 0)
+        normal.xy = fold(xy);
+    return normalize(normal);
 }
 
 float4 reproject(float3 position, float3 normal, out bool stationary, out float4 guide)
@@ -242,7 +272,7 @@ float4 reproject(float3 position, float3 normal, out bool stationary, out float4
     if (abs(guide.w - old.z) > .012 + old.z * .007)
         return 0;
 #ifndef VOLUME
-    if (dot(guide.xyz, normal) < .94)
+    if (dot(unpackNormal(guide.xy), normal) < .94)
         return 0;
 #endif
     stationary = all(abs(screen - samplePixel(cell)) < .12);
@@ -268,7 +298,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 normal = normalize(ray);
     const float3 start = cameraPosition();
     const float reach = .02;
-    const float limit = 24;
+    const float limit = Air.y ? 24 : 1;
 #else
     if (isSky(stored))
     {
@@ -302,9 +332,9 @@ void main(uint3 id : SV_DispatchThreadID)
     // Transient emitters and sky visibility have independent histories.
     const float count = min(old.w + 1, stationary ? limit : 6);
     float sky = guide.x;
-    if (!settled)
+    if (Air.y && !settled)
         sky = lerp(sky, sunlight(start, position, randomPair(id.xy, Trace.w).x), rcp(count));
-    float3 haze = scattering(start, position);
+    float3 haze = Air.x || (Air.y && Counts.x) ? scattering(start, position) : 0;
     if (!dirty && old.w > 0)
         haze = lerp(old.rgb - guide.x * Tint.rgb, haze, rcp(count));
     Guide[id.xy] = float4(sky, 0, 0, depth);
@@ -313,8 +343,9 @@ void main(uint3 id : SV_DispatchThreadID)
     if (dirty)
         old.w = min(old.w, 2);
     const float count = min(old.w + 1, stationary ? limit : min(6, limit));
-    const float3 sample = irradiance(id.xy, position, normal, depth);
-    Guide[id.xy] = float4(normal, depth);
+    float visibility;
+    const float3 sample = irradiance(id.xy, position, normal, depth, visibility);
+    Guide[id.xy] = float4(packNormal(normal), visibility, depth);
     Light[id.xy] = float4(lerp(old.xyz, sample, rcp(count)), count);
 #endif
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/black/UnitGeometry.hpp>
+#include <graphics/scene/Fixture.hpp>
 
 #include <array>
 #include <memory>
@@ -53,13 +54,16 @@ namespace graphics::scene
         Canopy Cutouts;                                ///< Only populated when a shadow pass requests coverage.
         std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
         bool Moon = false;                             ///< Select the cooler light.
-        std::vector<std::array<float, 3>> Bulbs;       ///< Small emissive lamp centres.
+        std::vector<Fixture> Fixtures;                 ///< Light sources reconstructed from resident materials.
+        std::vector<std::uint32_t> Shafts;             ///< Physical streams of authored light beams.
+
         /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param indirect Cache surface albedo for bounce rays.
+        /// @param lights Extract fixture and beam data.
         /// @param shadows Include material opacity.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights);
     };
 }

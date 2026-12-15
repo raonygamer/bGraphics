@@ -84,6 +84,7 @@ namespace graphics
                 Row::Choice("rt_trace_mode", "TRACING", { "LEVEL", "FULL", "CACHED" }),
                 Row::Toggle("rt_shadows", "SHADOWS"),
                 Row::Toggle("rt_global_illumination", "GLOBAL ILLUMINATION"),
+                Row::Toggle("rt_light_shafts", "LIGHT SHAFTS"),
                 Row::Toggle("rt_volumetric_lighting", "VOLUMETRIC LIGHTING"),
                 Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
                 Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
@@ -236,6 +237,7 @@ namespace graphics
         tracing->Add(page.MakeRow(RayShadows), 20);
         tracing->Add(page.MakeRow(Indirect), 30);
         tracing->Add(page.MakeRow(Volumetric), 40);
+        tracing->Add(page.MakeRow(RayShafts), 50);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
             const int count = page.IsEnabled(Occlusion) ? 4 : 3;
@@ -265,7 +267,7 @@ namespace graphics
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         const bool shaders = page.IsEnabled(Shaders);
-        const rt::Options rays = { AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)), page.IsEnabled(RayShadows), page.IsEnabled(Indirect), page.IsEnabled(Volumetric) };
+        const rt::Options rays = { AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)), page.IsEnabled(RayShadows), page.IsEnabled(Indirect), page.IsEnabled(RayShafts), page.IsEnabled(Volumetric) };
         auto raster = GetShading();
         if (rays.Lighting() && effects.Available())
         {
@@ -275,7 +277,9 @@ namespace graphics
             if (rays.Indirect)
                 raster.Bounce = 0;
             if (rays.Volume)
-                raster.Shafts = raster.Fog = 0;
+                raster.Fog = 0;
+            if (rays.Shafts)
+                raster.Shafts = 0;
         }
         effects.Configure(raster);
         effects.Configure(rays);
@@ -317,11 +321,11 @@ namespace graphics
             return page.IsEnabled(Shaders) && effects.CanShade() && page.Value(Preset) != 3;
         if (row > Preset && AllowsTracing() && effects.Available() && page.IsEnabled(RayTracing) && page.Value(DebugView) == 0)
         {
-            if (page.IsEnabled(RayShadows) && (row == Shadows || row == Lights || row == Fog || (row >= Resolution && row <= Coverage && (page.IsEnabled(Volumetric) || !page.IsEnabled(ShaftsEnabled)))))
+            if (page.IsEnabled(RayShadows) && (row == Shadows || row == Lights || row == Fog || (row >= Resolution && row <= Coverage && (page.IsEnabled(RayShafts) || !page.IsEnabled(ShaftsEnabled)))))
                 return false;
             if (page.IsEnabled(Indirect) && (row == Bounce || row == Spread || row == Samples))
                 return false;
-            if (page.IsEnabled(Volumetric) && (row == Shafts || row == Fog || (row >= Smooth && row <= Extent)))
+            if ((page.IsEnabled(Volumetric) && row == Fog) || (page.IsEnabled(RayShafts) && (row == Shafts || (row >= Smooth && row <= Extent))))
                 return false;
         }
         if (row >= Preset)
@@ -336,7 +340,7 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
-        if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric))
+        if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
             return false;
         if ((row == Strength || row == Radius || row == TracingMode) && !page.IsEnabled(Occlusion))
             return false;

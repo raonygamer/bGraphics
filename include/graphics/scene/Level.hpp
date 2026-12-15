@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <foundry/debug/CollisionScene.hpp>
 #include <graphics/scene/Mesh.hpp>
 
 namespace graphics::scene
@@ -23,16 +24,21 @@ namespace graphics::scene
         }
 
         /// @param rays Include the opaque surfaces used for ray queries.
+        /// @param lights Extract fixture and beam data.
         /// @param shadows Include the cutout batches used by directional lighting.
         /// @param indirect Include material colours for indirect light.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows, bool indirect);
+        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
         {
             return published.load();
         }
+
+        /// @param physical Vertex stream offset in the active unit.
+        /// @return Whether a traced beam replaces this draw on the title thread.
+        bool IsBeam(std::uint32_t physical) const;
 
         /// Drops guest identities and releases the title thread's mesh references.
         void Clear();
@@ -45,15 +51,18 @@ namespace graphics::scene
             std::int32_t Number = 0;                        ///< Resident unit number.
             bool Opaque = false;                            ///< Include positions and triangle indices.
             bool Indirect = false;                          ///< Whether to extract diffuse reflectance.
+            bool Lights = false;                            ///< Extract authored emitters.
             bool Shadows = false;                           ///< Whether opacity planes were requested.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.
             bool operator==(const Identity& other) const noexcept = default;
         };
 
-        const bjit::guest::Machine& machine;                    ///< Source of checked reads.
-        std::array<Identity, 2> resident = {};                  ///< Last guest state copied from both slots.
-        Geometry current;                                       ///< Cached snapshot on the title thread.
-        std::atomic<std::shared_ptr<const Geometry>> published; ///< Last fully captured geometry.
+        const bjit::guest::Machine& machine;                         ///< Source of checked reads.
+        std::array<Identity, 2> resident = {};                       ///< Last guest state copied from both slots.
+        std::vector<foundry::debug::BoxState> boxes;                 ///< Solid fixtures read on the title thread.
+        std::array<std::vector<foundry::debug::BoxState>, 2> shapes; ///< Fixed and movable snapshots.
+        Geometry current;                                            ///< Cached snapshot on the title thread.
+        std::atomic<std::shared_ptr<const Geometry>> published;      ///< Last fully captured geometry.
     };
 }

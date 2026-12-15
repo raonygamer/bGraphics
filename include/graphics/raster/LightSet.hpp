@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/scene/Camera.hpp>
+#include <graphics/scene/Fixture.hpp>
 
 namespace runner::d3d::layout
 {
@@ -35,8 +36,11 @@ namespace graphics::raster
         /// @param camera Current scene transform.
         /// @param point World position and radius.
         /// @param tint Normalized RGB and strength.
-        /// @param fixture Apply the authored fixture distance cutoff.
-        void Add(const scene::Camera& camera, const Vector& point, const Vector& tint, bool fixture = false) noexcept;
+        void Add(const scene::Camera& camera, const Vector& point, const Vector& tint) noexcept;
+
+        /// @param camera Active eye.
+        /// @param fixture Light extracted from resident geometry.
+        void Add(const scene::Camera& camera, const scene::Fixture& fixture) noexcept;
 
     private:
         /// @param source Candidate in view space.

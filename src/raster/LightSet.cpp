@@ -53,13 +53,33 @@ namespace graphics::raster
         Sources[next] = source;
     }
 
-    void LightSet::Add(const scene::Camera& camera, const Vector& point, const Vector& tint, bool fixture) noexcept
+    void LightSet::Add(const scene::Camera& camera, const Vector& point, const Vector& tint) noexcept
     {
         auto p = Transform(camera, point.data(), true);
         p[3] = point[3];
-        if (p[2] + p[3] <= 0 || (fixture && p[2] > 100))
+        if (p[2] + p[3] <= 0)
             return;
         Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], 1 } }, tint[3]);
+    }
+
+    void LightSet::Add(const scene::Camera& camera, const scene::Fixture& fixture) noexcept
+    {
+        Source source = {};
+        auto& p = source.Position;
+        p = Transform(camera, fixture.Position.data(), true);
+        p[3] = fixture.Range;
+        if (p[2] + p[3] <= 0 || p[2] > 100)
+            return;
+        for (unsigned i = 0; i < 3; ++i)
+            source.Colour[i] = fixture.Colour[i];
+        source.Colour[3] = 1;
+        if (fixture.Axis != scene::Fixture::Point{})
+        {
+            source.Cone = Transform(camera, fixture.Axis.data(), false);
+            source.Cone[3] = .36f;
+            source.Shape = { 1, 0, 5 / (p[3] * p[3]), .83f };
+        }
+        Insert(source, 1);
     }
 
     void LightSet::Add(const scene::Camera& camera, const runner::d3d::layout::Light& light) noexcept

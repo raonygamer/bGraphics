@@ -68,7 +68,7 @@ int main()
     auto unit = std::make_shared<Mesh>();
     unit->Celestial = { 3, 20, 4 };
     unit->Moon = true;
-    unit->Bulbs.push_back({ 6, 2, 4 });
+    unit->Fixtures.push_back({ { 6, 2, 4 }, { 1, .82f, .58f } });
     Geometry geometry = {};
     geometry.Units[0] = unit;
     Lighting lighting(*camera, options, {}, 641, 481);
@@ -119,5 +119,12 @@ int main()
     tracing.Enabled = false;
     if (tracing.Active())
         return 20;
+    tracing.Enabled = true;
+    tracing.Shafts = true;
+    if (tracing.Lighting())
+        return 21;
+    tracing.View = graphics::rt::Debug::Off;
+    if (!tracing.Lighting() || !tracing.Active() || !tracing.NeedsActors())
+        return 22;
     return 0;
 }

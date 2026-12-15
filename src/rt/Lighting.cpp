@@ -53,6 +53,7 @@ namespace graphics::rt
             UInt4 Ground;                       ///< Width, height, stride and history availability.
             UInt4 Volume;                       ///< Dimensions and history for the scattering integral.
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
+            UInt4 Air;                          ///< Local volume and directional shaft switches.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
             std::array<Vector, 16> Changes;     ///< Old and new influence spheres for changed lights.
         };
@@ -90,7 +91,7 @@ namespace graphics::rt
         VkExtent2D Full;                    ///< Actual world viewport.
         UInt4 Grid;                         ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
-        std::array<gpu::Image, 2> Guide;    ///< World normal and view depth.
+        std::array<gpu::Image, 2> Guide;    ///< Packed normal and visibility or sky integral, plus view depth.
         Sources Emitters = {};              ///< Sources at last integration.
         scene::Camera Camera = {};          ///< View at last integration.
         std::uint64_t Last = UINT64_MAX;    ///< Last submitted frame.
@@ -137,6 +138,7 @@ namespace graphics::rt
             current.Lights[i] = { Transform(camera, source.Position, true), source.Colour, Transform(camera, source.Cone, false), source.Shape };
         }
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
+        parameters.Air = { options.Volume, options.Shafts, 0, 0 };
         parameters.Counts[0] = lights.Count;
         for (unsigned i = 0; i < 2; ++i)
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
@@ -166,7 +168,7 @@ namespace graphics::rt
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
         prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground);
-        prepare(air, AirSteps[options.Quality], unsigned(options.Volume), parameters.Volume);
+        prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume);
         frame.Surface = surface;
         frame.Air = air;
         if (previous)

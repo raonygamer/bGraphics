@@ -34,12 +34,13 @@ namespace graphics::rt
 
         bool Shadows = false;  ///< Trace visibility to directional and nearby lights.
         bool Indirect = false; ///< Gather light bounced off nearby surfaces.
+        bool Shafts = false;   ///< Trace directional beams.
         bool Volume = false;   ///< Integrate scattering through lit air.
 
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept
         {
-            return Enabled && View == Debug::Off && (Shadows || Indirect || Volume);
+            return Enabled && View == Debug::Off && (Shadows || Indirect || Volume || Shafts);
         }
 
         /// @return Whether drawn models are needed for visibility queries.

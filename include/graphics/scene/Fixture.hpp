@@ -1,0 +1,48 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace graphics::scene
+{
+    /// Light inferred from one connected glow or a beam's bright end.
+    struct Fixture
+    {
+        using Point = std::array<float, 3>;                 ///< Model or world coordinates.
+        using Matrix = std::array<std::array<float, 4>, 4>; ///< Local axes and translation.
+
+        /// @note Class 10 meshes carry position and packed gradient colour at offsets zero and sixteen.
+        struct Vertex
+        {
+            Point Position;          ///< Untransformed position.
+            float W;                 ///< Auxiliary component.
+            std::uint32_t Colour;    ///< Packed gradient.
+            std::array<float, 2> UV; ///< Material coordinates.
+        };
+
+        Point Position;  ///< Position in metres.
+        Point Colour;    ///< Radiance from the additive material.
+        Point Axis = {}; ///< Beam axis or zero for omnidirectional fixtures.
+        float Range = 7; ///< Influence radius in metres.
+
+        /// @param frame Local to parent transform.
+        void Transform(const Matrix& frame);
+
+        /// Merge concentric shells from the same light.
+        /// @param lights Destination in a common coordinate system.
+        void Add(std::vector<Fixture>& lights) const;
+
+        /// @param vertices Class 10 vertex stream.
+        /// @param triangles Nondegenerate topology in list order.
+        /// @param colour Authored colour.
+        /// @param model Whether this is a placed model rather than a static zone.
+        /// @param output Emitters in the space of the input vertices.
+        /// @return Whether the stream contains directional beams.
+        static bool Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output);
+    };
+
+    static_assert(sizeof(Fixture::Vertex) == 28 && offsetof(Fixture::Vertex, Colour) == 16);
+}

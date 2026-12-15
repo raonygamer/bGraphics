@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.20.1 LANGUAGES C CXX)
+project(bGraphics VERSION 0.21.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -17,6 +17,7 @@ add_library(graphics STATIC
     src/raster/LightSet.cpp
     src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
+    src/scene/Fixture.cpp
     src/scene/Poses.cpp
     src/scene/Actors.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp

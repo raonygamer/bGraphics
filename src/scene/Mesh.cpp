@@ -20,12 +20,14 @@ namespace graphics::scene
         {
         public:
             /// @param indirect Read surface colours for diffuse lighting.
+            /// @param lights Extract local emitters and shafts.
             /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect) :
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights) :
                 surfaces(opaque),
                 coverage(shadows),
+                lighting(lights),
                 colours(indirect),
                 machine(source)
             {
@@ -45,7 +47,12 @@ namespace graphics::scene
                     for (std::size_t i = 0; i < batches.size(); ++i)
                         Append(batches[i], zone.Batches + i);
                 }
-                if (mesh.Indices.empty() && !mesh.Celestial && mesh.Bulbs.empty())
+                if (lighting)
+                {
+                    Placements(header);
+                    std::ranges::sort(mesh.Shafts);
+                }
+                if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty())
                     return {};
                 return std::make_shared<Mesh>(std::move(mesh));
             }
@@ -99,6 +106,89 @@ namespace graphics::scene
                 return vertices;
             }
 
+            /// @param stream Interleaved gradient mesh in the physical mapping window.
+            /// @param parameters Material constants bound by the game.
+            /// @param model Whether positions are local to a placed model.
+            /// @param target Lights in the same space as the vertex stream.
+            void Additive(GPointer<std::byte> stream, GPointer<black::AdditiveParameters> parameters, bool model, std::vector<Fixture>& target)
+            {
+                black::AdditiveParameters constants = {};
+                if (!Read(parameters, constants) || !(constants.Distance > 0))
+                    return;
+                Fixture::Point colour = {};
+                for (unsigned i = 0; i < 3; ++i)
+                    colour[i] = std::clamp(constants.Colour[i], 0.f, 1.f);
+                triangles.clear();
+                unsigned count = 0;
+                for (const auto& draw : draws)
+                    count = std::max(count, Triangles(draw));
+                if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
+                    return;
+                if (Fixture::Extract(glows, triangles, colour, model, target))
+                    mesh.Shafts.push_back(stream.GetAddress() & 0x0fffffff);
+            }
+
+            /// @param address Relocated model definition.
+            /// @param output Emitters in model space, shared by all placements.
+            void Model(GPointer<black::UnitModel> address, std::vector<Fixture>& output)
+            {
+                black::UnitModel model = {};
+                if (!Read(address, model) || !model.Materials || !model.Parameters || !Array(model.Parts, model.Count, parts) || !Array(model.Batches, model.Count, streams))
+                    return;
+                for (unsigned i = 0; i < model.Count; ++i)
+                {
+                    const auto& part = parts[i];
+                    const auto& stream = streams[i];
+                    if (stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
+                        continue;
+                    std::uint8_t kind = 0;
+                    if (!Read((model.Materials + part.Material).As<std::uint8_t>(), kind) || kind != 10 || !Array(stream.Draws, stream.Count, draws))
+                        continue;
+                    const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
+                    std::vector<Fixture> local;
+                    Additive(base, (model.Parameters + part.Parameters).As<black::AdditiveParameters>(), true, local);
+                    int frame = part.Frame == 255 ? -1 : part.Frame;
+                    for (unsigned n = 0; frame != -1 && n < model.FrameCount && n < 256; ++n)
+                    {
+                        Fixture::Matrix pose = {};
+                        if (frame < 0 || unsigned(frame) >= model.FrameCount || !model.Frames || !model.Parents || !Read(model.Frames + frame, pose) || !Read(model.Parents + frame, frame))
+                            break;
+                        for (auto& source : local)
+                            source.Transform(pose);
+                    }
+                    if (frame == -1)
+                        for (const auto& source : local)
+                            source.Add(output);
+                }
+            }
+
+            /// @param header Loaded unit containing both the dictionary and object placements.
+            void Placements(const black::UnitGeometry& header)
+            {
+                black::UnitModels bundle = {};
+                std::vector<black::UnitModels::Entry> entries;
+                std::vector<black::PropPlacement> props;
+                if (!Read(header.Models, bundle) || !Array(bundle.Entries, bundle.Count, entries) || !Array(header.Props, header.PropCount, props, 65535))
+                    return;
+                std::ranges::sort(entries, {}, &black::UnitModels::Entry::Key);
+                std::unordered_map<std::uint32_t, std::vector<Fixture>> cache;
+                for (const auto& placement : props)
+                {
+                    const std::array key = { placement.Keys[0], placement.Keys[1] };
+                    const auto it = std::ranges::lower_bound(entries, key, {}, &black::UnitModels::Entry::Key);
+                    if (it == entries.end() || it->Key != key)
+                        continue;
+                    const auto [model, inserted] = cache.try_emplace(it->Model.GetAddress());
+                    if (inserted)
+                        Model(it->Model, model->second);
+                    for (auto light : model->second)
+                    {
+                        light.Transform(placement.Matrix);
+                        light.Add(mesh.Fixtures);
+                    }
+                }
+            }
+
             /// @param batch Range group sharing one vertex stream.
             /// @param location Address supplying the physical mapping window.
             void Append(const black::UnitBatch& batch, GPointer<black::UnitBatch> location)
@@ -108,6 +198,12 @@ namespace graphics::scene
                 black::UnitMaterial material = {};
                 if (batch.Stride < 12 || batch.Stride > 256 || !Read(batch.Material, material) || !Array(batch.Draws, batch.Count, draws))
                     return;
+                if (material.Class == 10)
+                {
+                    if (lighting && batch.Stride == sizeof(Fixture::Vertex))
+                        Additive(batch.Vertices(location), batch.Parameters, false, mesh.Fixtures);
+                    return;
+                }
                 const bool cutout = (material.Flags & black::UnitMaterial::Cutout) != 0;
                 if (cutout && (!coverage || batch.Stride != sizeof(Canopy::Vertex)))
                     return;
@@ -135,8 +231,8 @@ namespace graphics::scene
                                 mesh.Celestial = centre;
                                 mesh.Moon = moon;
                             }
-                            else if (mesh.Bulbs.size() < 128)
-                                mesh.Bulbs.push_back(centre);
+                            else if (lighting)
+                                Fixture{ centre, { 1, .82f, .58f }, {}, 12 }.Add(mesh.Fixtures);
                         }
                         if (sky)
                             return;
@@ -252,6 +348,10 @@ namespace graphics::scene
 
             bool surfaces;                                            ///< Read opaque geometry for rays or shadow maps.
             bool coverage;                                            ///< Read optional opacity data.
+            bool lighting;                                            ///< Extract per-unit fixture metadata.
+            std::vector<Fixture::Vertex> glows;                       ///< Gradient stream scratch space.
+            std::vector<black::ModelPart> parts;                      ///< Part table of the current model.
+            std::vector<black::ModelBatch> streams;                   ///< Vertex buffers of the current model.
             bool colours;                                             ///< Read one diffuse sample per material.
             std::unordered_map<std::uint32_t, std::uint32_t> samples; ///< Colours by dictionary entry for this unit.
             const bjit::guest::Machine& machine;                      ///< Title memory owner.
@@ -265,8 +365,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights)
     {
-        return Reader(machine, triangles, shadows, indirect).Extract(root);
+        return Reader(machine, triangles, shadows, indirect, lights).Extract(root);
     }
 }

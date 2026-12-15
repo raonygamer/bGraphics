@@ -1,0 +1,182 @@
+#include <graphics/scene/Fixture.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numeric>
+
+namespace graphics::scene
+{
+    namespace
+    {
+        using Point = Fixture::Point; ///< Three world components.
+
+        /// @param p First point.
+        /// @param q Second point.
+        /// @return Difference in the common frame.
+        Point Difference(Point p, const Point& q)
+        {
+            for (unsigned i = 0; i < 3; ++i)
+                p[i] -= q[i];
+            return p;
+        }
+
+        /// @param p Vector to measure.
+        /// @return Magnitude in metres.
+        float Length(const Point& p)
+        {
+            return std::sqrt(std::inner_product(p.begin(), p.end(), p.begin(), 0.f));
+        }
+
+        /// @param value Packed material vertex colour.
+        /// @return Sum of the three gradient channels.
+        int Brightness(std::uint32_t value)
+        {
+            return int((value & 255) + ((value >> 8) & 255) + ((value >> 16) & 255));
+        }
+    }
+
+    void Fixture::Transform(const Matrix& frame)
+    {
+        const auto point = Position, axis = Axis;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            Position[i] = frame[3][i];
+            Axis[i] = 0;
+            for (unsigned j = 0; j < 3; ++j)
+            {
+                Position[i] += point[j] * frame[j][i];
+                Axis[i] += axis[j] * frame[j][i];
+            }
+        }
+        const auto magnitude = Length(Axis);
+        if (magnitude > .001f)
+            for (auto& v : Axis)
+                v /= magnitude;
+    }
+
+    void Fixture::Add(std::vector<Fixture>& lights) const
+    {
+        if (!(Length(Position) < 100000 && Length(Axis) < 1.01f && Length(Colour) > 0 && Length(Colour) < 16))
+            return;
+        for (auto& other : lights)
+            if (Length(Difference(Position, other.Position)) < .45f)
+            {
+                if (Range > other.Range)
+                    other = *this;
+                return;
+            }
+        if (lights.size() < 512)
+            lights.push_back(*this);
+    }
+
+    bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output)
+    {
+        if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
+            return false;
+        std::map<Point, unsigned> points;
+        std::vector<unsigned> parent(vertices.size());
+        std::iota(parent.begin(), parent.end(), 0u);
+        const auto root = [&](unsigned i)
+        {
+            while (i != parent[i])
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            return i;
+        };
+        std::vector<unsigned> used;
+        for (size_t i = 0; i < triangles.size(); i += 3)
+        {
+            for (auto v : triangles.subspan(i, 3))
+                if (v >= vertices.size() || !(Length(vertices[v].Position) < 100000))
+                    return false;
+            const auto a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+            if (vertices[a].Position == vertices[b].Position || vertices[a].Position == vertices[c].Position || vertices[b].Position == vertices[c].Position)
+                continue;
+            for (auto v : triangles.subspan(i, 3))
+            {
+                const auto [it, added] = points.emplace(vertices[v].Position, v);
+                if (added)
+                    used.push_back(v);
+                parent[root(v)] = root(it->second);
+                parent[root(a)] = root(v);
+            }
+        }
+
+        std::map<unsigned, std::vector<unsigned>> groups;
+        for (auto v : used)
+            groups[root(v)].push_back(v);
+        bool beam = false;
+        for (const auto& [key, indices] : groups)
+        {
+            Point minimum = vertices[key].Position, maximum = minimum;
+            int dim = 765, bright = 0;
+            for (auto v : indices)
+            {
+                const auto& vertex = vertices[v];
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    minimum[i] = std::min(minimum[i], vertex.Position[i]);
+                    maximum[i] = std::max(maximum[i], vertex.Position[i]);
+                }
+                const int level = Brightness(vertex.Colour);
+                dim = std::min(dim, level);
+                bright = std::max(bright, level);
+            }
+            const auto extent = Difference(maximum, minimum);
+            const auto size = std::ranges::max(extent);
+            if (size < .06f || size > 80)
+                continue;
+            Point top = {}, bottom = {}, capLow = maximum, capHigh = minimum;
+            unsigned high = 0, low = 0;
+            for (auto v : indices)
+            {
+                const auto& vertex = vertices[v];
+                const int level = Brightness(vertex.Colour);
+                const bool light = level >= bright - (bright - dim) / 8;
+                const bool dark = level <= dim + (bright - dim) / 8;
+                high += light;
+                low += dark;
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    if (light)
+                    {
+                        capLow[i] = std::min(capLow[i], vertex.Position[i]);
+                        capHigh[i] = std::max(capHigh[i], vertex.Position[i]);
+                    }
+                    top[i] += light ? vertex.Position[i] : 0;
+                    bottom[i] += dark ? vertex.Position[i] : 0;
+                }
+            }
+            Fixture result = { {}, colour };
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                top[i] /= high;
+                bottom[i] /= low;
+                result.Position[i] = (minimum[i] + maximum[i]) * .5f;
+            }
+            const auto axis = Difference(bottom, top);
+            const float distance = Length(axis);
+            const bool directed = distance > size * .35f && size > 1.25f;
+            beam |= directed && (model || size > 2.3f);
+            // Broad apertures and long sky streaks carry no local light. A compact
+            // bright end also identifies portable floodlights in the static mesh.
+            const bool projector = directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
+            if (!model && size > 1.25f && !projector)
+                continue;
+            if (directed)
+            {
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    result.Axis[i] = axis[i] / distance;
+                    result.Position[i] = top[i] + .12f * result.Axis[i];
+                }
+            }
+            result.Range = std::clamp(size * 2.2f, model ? 10.f : 5.f, 24.f);
+            result.Add(output);
+        }
+        return beam;
+    }
+}

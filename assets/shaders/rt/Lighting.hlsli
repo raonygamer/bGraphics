@@ -24,6 +24,7 @@ cbuffer Illumination : register(b2)
     uint4 GroundGrid;
     uint4 VolumeGrid;
     uint4 Trace;
+    uint4 Air;
     uint4 Counts;
     float4 Changes[16];
 };
