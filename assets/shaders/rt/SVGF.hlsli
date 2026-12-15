@@ -5,7 +5,7 @@
 
 Texture2D<float4> Guides : register(t3);
 Texture2D<float2> Signal : register(t5);
-Texture2D<float4> Moments : register(t7); // first and second moment, frames accumulated
+Texture2D<float4> Moments : register(t7); // first and second moment, frames accumulated, reuse state
 
 // how alike two texels' surfaces are: q near the plane through p, and facing the same way
 float surfaceWeight(float4 p, float3 position, int2 q, float4 other)

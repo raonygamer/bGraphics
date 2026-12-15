@@ -9,7 +9,7 @@ cbuffer Effect : register(b1)
     float4 PreviousProjectionXY;
     uint4 Size;      // signal width and height, pixels per texel, depth samples
     float4 Settings; // occlusion radius and strength, rays per texel, 1 while the history is usable
-    uint4 Sequence;  // frame number, à-trous kernel radius
+    uint4 Sequence;  // frame number, à-trous kernel radius, static reuse enabled
 };
 
 // the shortest a guide's normal is stored, so that it keeps its direction

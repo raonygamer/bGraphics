@@ -28,7 +28,10 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     const float2 centre = Signal.Load(int3(id.xy, 0));
     const float4 guide = Guides.Load(int3(id.xy, 0));
-    if (guide.w <= 0)
+    const float4 statistics = Moments.Load(int3(id.xy, 0));
+    // Wider kernels cannot resolve noise below half an 8-bit output step.
+    if (statistics.z == 0 || statistics.w >= 1 ||
+        (StepWidth > 1 && Sequence.z && statistics.z >= 4 && centre.y < 0.25 / (255 * 255)))
     {
         Output[id.xy] = centre;
         return;

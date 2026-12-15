@@ -16,7 +16,20 @@ void main(uint3 id : SV_DispatchThreadID)
     if (!inside(id.xy))
         return;
     const float4 guide = Guides.Load(int3(id.xy, 0));
-    const float value = Signal.Load(int3(id.xy, 0)).x;
+    const float2 estimate = Signal.Load(int3(id.xy, 0));
+    const float value = estimate.x;
+    if (estimate.y == -2)
+    {
+        Integrated[id.xy] = float2(1, 0);
+        Accumulated[id.xy] = float4(1, 1, 0, -2);
+        return;
+    }
+    if (estimate.y >= 1)
+    {
+        Integrated[id.xy] = float2(value, 0);
+        Accumulated[id.xy] = float4(Moments.Load(int3(id.xy, 0)).xyz, estimate.y);
+        return;
+    }
     float2 history = 0;
     float2 moments = 0;
     float frames = 0, found = 0;
@@ -42,6 +55,8 @@ void main(uint3 id : SV_DispatchThreadID)
                     continue;
                 const float weight = ((i & 1) ? part.x : 1 - part.x) * ((i >> 1) ? part.y : 1 - part.y);
                 const float4 stored = Moments.Load(int3(q, 0));
+                if (stored.z == 0 || (stored.w < 0) != (estimate.y < 0))
+                    continue;
                 history += weight * History.Load(int3(q, 0));
                 moments += weight * stored.xy;
                 frames += weight * stored.z;
@@ -64,5 +79,5 @@ void main(uint3 id : SV_DispatchThreadID)
     // the blend over time varies less than one estimate: by this much for an exponential average
     const float remaining = signalShare / (2 - signalShare);
     Integrated[id.xy] = float2(lerp(history.x, value, signalShare), max(0, moments.y - moments.x * moments.x) * remaining);
-    Accumulated[id.xy] = float4(moments, frames, 0);
+    Accumulated[id.xy] = float4(moments, frames, estimate.y);
 }

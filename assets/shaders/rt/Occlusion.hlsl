@@ -2,11 +2,35 @@
 #include "Rays.hlsli"
 #ifdef STATIC_CACHE
 #include "Visibility.hlsli"
-Texture2D<uint> Stencil : register(t4);
+Texture2D<uint> Stencil : register(t5);
 #endif
 
 Texture2D<float4> Guides : register(t3);
+Texture2D<float4> PreviousGuides : register(t4);
+Texture2D<float2> Filtered : register(t6);
+Texture2D<float4> PreviousMoments : register(t7);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Signal : register(u0);
+
+// Reuse the final filtered value in place. Accumulate subpixel movement since
+// the last trace so a slow pan cannot drag a converged edge with the camera.
+bool settled(uint2 texel, float3 position, float4 guide, out float travel)
+{
+    travel = 0;
+    if (Settings.w == 0 || Sequence.z == 0)
+        return false;
+    const float4 moments = PreviousMoments.Load(int3(texel, 0));
+    if (moments.z < 16 || moments.w < 0)
+        return false;
+    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
+    const float4 other = PreviousGuides.Load(int3(texel, 0));
+    if (previous.z <= 0 || other.w <= 0 || abs(previous.z - other.w) > 0.002 + previous.z * 0.001 ||
+        dot(guide.xyz - other.xyz, guide.xyz - other.xyz) > 0.001)
+        return false;
+    const float2 ndc = previous.xy / previous.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
+    const float2 offset = (ndc * float2(0.5, -0.5) + 0.5) * Viewport.zw - texelPixel(texel);
+    travel = max(0, moments.w - 1) + length(offset);
+    return travel < 0.5;
+}
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -18,7 +42,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // rays from a surface of unknown direction would start into whatever lies behind it
     if (guide.w <= 0 || trust <= s_LeastTrust * 1.5)
     {
-        Signal[id.xy] = float2(1, 0);
+        Signal[id.xy] = float2(1, -2);
         return;
     }
     const float2 pixel = texelPixel(id.xy);
@@ -27,15 +51,29 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
+    bool live = false;
 #ifdef STATIC_CACHE
     if (Stencil.Load(int3(int2(pixel), 0)) & 0xa0u)
     {
-        Signal[id.xy] = float2(1, 0);
+        Signal[id.xy] = float2(1, -2);
         return;
     }
-    const float open = cachedShare(position, normal, depth, id.xy, first, rays);
+    live = nearModel(rayOrigin(position, normal, depth));
+#endif
+    float travel;
+    if (!live && settled(id.xy, position, guide, travel))
+    {
+        Signal[id.xy] = float2(Filtered.Load(int3(id.xy, 0)).x, 1 + travel);
+        return;
+    }
+#ifdef STATIC_CACHE
+    float open;
+    if (live)
+        open = openShare(position, normal, depth, id.xy, first, rays);
+    else
+        open = cachedShare(position, normal, depth, id.xy, rays);
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif
-    Signal[id.xy] = float2(lerp(1, open, saturate(trust)), 0);
+    Signal[id.xy] = float2(lerp(1, open, saturate(trust)), live ? -1 : 0);
 }

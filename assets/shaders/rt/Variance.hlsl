@@ -13,7 +13,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float2 centre = Signal.Load(int3(id.xy, 0));
     const float4 guide = Guides.Load(int3(id.xy, 0));
     const float frames = Moments.Load(int3(id.xy, 0)).z;
-    if (guide.w <= 0 || frames >= s_EnoughFrames)
+    if (frames == 0 || frames >= s_EnoughFrames)
     {
         Output[id.xy] = centre;
         return;

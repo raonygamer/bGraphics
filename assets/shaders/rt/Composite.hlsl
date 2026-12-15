@@ -12,7 +12,14 @@ static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which 
 
 float openness(float2 pixel, uint index, float depth)
 {
-    if (Size.z > 1)
+    if (Size.z == 1)
+    {
+        const int3 texel = int3(pixel - Viewport.xy, 0);
+        const float z = Guides.Load(texel).w;
+        if (z > 0 && abs(z - depth) <= 0.001 * depth)
+            return Signal.Load(texel).x;
+    }
+    else
     {
         // resolved for the pixel's first sample, which most of the others share a surface with
         const float4 resolved = Refined.Load(int3(pixel - Viewport.xy, 0));

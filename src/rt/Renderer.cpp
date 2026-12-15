@@ -54,20 +54,21 @@ namespace graphics::rt
     /// Device-local denoiser storage shared by successive frames in queue order.
     struct Signals
     {
-        VkExtent2D Full;                   ///< Original image size.
-        std::uint32_t Divisor;             ///< Integer downsampling factor.
-        VkExtent2D Size;                   ///< Signal grid rounded up at the edges.
-        std::array<gpu::Image, 2> Guides;  ///< Ping-pong surface normals and depth.
-        std::array<gpu::Image, 2> Moments; ///< Ping-pong statistics.
-        std::array<gpu::Image, 2> Work;    ///< Temporary filter results.
-        std::array<gpu::Image, 2> Refined; ///< Discontinuity history at full resolution for half-rate tracing.
-        gpu::Image Noisy;                  ///< Current raw visibility.
-        gpu::Image History;                ///< First wavelet output for reprojection.
-        scene::Camera Previous = {};       ///< Last submitted camera.
-        std::uint64_t Last = UINT64_MAX;   ///< Last filtered frame.
-        std::uint64_t Revision = 0;        ///< Unit generation for the last result.
-        Options Parameters = {};           ///< Parameters of the last result.
-        unsigned Index = 0;                ///< Next destination.
+        VkExtent2D Full;                    ///< Original image size.
+        std::uint32_t Divisor;              ///< Integer downsampling factor.
+        VkExtent2D Size;                    ///< Signal grid rounded up at the edges.
+        std::array<gpu::Image, 2> Guides;   ///< Ping-pong surface normals and depth.
+        std::array<gpu::Image, 2> Moments;  ///< Ping-pong statistics.
+        std::array<gpu::Image, 2> Work;     ///< Temporary filter results.
+        std::array<gpu::Image, 2> Refined;  ///< Discontinuity history at full resolution for half-rate tracing.
+        gpu::Image Noisy;                   ///< Current raw visibility.
+        gpu::Image History;                 ///< First wavelet output for reprojection.
+        scene::Camera Previous = {};        ///< Last submitted camera.
+        std::uint64_t Last = UINT64_MAX;    ///< Last filtered frame.
+        std::uint64_t Revision = 0;         ///< Unit generation for the last result.
+        VkSampleCountFlagBits Samples = {}; ///< Depth coverage used for the previous guides.
+        Options Parameters = {};            ///< Parameters of the last result.
+        unsigned Index = 0;                 ///< Next destination.
 
         /// @param device Device owning the signal allocation.
         /// @param commands Command buffer for initial transitions.
@@ -230,9 +231,9 @@ namespace graphics::rt
         frame.Targets = targets;
         auto& t = *targets;
         const bool valid = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
-                           t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
+                           t.Samples == pass.Samples && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
         const auto& previous = valid ? t.Previous : camera;
-        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach } };
+        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {
@@ -247,7 +248,9 @@ namespace graphics::rt
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
         dispatch(Stage::Guides, { .Output = guides });
-        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Output = &t.Noisy, .Mask = mask });
+        // The last wavelet result survives until the variance pass reuses the work images.
+        const auto* filtered = &t.Work[preset.Steps % 2];
+        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .History = filtered, .Moments = &t.Moments[index ^ 1], .Output = &t.Noisy, .Mask = cached ? mask : VK_NULL_HANDLE });
         dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
         dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
         auto* input = &t.Work[1];
@@ -268,5 +271,6 @@ namespace graphics::rt
         t.Revision = data.Revision;
         t.Previous = camera;
         t.Parameters = options;
+        t.Samples = pass.Samples;
     }
 }

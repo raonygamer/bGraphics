@@ -25,6 +25,12 @@ In the second test, four-frame means of the central 1440×780 area of the displa
 
 For regression checks, switch between the three modes near a character, move the camera, change radius and quality, and stream between units 1 and 3 in Treneska and back. Watch contact areas, thin edges, exposed surfaces after an actor moves, foreground masking and the first frames after a unit swap. Repeat with FSR and multisampling and check validation during shutdown.
 
+## Reusing filtered visibility
+
+Level and Cached reuse the final filtered signal after 16 frames of history. Each pixel checks its view depth, world normal and accumulated motion. A half pixel of travel or a surface change restarts sampling. The previous result is read before the variance pass reuses that work image. The history also distinguishes receivers in reach of animated instances. Cached keeps tracing those receivers live and rejects their history as soon as they leave the moving region. Full remains the reference. All modes invalidate history on a discontinuity, a unit change or a change to quality, depth mapping, sample count, radius or tracing mode.
+
+On the same RX 7600 at Treneska spawn, with a 90 FPS cap, the 1440×1080 Ultra pass measured 2.69 ms before and 1.18 ms after in Level. Cached took 3.37 ms before and 1.21 ms after. The Cached run included a switch to 2× MSAA. These runs held two camera angles with a turn between them. Continuous camera motion, incoming geometry and subpixel jitter can require more updates. At half resolution unsupported thin surfaces still use per-pixel refinement.
+
 ## Shadows and indirect lighting
 
 Directional shadows would need static visibility indexed by light direction and position. A moving occluder can cast a shadow much farther than the AO radius. A local receiver mask alone would miss those shadows. Retain per-direction visibility for the light and test dynamic blockers along that direction before applying direct light.
