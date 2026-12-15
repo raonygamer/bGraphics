@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.0` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.25.15.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.0` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.25.16.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -31,6 +31,8 @@ Linux and Windows run the same FidelityFX optical flow and frame interpolation p
 On Windows, an HDR10 surface or a device without the required native compute or presentation capabilities can use the signed AMD Vulkan frame generation provider if it supports linear compute derivatives. The signed provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames on that fallback path.
 
 ## Ray tracing
+
+Ray tracing needs bRunner's Vulkan backend (Vulkan 1.1 or later) with compute, extended storage image formats, ray queries, acceleration structures and buffer device addresses. The driver must expose `VK_KHR_ray_query`, `VK_KHR_acceleration_structure`, `VK_KHR_deferred_host_operations`, `VK_KHR_buffer_device_address`, `VK_EXT_descriptor_indexing`, `VK_KHR_spirv_1_4` and `VK_KHR_shader_float_controls`. bRunner checks the driver's capabilities directly. The Vulkan version or GPU model alone cannot establish support.
 
 Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Tracing**, **Ambient Occlusion**, **Shadows**, **Global Illumination**, **Reflections**, **Volumetric Lighting**, **Light Shafts**, **SVGF** and **Debug View**. The selected setting has a short explanation above the controls. Press Settings on **Ambient Occlusion** to change strength, radius and rays per sample (Auto or 1–8), or on **Global Illumination** to change bounce distance (2–20 metres).
 
