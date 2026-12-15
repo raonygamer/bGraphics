@@ -101,6 +101,31 @@ namespace graphics::scene
         level(*host.Machine),
         directory(context.Directory / "assets" / "shaders")
     {
+        // Skip the material batch before it binds the additive shader. Other
+        // additive streams, including independent halos, still submit normally.
+        static constexpr foundry::game::CodeSite Beams[] = {
+            { 0x00173209, "0F BE 55 00 A1 ? ? ? ? 8B BC 90 C0 CE 00 00" },
+            { 0x00173290, "5F 5E 5D 5B C2 14 00" }
+        };
+        beamHook = black::World::Current && black::GameTimer::Frame && foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "light shafts", Beams);
+        if (beamHook)
+            context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!hideBeams)
+                    return;
+                using bjit::guest::Register;
+                const foundry::GPointer<const black::UnitMaterial> material(cpu.GetRegister(Register::EBP));
+                if (material->Class != 10)
+                    return;
+                if (beamFrame != *black::GameTimer::Frame)
+                {
+                    beamFrame = *black::GameTimer::Frame;
+                    CaptureLevel();
+                }
+                const foundry::GPointer<const black::BatchDispatch> draw(cpu.GetRegister(Register::ESP));
+                if (level.IsBeam(draw->Batch->Physical))
+                    cpu.ContinueAt(Beams[1].Address);
+            });
         const auto& caps = host.Renderer->GetCapabilities();
         if (caps.Backend != runner::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
             return;
@@ -123,25 +148,6 @@ namespace graphics::scene
                 for (auto address : device->Lights)
                     if (const foundry::GPointer<const Light> light(address); light)
                         enabled.Add(*light);
-            });
-        // Skip the material batch before it binds the additive shader. Other
-        // additive streams, including independent halos, still submit normally.
-        static constexpr foundry::game::CodeSite Beams[] = {
-            { 0x00173209, "0F BE 55 00 A1 ? ? ? ? 8B BC 90 C0 CE 00 00" },
-            { 0x00173290, "5F 5E 5D 5B C2 14 00" }
-        };
-        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "light shafts", Beams))
-            context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
-            {
-                if (!requested.Shafts || !requested.Lighting() || !Available())
-                    return;
-                using bjit::guest::Register;
-                const foundry::GPointer<const black::UnitMaterial> material(cpu.GetRegister(Register::EBP));
-                if (material->Class != 10)
-                    return;
-                const foundry::GPointer<const black::BatchDispatch> draw(cpu.GetRegister(Register::ESP));
-                if (level.IsBeam(draw->Batch->Physical))
-                    cpu.ContinueAt(Beams[1].Address);
             });
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
@@ -220,9 +226,11 @@ namespace graphics::scene
         generationRequested.store(options.Major && options.Generation, std::memory_order_relaxed);
     }
 
-    void Effects::Configure(rt::Options options)
+    void Effects::Configure(rt::Options options, bool beams)
     {
-        if (!options.Active() && requested.Active() && !shading.NeedsLevel())
+        const bool wasHidden = hideBeams;
+        hideBeams = beamHook && !beams;
+        if (!hideBeams && !options.Active() && (requested.Active() || wasHidden) && !shading.NeedsLevel())
             level.Clear();
         requested = options;
         UpdateCapture();
@@ -231,7 +239,7 @@ namespace graphics::scene
 
     void Effects::Configure(raster::Options options)
     {
-        if (shading.NeedsLevel() && !options.NeedsLevel() && !requested.Active())
+        if (shading.NeedsLevel() && !options.NeedsLevel() && !requested.Active() && !hideBeams)
             level.Clear();
         if (surfaces)
             surfaces->Configure(options, host.GPUThread);
@@ -307,6 +315,12 @@ namespace graphics::scene
         }
     }
 
+    std::uint64_t Effects::CaptureLevel()
+    {
+        const bool rays = requested.Active() && Available();
+        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && requested.Indirect, shading.CollectLights(), hideBeams);
+    }
+
     void Effects::Capture(bool actorsReady)
     {
         const auto frame = *black::GameTimer::Frame;
@@ -323,7 +337,7 @@ namespace graphics::scene
         if (!camera)
             return;
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
-        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows() || (requested.Active() && Available()), requested.Lighting() && requested.Indirect && Available(), shading.CollectLights()) : 0;
+        const auto revision = geometry ? CaptureLevel() : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;

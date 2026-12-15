@@ -49,6 +49,9 @@ namespace graphics
                 Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
                 Row::Toggle("reload_blur", "RELOAD BLUR", true),
                 Row::Toggle("lightmaps", "LIGHTMAPS", true),
+                Row::Toggle("lightshafts", "LIGHTSHAFTS", true),
+                Row::Toggle("lightmaps_with_rt", ""),
+                Row::Toggle("lightshafts_with_rt_shafts", ""),
                 Row::Status("progress", "STATE"),
                 Row::Action("generate", "GENERATE"),
                 Row::Action("stop", "STOP"),
@@ -219,7 +222,16 @@ namespace graphics
         raster->Add(page.MakeRow(Distance), 51);
         raster->Add(page.MakeRow(Blur), 52);
         graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, RayTracing), 60);
-        raster->Add(page.MakeRow(Lightmaps), 90);
+        for (const auto row : { Lightmaps, Lightshafts })
+            graphics->Add(page.MakeRow(row, [this, row](int value, int)
+            {
+                const auto active = LightingSetting(row);
+                if (active == row)
+                    return !value;
+                page.Set(active, !page.IsEnabled(active));
+                return value != 0;
+            }),
+                          row == Lightmaps ? 70 : 80);
         auto shaders = page.MakeRow(Shaders);
         shaders.SetDetails(std::move(raster));
         graphics->Add(std::move(shaders), 90);
@@ -261,6 +273,15 @@ namespace graphics
             sampler.Anisotropy = Filtering.load(std::memory_order_relaxed);
     }
 
+    std::size_t Settings::LightingSetting(std::size_t row) const
+    {
+        if (!AllowsTracing() || !page.IsEnabled(RayTracing) || !effects.Available())
+            return row;
+        if (row == Lightmaps)
+            return TracedLightmaps;
+        return page.IsEnabled(RayShafts) && page.Value(DebugView) == 0 ? TracedLightshafts : row;
+    }
+
     void Settings::Apply()
     {
         constexpr float Radii[] = { 0.5f, 1.f, 1.5f, 2.f, 3.f };
@@ -282,7 +303,7 @@ namespace graphics
                 raster.Shafts = 0;
         }
         effects.Configure(raster);
-        effects.Configure(rays);
+        effects.Configure(rays, page.IsEnabled(LightingSetting(Lightshafts)));
         const std::uint8_t count = shaders ? samples[page.Value(MSAA)] : 1;
         filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -310,7 +331,7 @@ namespace graphics
             .Background = page.Value(Load) == 0,
             .Rest = page.Value(Rest),
         };
-        textures.Configure(!shaders || page.IsEnabled(Lightmaps), page.IsEnabled(UseHD), recipe);
+        textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), page.IsEnabled(UseHD), recipe);
     }
 
     bool Settings::IsAvailable(std::size_t row) const
@@ -332,7 +353,7 @@ namespace graphics
             return page.IsEnabled(Shaders) && effects.CanShade() && (row == Preset || page.Value(Preset) == 1 || page.Value(Preset) == 2);
         if (row == Shaders)
             return true;
-        if ((row <= Lightmaps || (row >= Ambient && row <= AmbientRadius)) && !page.IsEnabled(Shaders))
+        if ((row <= Blur || (row >= Ambient && row <= AmbientRadius)) && !page.IsEnabled(Shaders))
             return false;
         if (row >= Ambient && row <= AmbientRadius)
             return effects.CanShade() && page.Value(Preset) != 3 && !(AllowsTracing() && effects.Available() && page.IsEnabled(RayTracing) && page.IsEnabled(Occlusion)) && (row == Ambient || page.Value(Ambient) != 0);
@@ -364,6 +385,8 @@ namespace graphics
             return false;
         if (row == Blur)
             return hasBlur;
+        if (row == Lightshafts)
+            return effects.CanHideBeams();
         if (row == Lightmaps || row == UseHD)
             return true;
         if (row == Generate)
@@ -381,6 +404,10 @@ namespace graphics
     {
         if ((row <= Blur && page.IsEnabled(Shaders) && !IsAvailable(row)) || (row >= RayTracing && row < Upscaler && !effects.Available()) || (row >= Upscaler && row < Ambient && !effects.CanReconstruct()) || (row >= Ambient && row <= AmbientRadius && !effects.CanShade()))
             return "UNSUPPORTED";
+        if (row == Lightshafts && !effects.CanHideBeams())
+            return "UNSUPPORTED";
+        if (row == Lightmaps || row == Lightshafts)
+            return page.IsEnabled(LightingSetting(row)) ? "foundry-i18n/on" : "foundry-i18n/off";
         if (row == FrameGeneration && !effects.CanGenerate())
             return "UNSUPPORTED";
         if (row == Upscaler && page.Value(row) == 4 && !effects.HasFSR4())

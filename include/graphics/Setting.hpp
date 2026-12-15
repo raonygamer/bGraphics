@@ -13,6 +13,9 @@ namespace graphics
         Anisotropy,              ///< Mipmapped sampling.
         Blur,                    ///< Reload post-effect.
         Lightmaps,               ///< Baked light contrast.
+        Lightshafts,             ///< Original additive light beams.
+        TracedLightmaps,         ///< Baked lighting preference during ray tracing.
+        TracedLightshafts,       ///< Original beams alongside traced shafts.
         State,                   ///< Texture generation status.
         Generate,                ///< Start or resume the current recipe.
         Stop,                    ///< Stop at the next image boundary.

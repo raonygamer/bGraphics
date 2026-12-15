@@ -29,8 +29,9 @@ namespace graphics::scene
         /// @param lights Extract fixture and beam data.
         /// @param shadows Include the cutout batches used by directional lighting.
         /// @param indirect Include material colours for indirect light.
+        /// @param beams Classify original beam streams even without enhanced lighting.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights);
+        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -54,6 +55,7 @@ namespace graphics::scene
             bool Opaque = false;                            ///< Include positions and triangle indices.
             bool Indirect = false;                          ///< Whether to extract diffuse reflectance.
             bool Lights = false;                            ///< Extract authored emitters.
+            bool Beams = false;                             ///< Classify additive streams without building a light tree.
             bool Shadows = false;                           ///< Whether opacity planes were requested.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.

@@ -40,6 +40,9 @@ namespace graphics
         void AddShaders(foundry::ui::options::OptionPage& raster);
         /// @return Whether the active preset admits ray queries.
         bool AllowsTracing() const;
+        /// @param row Original lighting switch.
+        /// @return Saved switch that applies to the active lighting method.
+        std::size_t LightingSetting(std::size_t row) const;
         /// @return Rendering values after master switches and preset precedence.
         raster::Options GetShading() const;
         /// @param row Setting definition index.

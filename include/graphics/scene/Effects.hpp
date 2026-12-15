@@ -59,7 +59,14 @@ namespace graphics::scene
         /// Drains queued markers and waits for the final submission before releasing device resources.
         ~Effects();
         /// @param options New title-thread preferences.
-        void Configure(rt::Options options);
+        /// @param beams Whether to retain the original additive shafts.
+        void Configure(rt::Options options, bool beams);
+
+        /// @return Whether this release has a verified additive draw hook.
+        bool CanHideBeams() const noexcept
+        {
+            return beamHook;
+        }
 
         /// @param options Raster preferences for the next frame.
         void Configure(raster::Options options);
@@ -165,14 +172,19 @@ namespace graphics::scene
         std::unique_ptr<fsr::Upscaler> upscaler;                                     ///< Playback state for the active frame slots.
         std::atomic<bool> unavailable = { false };                                   ///< Reconstruction failure on this device.
         std::atomic<bool> tracing = { false };                                       ///< Retain programs during pauses only while queries are enabled.
-        rt::Options requested;                                                       ///< Settings on the title thread.
-        std::uint32_t submittedActors = UINT32_MAX;                                  ///< Last title tick with a completed actor list.
-        std::uint32_t submitted = UINT32_MAX;                                        ///< Last title tick submitted.
-        std::uint64_t reconstructed = UINT64_MAX;                                    ///< Last frame with temporal reconstruction requested.
-        std::uint64_t traced = UINT64_MAX;                                           ///< Last frame using the acceleration structures.
-        std::uint64_t drawn = UINT64_MAX;                                            ///< Last frame accepted during playback.
-        bool listening = false;                                                      ///< Observer and game hook installed.
-        std::atomic<bool> failed = { false };                                        ///< Permanent GPU initialization failure.
-        std::unique_ptr<rt::Renderer> renderer;                                      ///< Device state only used during playback.
+        /// @return Current unit revision for the title draw and renderer.
+        std::uint64_t CaptureLevel();
+        bool beamHook = false;                      ///< Material dispatch and return sites verified.
+        bool hideBeams = false;                     ///< Suppress matched streams in the current settings.
+        std::uint32_t beamFrame = UINT32_MAX;       ///< Most recent check before an additive batch.
+        rt::Options requested;                      ///< Settings on the title thread.
+        std::uint32_t submittedActors = UINT32_MAX; ///< Last title tick with a completed actor list.
+        std::uint32_t submitted = UINT32_MAX;       ///< Last title tick submitted.
+        std::uint64_t reconstructed = UINT64_MAX;   ///< Last frame with temporal reconstruction requested.
+        std::uint64_t traced = UINT64_MAX;          ///< Last frame using the acceleration structures.
+        std::uint64_t drawn = UINT64_MAX;           ///< Last frame accepted during playback.
+        bool listening = false;                     ///< Observer and game hook installed.
+        std::atomic<bool> failed = { false };       ///< Permanent GPU initialization failure.
+        std::unique_ptr<rt::Renderer> renderer;     ///< Device state only used during playback.
     };
 }
