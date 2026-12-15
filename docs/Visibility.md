@@ -136,3 +136,15 @@ For GI alone the mean absolute difference between the first capture after the pa
 Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
 
 Each completed submission slot reuses matching opaque and coverage-tested acceleration structures independently. The top-level structure stays valid while both batches and the streamed world are unchanged. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.
+
+### Foliage traversal during camera motion
+
+In Treneska I replayed the same camera path through the forest, tunnel and hillside with all five lighting effects, ambient occlusion, Ultra, Cached and SVGF. The display was 1920×1080 at 100% scale without FSR. The times below are median GPU milliseconds inside the RT marker on an RX 7600. They exclude colour capture, post-processing and presentation. Each sweep lasted three to four seconds.
+
+| Camera sweep | Indirect vertex reads | Packed triangle | Packed plus opacity tiles |
+| --- | ---: | ---: | ---: |
+| Forest near spawn | 23.40 | 22.91 | 23.04 |
+| Tunnel | 12.92 | 12.80 | 12.91 |
+| Hillside near (−488, 17, 242) | 9.83 | 9.61 | 9.58 |
+
+The packed record trades 16 additional bytes per cutout triangle for three fewer dependent vertex loads. It retains all three UV pairs at full precision, the original opacity bytes, the material threshold and the same four bilinear taps. I also tested conservative min/max opacity tiles covering 4×4 samples and their wrapped border. Those added a dependent read and 6.25% plane storage with no consistent improvement, so the shipped shader uses the packed record alone. The tunnel is a useful control for run-to-run variation because the unit itself has no static cutouts.

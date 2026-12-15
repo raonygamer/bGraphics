@@ -155,9 +155,10 @@ namespace graphics::rt
     {
         using Vertex = scene::Canopy::Vertex;
         static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, Colour) == 12 && offsetof(Vertex, UV) == 16);
-        // Coverage.hlsli follows the three attribute offsets and the opacity plane on each candidate hit.
+        // Keep the three UV pairs and vertex opacities together. A candidate
+        // reads one contiguous record instead of chasing three vertex offsets.
         const auto count = std::uint32_t(leaves.Indices.size() / 3);
-        const auto vertexOffset = count * 20u;
+        const auto vertexOffset = count * 36u;
         const auto indexOffset = vertexOffset + std::uint32_t(leaves.Vertices.size() * sizeof(Vertex));
         const auto alphaOffset = indexOffset + std::uint32_t(leaves.Indices.size() * sizeof(std::uint32_t));
         const auto bytes = alphaOffset + leaves.Alpha.size();
@@ -175,11 +176,17 @@ namespace graphics::rt
         {
             for (unsigned i = patch.First; i < patch.First + patch.Count; i += 3)
             {
-                auto* face = faces + (i / 3) * 5;
+                auto* face = faces + (i / 3) * 9;
+                std::uint32_t opacity = std::uint32_t(patch.Cutoff) << 24;
                 for (unsigned j = 0; j < 3; ++j)
-                    face[j] = vertexOffset + leaves.Indices[i + j] * std::uint32_t(sizeof(Vertex)) + 12;
-                face[3] = alphaOffset + patch.Offset;
-                face[4] = patch.Width | (patch.Height << 12) | (std::uint32_t(patch.Cutoff) << 24);
+                {
+                    const auto& vertex = leaves.Vertices[leaves.Indices[i + j]];
+                    std::memcpy(face + 2 * j, vertex.UV.data(), sizeof(vertex.UV));
+                    opacity |= (vertex.Colour >> 24) << (8 * j);
+                }
+                face[6] = opacity;
+                face[7] = alphaOffset + patch.Offset;
+                face[8] = patch.Width | (patch.Height << 12);
             }
         }
         std::memcpy(buffer + vertexOffset, leaves.Vertices.data(), indexOffset - vertexOffset);
