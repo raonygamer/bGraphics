@@ -52,7 +52,8 @@ namespace graphics::fsr
             constexpr VkFenceCreateInfo Fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
             gpu::Check(vkCreateFence(device, &Fence, nullptr, &complete), "presentation fence");
             worker = std::thread(&Generation::Run, this);
-            functions = { vkGetSwapchainImagesKHR, vkAcquireNextImageKHR, Present };
+            Current = this;
+            functions = { vkGetSwapchainImagesKHR, Acquire, Present };
             foundry::Logger::Info("fsr: native frame generation {}x{}", size.width, size.height);
             return chain;
         }
@@ -90,16 +91,34 @@ namespace graphics::fsr
         vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
     }
 
+    VkResult Generation::Acquire(VkDevice device, VkSwapchainKHR chain, std::uint64_t timeout, VkSemaphore semaphore, VkFence fence, std::uint32_t* index) noexcept
+    {
+        auto& self = *Current;
+        std::unique_lock lock(self.mutex);
+        if (timeout == UINT64_MAX && self.busy)
+        {
+            // The worker may still need to present an image before one is
+            // available. Try once without blocking, then let it finish the pair.
+            const auto result = vkAcquireNextImageKHR(device, chain, 0, semaphore, fence, index);
+            if (result != VK_NOT_READY && result != VK_TIMEOUT)
+                return result;
+            self.changed.wait(lock, [&self]
+            {
+                return !self.busy;
+            });
+        }
+        return vkAcquireNextImageKHR(device, chain, timeout, semaphore, fence, index);
+    }
+
     void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
     {
         if (delegated)
             return fallback->Prepare(commands, frame);
-        Current = this;
         acquisition = VK_SUCCESS;
         extra = UINT32_MAX;
         if (recorded != frame.Frame || !history || frame.HDR10)
             return;
-        const auto result = vkAcquireNextImageKHR(device, chain, 0, acquired[slot], VK_NULL_HANDLE, &extra);
+        const auto result = Acquire(device, chain, 0, acquired[slot], VK_NULL_HANDLE, &extra);
         if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
         {
             extra = UINT32_MAX;
@@ -117,7 +136,6 @@ namespace graphics::fsr
     VkResult Generation::Present(VkQueue queue, const VkPresentInfoKHR* info) noexcept
     {
         auto& self = *Current;
-        Current = nullptr;
         // Draw the next pair while the presentation queue paces the previous one.
         self.Drain();
         if (self.acquisition != VK_SUCCESS)
@@ -149,6 +167,7 @@ namespace graphics::fsr
     void Generation::Show(std::uint32_t index, VkSemaphore wait) noexcept
     {
         const VkPresentInfoKHR info = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &wait, .swapchainCount = 1, .pSwapchains = &chain, .pImageIndices = &index };
+        std::lock_guard lock(mutex);
         const auto result = vkQueuePresentKHR(present, &info);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
             ++presents;
@@ -206,6 +225,8 @@ namespace graphics::fsr
             delegated = false;
             return fallback->Close();
         }
+        if (Current == this)
+            Current = nullptr;
         if (worker.joinable())
         {
             Drain();

@@ -75,6 +75,14 @@ namespace graphics::fsr
             std::chrono::microseconds Delay = {}; ///< Half the interval of the real frames.
         };
 
+        /// @param device Device owning the swapchain.
+        /// @param chain Native swapchain selected on the playback thread.
+        /// @param timeout Zero for an optional image, infinite for the real frame.
+        /// @param semaphore Signalled on acquisition.
+        /// @param fence Optional acquisition fence.
+        /// @param index Acquired image on success.
+        /// @return Swapchain result, including surface changes.
+        static VKAPI_ATTR VkResult VKAPI_CALL Acquire(VkDevice device, VkSwapchainKHR chain, std::uint64_t timeout, VkSemaphore semaphore, VkFence fence, std::uint32_t* index) noexcept;
         /// @param queue Drawing queue after the renderer's submission.
         /// @param info Renderer image to present.
         /// @return Result of the handoff or previous asynchronous error.
@@ -89,7 +97,7 @@ namespace graphics::fsr
         void Transfer(VkCommandBuffer commands, VkImage destination) const noexcept;
         Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
         bool delegated = false;                               ///< The alternative currently owns the presentation chain.
-        static thread_local Generation* Current;              ///< Receiver bound by Prepare for this playback thread.
+        static thread_local Generation* Current;              ///< Native swapchain owner from Open through Close on the playback thread.
         std::filesystem::path directory;                      ///< Shader modules.
         VkPhysicalDevice physical = {};                       ///< Renderer adapter.
         VkDevice device = {};                                 ///< Renderer device.
@@ -111,7 +119,7 @@ namespace graphics::fsr
         std::uint32_t extra = UINT32_MAX;                     ///< Pending image for the current recording.
         VkFence complete = {};                                ///< Completion of the generated transfer.
         std::thread worker;                                   ///< Independently paced presentation.
-        std::mutex mutex;                                     ///< Protects the pending pair.
+        std::mutex mutex;                                     ///< Protects the pending pair and serializes access to the swapchain.
         std::condition_variable changed;                      ///< Wakeup for submission or shutdown.
         Pair job;                                             ///< Bounded to one outstanding pair.
         bool busy = false;                                    ///< Worker has a pair.
