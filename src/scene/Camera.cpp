@@ -4,6 +4,21 @@
 
 namespace graphics::scene
 {
+    Camera::Vector Camera::SampleShift(const Camera& previous, const Vector& lens, const Vector& previousLens) const noexcept
+    {
+        // A real pan can cancel a subpixel sample step. Compare the original
+        // lens and view exactly before subtracting the two projected centres.
+        if (lens != previousLens || WorldToView != previous.WorldToView || Depth != previous.Depth)
+            return {};
+        const float dx = (Projection[2] - previous.Projection[2]) / lens[0];
+        const float dy = (Projection[3] - previous.Projection[3]) / lens[1];
+        Vector shift = {};
+        for (unsigned axis = 0; axis < 3; ++axis)
+            shift[axis] = dx * ViewToWorld[0][axis] + dy * ViewToWorld[1][axis];
+        shift[3] = 1;
+        return shift;
+    }
+
     std::optional<Camera> Camera::Capture(const black::RenderCamera& source) noexcept
     {
         if (!(source.NearPlane > 0.f && source.FarPlane > source.NearPlane))

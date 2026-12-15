@@ -39,12 +39,13 @@ namespace graphics::rt
         /// @param info Identifier and viewport of the world pass.
         /// @param frame Resources retained until queue completion.
         /// @param camera Current jittered view.
+        /// @param prior Sampled view for histories verified to be one frame old.
         /// @param options Lighting and quality selections.
         /// @param data Resident meshes and light fixtures.
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
         /// @return Current diffuse history for compatible hemisphere samples.
-        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Adds in-scattered light after the last surface operation.
         /// @param pass Destination world attachments.
         /// @param frame Slot retaining the integrated volume.
@@ -54,6 +55,8 @@ namespace graphics::rt
         std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
         std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.
         std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
+        scene::Camera lastCamera = {};                                 ///< Sampled view shared by histories from the preceding frame.
+        scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling, zero outside jitter-aware tracing.
         scene::Camera::Vector reflectionEye = {};                      ///< Last candidate eye, including frames that bypassed the cache.
         scene::Camera::Vector reflectionAxis = {};                     ///< View direction at the last candidate frame.
         bool reflectionFailure = false;                                ///< Keep using direct rays after an allocation failure.

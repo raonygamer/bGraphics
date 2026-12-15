@@ -146,5 +146,31 @@ int main()
     adjacent->Moon = false;
     if (Lighting::Resolve(moved, &geometry).SameSource(next))
         return 25;
+    // A sample step on the rotated camera changes world Z and Y. The sign
+    // must reconstruct the prior ray from the current ray, including Y down.
+    auto sample = *camera;
+    sample.Projection[2] += 1.f / 1024;
+    sample.Projection[3] -= 3.f / 2048;
+    constexpr Camera::Vector Shift = { 0.f, -1.f / 2048, 1.f / 2048, 1.f };
+    if (sample.SampleShift(*camera, Lens, Lens) != Shift)
+        return 26;
+    // Even if the sampled projection still matches, an actual lens change,
+    // a tiny translation, a pan or a clip change must reject in-place reuse.
+    auto lens = Lens;
+    lens[2] = std::nextafter(lens[2], 1.f);
+    if (sample.SampleShift(*camera, lens, Lens) != Camera::Vector{} || sample.SampleShift(*camera, Lens, {}) != Camera::Vector{})
+        return 27;
+    moved = *camera;
+    moved.WorldToView[3][0] = std::nextafter(moved.WorldToView[3][0], 0.f);
+    if (sample.SampleShift(moved, Lens, Lens) != Camera::Vector{})
+        return 28;
+    moved = *camera;
+    moved.WorldToView[0][0] += 1.e-6f;
+    if (sample.SampleShift(moved, Lens, Lens) != Camera::Vector{})
+        return 29;
+    moved = *camera;
+    moved.Depth[1] *= 2;
+    if (sample.SampleShift(moved, Lens, Lens) != Camera::Vector{})
+        return 30;
     return 0;
 }

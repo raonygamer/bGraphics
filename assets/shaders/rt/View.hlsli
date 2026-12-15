@@ -7,6 +7,7 @@ cbuffer View : register(b0)
     float4 DepthTerms;   // z scale, z offset, the depth range written
     float4 Viewport;     // left, top, width, height in pixels
     uint4 Options;
+    float4 SampleShift; // previous minus current ray at unit depth, w set only for jitter on a fixed view
 };
 
 // the view space step that gains one unit of view depth through a pixel

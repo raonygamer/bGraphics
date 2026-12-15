@@ -22,6 +22,12 @@ namespace graphics::scene
         Vector Projection;                    ///< X and Y projection scales and principal point offset.
         Vector Depth;                         ///< Perspective depth scale, offset and stored range.
 
+        /// @param previous Previous sampled camera.
+        /// @param lens Current projection before temporal sampling.
+        /// @param previousLens Previous projection before temporal sampling.
+        /// @return World ray delta to the previous sample at unit view depth with W set to one, or zero when the camera changed.
+        Vector SampleShift(const Camera& previous, const Vector& lens, const Vector& previousLens) const noexcept;
+
         /// @param source RenderWare camera drawing the current frame.
         /// @return Projection factored into view and perspective, empty for an invalid lens.
         /// @note The USA scene camera projects to fractions of the viewport with positive Y down.

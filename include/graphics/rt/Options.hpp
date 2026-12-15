@@ -38,6 +38,7 @@ namespace graphics::rt
 
         Mode Tracing = Mode::Static; ///< World and actor sampling policy.
 
+        bool JitterCache = true;         ///< Reuse stable receivers across subpixel projection changes.
         bool Shadows = false;            ///< Trace visibility to directional and nearby lights.
         bool Resample = false;           ///< Reuse local light candidates on dense receivers.
         bool Reflections = false;        ///< Trace opaque reflective materials.

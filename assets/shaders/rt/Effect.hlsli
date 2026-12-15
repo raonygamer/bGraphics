@@ -57,6 +57,17 @@ float2 previousTexel(float3 previous)
     return ((ndc * float2(.5, -.5) + .5) * Viewport.zw - .5) / Size.z;
 }
 
+// The same cell touches slightly different points on a sloped surface.
+// Test separation along its normal, allowing for the previous FP16 depth.
+// Also cap the depth gap so a grazing ray cannot jump between distant hits.
+bool samePlane(float3 ray, float3 normal, float depth, float prior)
+{
+    const float gap = prior - depth;
+    const float3 delta = ray * gap + SampleShift.xyz * prior;
+    return prior > 0 && abs(gap) <= .005 + .01 * depth &&
+           abs(dot(normal, delta)) <= .001 + .00065 * depth;
+}
+
 // History ages are at most 64. A fresh diffuse ray has age >= 1, so a
 // power-of-two scale reserves a disjoint range without losing half precision.
 // A negative ordinary age queues a refresh. A negative scaled age means blocked.

@@ -57,7 +57,6 @@ namespace graphics::rt
     {
         std::array<gpu::Image, 2> Hits;  ///< Receiver and hit records, one reader and one writer.
         VkExtent2D Size;                 ///< Native scene resolution.
-        scene::Camera Previous = {};     ///< Previous receiver projection.
         std::uint64_t Last = UINT64_MAX; ///< Frame that filled the read bank.
         std::uint64_t Revision = 0;      ///< Streamed unit generation.
         std::uint64_t Plants = 0;        ///< Alpha-tested geometry generation.
@@ -95,7 +94,6 @@ namespace graphics::rt
         raster::Lighting::Sun Sky = {};          ///< Sky that lit the previous frame.
         Vector Minimum = {};                     ///< Prior lower extent of animated geometry and presence flag.
         Vector Maximum = {};                     ///< Prior upper extent of animated geometry.
-        scene::Camera Camera = {};               ///< View at last integration.
         Vector Filter = {};                      ///< Settings used to accumulate diffuse light.
         std::uint64_t Last = UINT64_MAX;         ///< Last submitted frame.
         std::uint64_t Revision = 0;              ///< Streamed geometry generation.
@@ -163,7 +161,7 @@ namespace graphics::rt
         }
     };
 
-    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
+    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
         const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
@@ -225,11 +223,12 @@ namespace graphics::rt
                 field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed);
             auto& t = *field;
             mode |= options.Quality << 4;
+            mode |= unsigned(options.JitterCache) << 6;
             if (&field == &surface && options.ShareRays)
                 mode |= 8;
             grid = t.Grid;
             const Vector filter = &field == &surface && options.Indirect ? parameters.Filter : Vector{};
-            if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && sun.SameSource(t.Sky))
+            if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && prior.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
                 grid[3] = 1;
@@ -309,24 +308,19 @@ namespace graphics::rt
         {
             auto& hits = *reflections;
             frame.Reflections = reflections;
-            if (hits.Last != UINT64_MAX && hits.Last + 1 == info.Frame && hits.Revision == data.Revision && hits.Plants == actors.PlantRevision && hits.Distance == options.ReflectionDistance && hits.Previous.Depth == camera.Depth)
-            {
+            if (hits.Last != UINT64_MAX && hits.Last + 1 == info.Frame && hits.Revision == data.Revision && hits.Plants == actors.PlantRevision && hits.Distance == options.ReflectionDistance && prior.Depth == camera.Depth)
                 parameters.Specular[3] = 1;
-                parameters.PreviousView = hits.Previous.WorldToView;
-                parameters.PreviousLens = hits.Previous.Projection;
-            }
             hits.Last = info.Frame;
             hits.Revision = data.Revision;
             hits.Plants = actors.PlantRevision;
             hits.Distance = options.ReflectionDistance;
-            hits.Previous = camera;
         }
         frame.Surface = surface;
         frame.Air = air;
+        parameters.PreviousView = prior.WorldToView;
+        parameters.PreviousLens = prior.Projection;
         if (previous)
         {
-            parameters.PreviousView = previous->Camera.WorldToView;
-            parameters.PreviousLens = previous->Camera.Projection;
             parameters.OldMinimum = previous->Minimum;
             parameters.OldMaximum = previous->Maximum;
             if (previousLights != lights.Sources)
@@ -403,7 +397,6 @@ namespace graphics::rt
             }
             if (history)
                 t.Index ^= 1;
-            t.Camera = camera;
             t.Last = info.Frame;
             t.Revision = data.Revision;
             t.Samples = pass.Samples;

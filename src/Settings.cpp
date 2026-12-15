@@ -93,6 +93,7 @@ namespace graphics
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
+                Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
                 Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS")),
@@ -272,6 +273,7 @@ namespace graphics
         tracing->Title = "RAY TRACING";
         tracing->Add(page.MakeRow(Quality), 2);
         tracing->Add(page.MakeRow(TracingMode), 3);
+        tracing->Add(page.MakeRow(JitterCache), 4);
         tracing->Add(std::move(effect), 10);
         auto shadows = page.MakeRow(RayShadows);
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
@@ -358,6 +360,7 @@ namespace graphics
             .Strength = 0.25f * (1 + page.Value(Strength)),
             .Radius = Radii[page.Value(Radius)],
             .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
+            .JitterCache = page.IsEnabled(JitterCache) && page.Value(Upscaler) != 0 && page.Value(TracingMode) != int(rt::Mode::Full),
             .Shadows = page.IsEnabled(RayShadows),
             .Resample = page.IsEnabled(ResampleLights),
             .Reflections = page.IsEnabled(RayReflections),
@@ -450,11 +453,13 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
-        if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
+        if ((row == Quality || row == JitterCache) && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
             return false;
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
         if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+            return false;
+        if (row == JitterCache && (!effects.CanReconstruct() || !page.Value(Upscaler) || page.Value(TracingMode) == int(rt::Mode::Full)))
             return false;
         if (row == ResampleLights && (!page.IsEnabled(RayShadows) || page.Value(TracingMode) != int(rt::Mode::Cached) ||
                                       (page.IsEnabled(Indirect) && (!page.IsEnabled(SVGF) || !page.IsEnabled(FilterGI)))))

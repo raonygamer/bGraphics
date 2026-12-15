@@ -27,12 +27,25 @@ Texture2D<float4> PreviousMoments : register(t7);
 // Only the subpixel residual represents drift on a camera move. Carry the
 // prior filtered value and its moments together, bounding both the cumulative
 // error and the number of successive transfers across the sampling lattice.
-bool settled(uint2 texel, float3 position, float4 guide, out int2 source, out float travel)
+bool settled(uint2 texel, float3 position, float depth, float4 guide, out int2 source, out float travel)
 {
     source = texel;
     travel = 0;
     if (Settings.w == 0 || Sequence.z == 0)
         return false;
+    if (SampleShift.w)
+    {
+        // Stay in this cell and keep the accumulated travel from real motion.
+        // Shifting to the nearest jittered texel walks visibility across edges.
+        const float4 moments = PreviousMoments.Load(int3(texel, 0));
+        if (moments.z < 16 || moments.w < 0 || dot(guide.xyz, guide.xyz) < .96)
+            return false;
+        travel = max(0, moments.w - 1);
+        const float4 other = PreviousGuides.Load(int3(texel, 0));
+        const float3 ray = worldDirection(viewRay(texelPixel(texel)));
+        return travel < .5 && dot(guide.xyz - other.xyz, guide.xyz - other.xyz) <= .001 &&
+               samePlane(ray, guide.xyz, depth, other.w);
+    }
     const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
     if (previous.z <= 0)
         return false;
@@ -122,7 +135,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #endif
     float travel;
     int2 source;
-    if (!moving && !refresh && settled(id.xy, position, guide, source, travel))
+    if (!moving && !refresh && settled(id.xy, position, depth, guide, source, travel))
     {
 #ifdef METRICS
         Metrics[id.xy] = float2(0, Options.x == 7 ? 1 : 0);

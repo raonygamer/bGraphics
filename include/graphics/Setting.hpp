@@ -49,6 +49,7 @@ namespace graphics
         Strength,                ///< Occlusion contrast.
         Radius,                  ///< Search radius in metres.
         TracingMode,             ///< Geometry and reuse policy.
+        JitterCache,             ///< Allow stable receivers to survive temporal sample jitter.
         RayShadows,              ///< Direct light visibility.
         ResampleLights,          ///< Use reservoir resampling for overlapping fixed lights.
         RayReflections,          ///< Reflect opaque environment-mapped surfaces.

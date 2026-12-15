@@ -3,6 +3,7 @@
 #include <cstring>
 #include <foundry/Logger.hpp>
 #include <graphics/rt/Renderer.hpp>
+#include <utility>
 
 namespace graphics::rt
 {
@@ -28,6 +29,7 @@ namespace graphics::rt
             scene::Camera::Vector DepthTerms;   ///< Perspective depth conversion.
             scene::Camera::Vector Viewport;     ///< Pixel origin and extent.
             UInt4 Options;                      ///< Diagnostic view.
+            scene::Camera::Vector SampleShift;  ///< Change from this ray to the previous one per metre of view depth, w for a fixed camera.
         };
 
         /// Register b1 of the ambient occlusion shaders.
@@ -40,7 +42,7 @@ namespace graphics::rt
             UInt4 Sequence;                             ///< Frame index and filter radius.
         };
 
-        static_assert(sizeof(View) == 128 && sizeof(Constants) == 128);
+        static_assert(sizeof(View) == 144 && sizeof(Constants) == 128);
         constexpr VkPipelineStageFlags Readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; ///< Signal consumers.
         constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
 
@@ -67,7 +69,6 @@ namespace graphics::rt
         gpu::Image Noisy;                   ///< Current raw visibility.
         gpu::Image Metrics;                 ///< Only allocated for the diagnostic views.
         gpu::Image History;                 ///< First wavelet output for reprojection.
-        scene::Camera Previous = {};        ///< Last submitted camera.
         std::uint64_t Last = UINT64_MAX;    ///< Last filtered frame.
         std::uint64_t Revision = 0;         ///< Unit generation for the last result.
         VkSampleCountFlagBits Samples = {}; ///< Depth coverage used for the previous guides.
@@ -241,7 +242,13 @@ namespace graphics::rt
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const bool share = options.ShareRays && cached && options.DenoiseGI() && options.Reach >= options.Radius && Presets[options.Quality].Divisor == 1;
         const gpu::Image* bounce = nullptr;
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) } };
+        // Each signal checks its own last submission, extent and scene
+        // revision before it can use the preceding frame's camera.
+        const auto prior = std::exchange(lastCamera, camera);
+        const bool jitter = options.JitterCache && info.Sample.Resolve && options.Tracing != Mode::Full;
+        const auto shift = jitter ? camera.SampleShift(prior, lens, lastLens) : scene::Camera::Vector{};
+        lastLens = jitter ? lens : scene::Camera::Vector{};
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         if (!options.Lighting())
         {
@@ -263,7 +270,7 @@ namespace graphics::rt
             lighting.ShareRays = share;
             if (options.View == Debug::Reflections)
                 lighting.Shadows = lighting.Indirect = lighting.Shafts = lighting.Volume = false;
-            bounce = Illuminate(pass, info, frame, camera, lighting, data, lights, mask);
+            bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
             if (options.View == Debug::Reflections)
             {
                 targets.reset();
@@ -292,10 +299,10 @@ namespace graphics::rt
             Synchronize(pass.Commands, Readers, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         frame.Targets = targets;
         auto& t = *targets;
-        const bool valid = filter && t.Parameters.ShareRays == options.ShareRays && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
+        const bool valid = filter && t.Parameters.JitterCache == options.JitterCache && t.Parameters.ShareRays == options.ShareRays && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
                            t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
-                           t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
-        const auto& previous = valid ? t.Previous : camera;
+                           t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && prior.Depth == camera.Depth;
+        const auto& previous = valid ? prior : camera;
         const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
@@ -314,12 +321,12 @@ namespace graphics::rt
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
         const auto trace = cached ? Stage::Cached : (mask ? Stage::OcclusionMasked : Stage::Occlusion);
-        const auto* prior = filter ? &t.Guides[index ^ 1] : nullptr;
+        const auto* priorGuides = filter ? &t.Guides[index ^ 1] : nullptr;
         const auto* statistics = filter ? &t.Moments[index ^ 1] : nullptr;
         const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
         const auto* metrics = options.Heatmap() ? &t.Metrics : nullptr;
         const bool temporal = options.View == Debug::Rejection;
-        dispatch(trace, { .Guides = prior, .Signal = share ? bounce : nullptr, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
+        dispatch(trace, { .Guides = priorGuides, .Signal = share ? bounce : nullptr, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
         auto* input = &t.Noisy;
         if (filter)
         {
@@ -349,7 +356,6 @@ namespace graphics::rt
             t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;
-        t.Previous = camera;
         t.Parameters = options;
         t.Samples = pass.Samples;
     }

@@ -371,12 +371,28 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     return min(gain, 4) * fade;
 }
 
-float4 reproject(float3 position, float3 normal, uint2 target, out bool stationary, out float4 guide)
+float4 reproject(float3 position, float3 ray, float depth, float3 normal, float trust, uint2 target, out bool stationary, out float4 guide)
 {
     stationary = false;
     guide = 0;
     if (!Grid.w)
         return 0;
+    if (SampleShift.w)
+    {
+        // A fixed eye permits in-place reuse only for the same receiver.
+        // The caller still invalidates moving casters and changed lights.
+        guide = Previous.Load(int3(target, 0));
+#ifdef VOLUME
+        if (guide.w <= 0 || abs(guide.w - depth) > .012 + depth * .007)
+            return 0;
+        stationary = guide.x < .75 && guide.y < .001;
+#else
+        if (trust < .98 || dot(unpackNormal(guide.xy), normal) < .999 || !samePlane(ray, normal, depth, guide.w))
+            return 0;
+        stationary = true;
+#endif
+        return diffuseHistory(History.Load(int3(target, 0)));
+    }
 #ifdef VOLUME
     // A translating eye changes the whole integration segment. Reject it
     // before loading any history when it has exceeded the origin tolerance.
@@ -467,6 +483,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #ifdef VOLUME
     const float depth = min(isSky(stored) ? 100 : viewDepth(stored), 100);
     const float3 normal = normalize(ray);
+    const float trust = 1;
     const float3 start = cameraPosition();
     const float reach = .02;
     const float limit = 1;
@@ -490,7 +507,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 position = cameraPosition() + ray * depth;
     bool stationary;
     float4 guide;
-    float4 old = reproject(position, normal, id.xy, stationary, guide);
+    float4 old = reproject(position, ray, depth, normal, trust, id.xy, stationary, guide);
     // A negative age queues a bounce update even when a short-lived light is
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
