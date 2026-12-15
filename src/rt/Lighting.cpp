@@ -92,6 +92,7 @@ namespace graphics::rt
         UInt4 Grid;                         ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
         std::array<gpu::Image, 2> Guide;    ///< Packed normal and visibility or sky integral, plus view depth.
+        gpu::Image Combined;                ///< Shaded output when only the bounce belongs in temporal history.
         Sources Emitters = {};              ///< Sources at last integration.
         scene::Camera Camera = {};          ///< View at last integration.
         std::uint64_t Last = UINT64_MAX;    ///< Last submitted frame.
@@ -104,13 +105,15 @@ namespace graphics::rt
         /// @param commands Queue initializing the resources.
         /// @param full Destination size.
         /// @param stride Width of a sampling cell.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride) :
+        /// @param mixed Integrate indirect light separately from direct shadows.
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool mixed) :
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
-            std::array<VkImageMemoryBarrier, 4> barriers = {};
+            std::array<VkImageMemoryBarrier, 5> barriers = {};
             unsigned count = 0;
-            for (auto* image : { &Light[0], &Light[1], &Guide[0], &Guide[1] })
+            const std::array images = { &Light[0], &Light[1], &Guide[0], &Guide[1], &Combined };
+            for (auto* image : std::span(images).first(mixed ? 5 : 4))
             {
                 image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
@@ -146,15 +149,15 @@ namespace graphics::rt
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const LightField* previous = nullptr;
-        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid)
+        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool mixed = false)
         {
             if (!mode)
             {
                 field.reset();
                 return;
             }
-            if (!field || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride);
+            if (!field || bool(field->Combined.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, mixed);
             auto& t = *field;
             mode |= options.Quality << 4;
             grid = t.Grid;
@@ -167,7 +170,7 @@ namespace graphics::rt
         };
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground);
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Shadows && options.Indirect);
         prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume);
         frame.Surface = surface;
         frame.Air = air;
@@ -194,12 +197,13 @@ namespace graphics::rt
         const auto integrate = [&](LightField& t, Stage trace, Stage apply)
         {
             const auto i = t.Index;
-            const auto set = frame.Bind(pass, trace, { .Previous = &t.Guide[i ^ 1], .History = &t.Light[i ^ 1], .Output = &t.Light[i], .Second = &t.Guide[i] });
+            const auto* combined = t.Combined.Handle ? &t.Combined : nullptr;
+            const auto set = frame.Bind(pass, trace, { .Previous = &t.Guide[i ^ 1], .History = &t.Light[i ^ 1], .Output = &t.Light[i], .Second = &t.Guide[i], .Combined = combined });
             vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(trace, pass));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
             Order(pass.Commands);
-            pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = &t.Light[i], .Mask = mask }));
+            pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = combined ? combined : &t.Light[i], .Mask = mask }));
             t.Index ^= 1;
             t.Camera = camera;
             t.Last = info.Frame;
@@ -208,7 +212,7 @@ namespace graphics::rt
             t.Emitters = current;
         };
         if (surface)
-            integrate(*surface, Stage::Irradiance, mask ? Stage::RelightMasked : Stage::Relight);
+            integrate(*surface, surface->Combined.Handle ? Stage::Mixed : Stage::Irradiance, mask ? Stage::RelightMasked : Stage::Relight);
         if (air)
             integrate(*air, Stage::Scattering, mask ? Stage::HazeMasked : Stage::Haze);
     }

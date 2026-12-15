@@ -8,6 +8,11 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Light : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guide : register(u1);
 
+#ifdef MIXED
+// Keep the deterministic local term out of the diffuse history.
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Combined : register(u5);
+#endif
+
 static const float s_Horizon = 180;
 static const float s_Reach = 8;
 
@@ -230,8 +235,9 @@ float3 scattering(float3 start, float3 end)
     return min(result, .6);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility, out float3 direct)
 {
+    direct = 0;
     float3 gain = 0;
     visibility = 1;
     const float fade = 1 - smoothstep(80, 140, depth);
@@ -240,7 +246,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out f
     {
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
-        gain += nearby(origin, normal);
+        direct = nearby(origin, normal) * fade;
     }
     if (Trace.y)
     {
@@ -273,7 +279,7 @@ float3 unpackNormal(float2 xy)
     return normalize(normal);
 }
 
-float4 reproject(float3 position, float3 normal, out bool stationary, out float4 guide)
+float4 reproject(float3 position, float3 normal, uint2 target, out bool stationary, out float4 guide)
 {
     stationary = false;
     guide = 0;
@@ -295,6 +301,10 @@ float4 reproject(float3 position, float3 normal, out bool stationary, out float4
         return 0;
 #endif
     stationary = all(abs(screen - samplePixel(cell)) < .12);
+#ifdef MIXED
+    // The resolved signal is retained in place only for the same lattice cell.
+    stationary = stationary && all(uint2(cell) == target);
+#endif
 #ifdef VOLUME
     const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
     if (dot(travel, travel) > .04)
@@ -322,6 +332,9 @@ void main(uint3 id : SV_DispatchThreadID)
     if (isSky(stored))
     {
         Light[id.xy] = 1;
+#ifdef MIXED
+        Combined[id.xy] = 1;
+#endif
         Guide[id.xy] = 0;
         return;
     }
@@ -335,7 +348,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 position = cameraPosition() + ray * depth;
     bool stationary;
     float4 guide;
-    float4 old = reproject(position, normal, stationary, guide);
+    float4 old = reproject(position, normal, id.xy, stationary, guide);
     // A negative age queues a bounce update even when a short-lived light is
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
@@ -349,9 +362,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
     bool refresh = Air.z && ((phase + Trace.w) & 7u) == 0;
 #ifndef VOLUME
-    const bool indirect = Trace.y && (queued || (Counts.y && changed(start, position, reach)));
-    refresh = refresh || (indirect && ((phase + Trace.w) & 3u) == 0);
-    if (indirect && !refresh && stationary && !motion && !dirty && old.w >= limit)
+    const bool bounceChanged = Trace.y && (queued || (Counts.y && changed(start, position, reach)));
+    refresh = refresh || (bounceChanged && ((phase + Trace.w) & 3u) == 0);
+    if (bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
         Light[id.xy] = float4(old.rgb, -old.w);
@@ -381,8 +394,16 @@ void main(uint3 id : SV_DispatchThreadID)
         old.w = min(old.w, 2);
     const float count = min(old.w + 1, stationary ? limit : min(6, limit));
     float visibility;
-    const float3 sample = irradiance(id.xy, position, normal, depth, visibility);
+    float3 direct;
+    const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct);
+    const float3 indirect = lerp(old.xyz, sample, rcp(count));
+    const float4 resolved = float4(min(indirect + direct, 4), count);
     Guide[id.xy] = float4(packNormal(normal), visibility, depth);
-    Light[id.xy] = float4(lerp(old.xyz, sample, rcp(count)), count);
+#ifdef MIXED
+    Light[id.xy] = float4(indirect, count);
+    Combined[id.xy] = resolved;
+#else
+    Light[id.xy] = resolved;
+#endif
 #endif
 }

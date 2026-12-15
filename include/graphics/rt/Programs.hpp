@@ -22,7 +22,8 @@ namespace graphics::rt
         DebugView,     ///< Static geometry or depth agreement.
         Cached,        ///< World-space reuse with live rays close to animated geometry.
         Masked,        ///< Keep the first-person model and transparent draws out of the late composite.
-        Irradiance,    ///< Surface visibility and indirect light.
+        Irradiance,    ///< Surface visibility or indirect light.
+        Mixed,         ///< Direct visibility over independently accumulated indirect light.
         Scattering,    ///< Integrated illumination in the air.
         Relight,       ///< Apply opaque lighting.
         RelightMasked, ///< Apply lighting outside the foreground.

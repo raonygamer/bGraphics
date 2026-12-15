@@ -8,12 +8,12 @@ namespace graphics::rt
         owner(device),
         directory(std::move(path))
     {
-        std::array<VkDescriptorSetLayoutBinding, 16> entries = {};
+        std::array<VkDescriptorSetLayoutBinding, 17> entries = {};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
             auto& entry = entries[i];
             entry.binding = i;
-            entry.descriptorCount = i == 15 ? 3 : (i >= 13 ? 2 : 1);
+            entry.descriptorCount = i == 15 ? 3 : (i == 13 || i == 14 ? 2 : 1);
             entry.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             if (i < 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -21,7 +21,7 @@ namespace graphics::rt
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             else if (i < 11)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            else if (i < 13)
+            else if (i < 13 || i == 16)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             else
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -52,7 +52,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Scattering", "Relight", "RelightMasked", "Haze", "HazeMasked", "Fullscreen" };
+        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Scattering", "Relight", "RelightMasked", "Haze", "HazeMasked", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;

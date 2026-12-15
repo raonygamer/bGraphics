@@ -37,6 +37,8 @@ On the same RX 7600 at Treneska spawn, with a 90 FPS cap, the 1440×1080 Ultra p
 
 The surface pass traces towards the sky and each point or spot source. A blocker between the receiver and a lamp removes that lamp's direct contribution. A separate cosine-weighted query gathers diffuse light at a secondary surface up to eight metres away. Upward misses also test the path to the sky. A surface hit uses the unit's material colour when available.
 
+When direct shadows and indirect lighting run together, the surface history holds only bounced light. A single RGBA16F image at the sampling resolution holds the combined result. A change to a lamp or blocker replaces the direct contribution immediately. An unchanged cell keeps its resolved value. Either effect on its own needs no extra image.
+
 Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
 
 A matching opaque batch can reuse its previous acceleration structure in each completed submission slot. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.
