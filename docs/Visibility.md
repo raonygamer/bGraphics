@@ -26,6 +26,25 @@ The surface and air passes reconstruct lighting on the same pixel centres used f
 
 The diffuse filter measures the distance to the plane at each lighting sample. Comparing view depths alone rejects alternating rows on the pavement near the Vratska Dockyard stairs. Sun visibility can use a depth match even when there is no reliable tangent. Narrow cell bars in Spetriniv use a camera-facing hemisphere for AO when neither side provides a tangent. A missing tangent used to brighten those pixels as they crossed the sampling grid.
 
+### Railings at Vratska Dockyard
+
+Between two rails, both two-pixel depth probes can land on the metal while the centre still sees pavement. The normal estimator first checks whether the immediate neighbours bracket the centre on a plane. With only one neighbour it bounds the slope by the projected width of a pixel. The lighting reconstruction normalizes a partially covered footprint so the pavement keeps its light along the rail.
+
+On a single-sampled target, the AO and surface lighting composites estimate coverage across a depth step from its continuation in the adjacent rows or columns. They mix only the two lighting contributions. The source colour, sky, foreground mask and air pass stay separate. Multisampled targets already have individual depth samples.
+
+For a repeatable camera sweep in unit 1, place the eye at (107.7, 9.2, 214.6), pitch −0.16 radians and heading −2.55 radians. Add a sine wave of amplitude 0.0004 radians to the heading over 64 game frames. At 1920 × 1080, inspect the 306 × 130 rectangle starting at (700, 420). It includes the diagonal bars, posts and stairs.
+
+The table gives the root mean square of per-pixel temporal standard deviations in 8-bit luma, over 13 captures per setting on Linux. Lower values mean less variation. The camera and foliage move, so the measurement also includes real motion. Ultra quality, Cached tracing and the default SVGF filters were active with raster AA off.
+
+| Effects | Native 0.23.13 | Native 0.23.14 | FSR 3 Quality 0.23.13 | FSR 3 Quality 0.23.14 |
+| --- | ---: | ---: | ---: | ---: |
+| AO | 2.55 | 2.41 | 1.75 | 1.65 |
+| Shadows | 3.23 | 3.01 | 3.04 | 2.13 |
+| AO and shadows | 3.88 | 3.43 | 2.91 | 2.42 |
+| All RT effects | 4.05 | 3.57 | 3.17 | 2.62 |
+
+On an RX 7600, the median GPU time of the surface composite changed from 0.442 to 0.490 ms and the AO composite from 0.067 to 0.067 ms over 160 native frames. The resolve adds no history buffer or rays. Subpixel openings can still disappear between raster samples.
+
 ## Measurements before live foliage
 
 These are GPU timestamp medians on an RX 7600 in a headless Linux session. The output was 1920×1080, the scene 1440×1080, with native sampling, Ultra, 1.5 m reach, the Occlusion debug view and a 90 FPS cap. Each pair alternated modes in one session and included a camera turn. The first 30 samples per mode were excluded. The whole pass includes acceleration builds, guide generation, denoising and composition. It excludes other rendering work.

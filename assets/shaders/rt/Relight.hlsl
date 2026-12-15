@@ -6,34 +6,16 @@ Texture2D<float4> Light : register(t5);
 Texture2D<uint> Stencil : register(t4);
 #endif
 
-#ifdef MULTISAMPLED
-float4 pixel(float4 position : SV_Position, uint index : SV_SampleIndex) : SV_Target
+#ifndef VOLUME
+#include "Silhouette.hlsli"
+#endif
+
+float4 resolveLight(float2 pixel, float z)
 {
-#else
-float4 pixel(float4 position : SV_Position) : SV_Target
-{
-    const uint index = 0;
+#ifndef VOLUME
+    const float3 receiver = viewRay(pixel) * z;
 #endif
-#ifdef WORLD_MASK
-#ifdef VOLUME
-    // A translucent draw does not remove the air between the camera and the depth buffer.
-    const uint exclude = 0x20u;
-#else
-    const uint exclude = 0xa0u;
-#endif
-    if (Stencil.Load(int3(position.xy, 0)) & exclude)
-        discard;
-#endif
-    float stored = storedDepth(int2(position.xy), index);
-#ifdef VOLUME
-    const float z = min(100, isSky(stored) ? 100 : viewDepth(stored));
-#else
-    if (isSky(stored))
-        discard;
-    const float z = viewDepth(stored);
-    const float3 receiver = viewRay(position.xy) * z;
-#endif
-    const float2 uv = (position.xy - float(Grid.z / 2) - .5) / Grid.z;
+    const float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
     const int2 base = int2(floor(uv + .5));
     const float2 f = uv - base;
     float4 sum = 0;
@@ -79,9 +61,49 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #ifdef VOLUME
     return float4(sum.rgb / max(weight, 1e-12), 1);
 #else
-    const float3 lighting = sum.rgb / max(weight, .65);
+    // A surface on one side of a silhouette may have just half the
+    // reconstruction footprint. Keep its radiance until support runs out.
+    const float3 lighting = sum.rgb / max(weight, .375);
     const float visibility = 1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
     return float4(.21 * lighting / (1 + .65 * lighting), visibility);
+#endif
+}
+
+#ifdef MULTISAMPLED
+float4 pixel(float4 position : SV_Position, uint index : SV_SampleIndex) : SV_Target
+{
+#else
+float4 pixel(float4 position : SV_Position) : SV_Target
+{
+    const uint index = 0;
+#endif
+#ifdef WORLD_MASK
+#ifdef VOLUME
+    // A translucent draw does not remove the air between the camera and the depth buffer.
+    const uint exclude = 0x20u;
+#else
+    const uint exclude = 0xa0u;
+#endif
+    if (Stencil.Load(int3(position.xy, 0)) & exclude)
+        discard;
+#endif
+    float stored = storedDepth(int2(position.xy), index);
+#ifdef VOLUME
+    return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)));
+#else
+    if (isSky(stored))
+        discard;
+    const float z = viewDepth(stored);
+    const float4 light = resolveLight(position.xy, z);
+#ifndef MULTISAMPLED
+    int2 neighbour;
+    float other;
+    const float weight = silhouette(position.xy, z, neighbour, other);
+    [branch]
+    if (weight > 0)
+        return lerp(light, resolveLight(neighbour + .5, other), weight);
+#endif
+    return light;
 #endif
 }

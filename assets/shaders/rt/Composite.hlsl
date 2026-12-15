@@ -1,5 +1,6 @@
 // Darkens the game's picture by the filtered occlusion, upsampled along the surfaces of each sample.
 #include "Upsample.hlsli"
+#include "Silhouette.hlsli"
 
 // where texels stand for several pixels: each pixel's openness, view depth, frames traced and 1
 Texture2D<float4> Refined : register(t6);
@@ -8,6 +9,13 @@ static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which 
 
 float openness(float2 pixel, uint index, float depth)
 {
+#ifndef MULTISAMPLED
+    // A guide or its full-resolution refinement already covers this sample.
+    const int3 texel = int3(pixel - Viewport.xy, 0);
+    if (Size.z == 1)
+        return Signal.Load(texel).x;
+    return Refined.Load(texel).x;
+#else
     if (Size.z == 1)
     {
         const int3 texel = int3(pixel - Viewport.xy, 0);
@@ -25,6 +33,13 @@ float openness(float2 pixel, uint index, float depth)
     Surface surface = surfaceAt(pixel, depth);
     float support;
     return upsampled(surface, pixel, index, support);
+#endif
+}
+
+float attenuation(float2 pixel, uint index, float depth)
+{
+    const float strength = Settings.y * (1 - smoothstep(s_FadeStart, s_FadeEnd, depth));
+    return strength > 0 ? saturate(1 - (1 - openness(pixel, index, depth)) * strength) : 1;
 }
 
 float shade(float2 pixel, uint index)
@@ -37,8 +52,15 @@ float shade(float2 pixel, uint index)
     if (isSky(stored))
         discard;
     const float depth = viewDepth(stored);
-    const float strength = Settings.y * (1 - smoothstep(s_FadeStart, s_FadeEnd, depth));
-    return strength > 0 ? saturate(1 - (1 - openness(pixel, index, depth)) * strength) : 1;
+    const float ao = attenuation(pixel, index, depth);
+#ifndef MULTISAMPLED
+    int2 neighbour;
+    float other;
+    const float weight = silhouette(pixel, depth, neighbour, other);
+    if (weight > 0)
+        return lerp(ao, attenuation(neighbour + .5, index, other), weight);
+#endif
+    return ao;
 }
 
 // multiplied into the picture, or shown alone

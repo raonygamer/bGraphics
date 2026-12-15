@@ -25,11 +25,32 @@ float3 tangent(float2 pixel, uint index, float3 centre, float2 axis, out float e
     const float aheadMiss = miss(centre.z, ahead.z, viewPosition(pixel + 2 * axis, index).z);
     const float behindMiss = miss(centre.z, behind.z, viewPosition(pixel - 2 * axis, index).z);
     error = min(aheadMiss, behindMiss);
+    const float tolerance = .01 + centre.z * .001;
+    if (error <= tolerance)
+        return aheadMiss < behindMiss ? ahead - centre : centre - behind;
+
+    // A three-pixel strip can lose both outer samples while its immediate
+    // neighbours still lie on the same plane. Test the centred span too.
+    const float middleMiss = abs(2 * ahead.z * behind.z / (ahead.z + behind.z) - centre.z);
+    if (middleMiss <= tolerance && max(ahead.z, behind.z) < 1.1 * centre.z)
+    {
+        error = middleMiss;
+        return .5 * (ahead - behind);
+    }
+    // A two-pixel gap between rails has only one usable difference. Bound
+    // its slope in pixel footprints so it cannot reach the wall behind it.
+    const float a = abs(ahead.z - centre.z), b = abs(behind.z - centre.z);
+    const float span = 2 * centre.z / abs(dot(axis, Viewport.zw * ProjectionXY.xy));
+    const float single = tolerance * min(a, b) / (6 * span);
+    if (single < error)
+    {
+        error = single;
+        return a < b ? ahead - centre : centre - behind;
+    }
     return aheadMiss < behindMiss ? ahead - centre : centre - behind;
 }
 
-// The view space normal at a pixel, and how far it can be trusted: geometry a pixel or two wide shows no
-// direction, and is taken to face the camera.
+// Face the camera where even the closest neighbours miss the receiver.
 float3 surfaceNormal(float2 pixel, uint index, float3 centre, out float trust)
 {
     float2 error;
