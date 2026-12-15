@@ -1,6 +1,7 @@
 #include <graphics/scene/Emitter.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace graphics::scene
 {
@@ -47,8 +48,25 @@ namespace graphics::scene
             for (unsigned i = 0; i < 3; ++i)
             {
                 const auto v = fixture.Position[i];
-                low[i] = std::min(low[i], v - fixture.Range);
-                high[i] = std::max(high[i], v + fixture.Range);
+                float before = fixture.Range, after = fixture.Range;
+                const float direction = fixture.Axis[i];
+                if (fixture.HalfLength > 0)
+                {
+                    // The beam cannot extend beyond either end plus its widest radius.
+                    const float radius = std::max({ .025f, fixture.Radii[0], fixture.Radii[1] });
+                    before = after = std::min(fixture.Range, std::abs(direction) * fixture.HalfLength + radius + .001f);
+                }
+                else if (direction != 0 && fixture.BeamCosine >= 0)
+                {
+                    // A directed lamp only reaches the front hemisphere. Keep
+                    // the one-metre luminous cap used by the volume integral.
+                    const float a = fixture.Axis[(i + 1) % 3], b = fixture.Axis[(i + 2) % 3];
+                    const float side = a * a + b * b;
+                    const float extent = fixture.Range * std::sqrt(side / (side + direction * direction));
+                    (direction > 0 ? before : after) = std::min(fixture.Range, std::max(1.f, extent + .001f));
+                }
+                low[i] = std::min(low[i], v - before);
+                high[i] = std::max(high[i], v + after);
                 minimum[i] = std::min(minimum[i], v);
                 maximum[i] = std::max(maximum[i], v);
             }

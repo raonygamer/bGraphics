@@ -174,3 +174,7 @@ With single-sample native rendering, Cached tracing can reproject the previous h
 Depth or normal disagreement, a changed streamed unit, changed cutouts, a changed distance limit, a frame gap and dynamic blockers invalidate hits. A moving eye, fast turn, projection jitter, wind, MSAA or unavailable history storage takes the original per-sample path. A world without reflective draws needs neither the colour snapshot nor reflection dispatch. The Reflections diagnostic still draws an empty mask for such a frame.
 
 On the Naszran Foundry sewer view, the median RT interval at rest changed from 3.90 to 3.38 ms. During translation it changed from 8.71 to 8.62 ms with the direct path selected. Both timings exclude video recording. The first prototype kept the cache active during translation. That added a resolve when most intersections had to be traced again.
+
+### Light clustering
+
+The fixture hierarchy bounds a shaft along its axis and across its widest end. Directed lamps with a forward cone keep the hemisphere facing the beam and a one-metre glow around the bulb. This trims branch overlap without changing the order of light selection or adding reads during shading. The CPU test compares traversal to a full scan over 601 lights and checks the occupied portions of parallel projectors. A GPU test with additional branch reads for normal-facing rejection took the warehouse side view from 6.30 to 6.59 ms. Those extra reads were removed.

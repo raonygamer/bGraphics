@@ -177,6 +177,7 @@ int main()
     {
         fixture.Position = { float(i), 0, 0 };
         fixture.Range = float(2 + i * i % 29);
+        fixture.Axis = { float((i + 300) % 3 - 1), 0, 0 };
         fixture.Add(fixtures);
     }
     std::vector<graphics::scene::Emitter> records;
@@ -227,20 +228,41 @@ int main()
     graphics::scene::Emitter::Build(std::span(&projectorBeam, 1), records);
     if (records.size() != 1 || std::abs(records.front().Shape[2] - .114f) > .0001f)
         return 40;
+    // A cluster of parallel shafts retains its full length and radial
+    // support without spanning a diameter of empty air on each axis.
+    Fixture beams[] = { projectorBeam, projectorBeam };
+    beams[1].Position[0] += 1;
+    records.clear();
+    graphics::scene::Emitter::Build(beams, records);
+    if (records[0].Position[0] < 3.9f || records[0].Colour[0] > 7.1f || records[0].Position[2] > -12 || records[0].Colour[2] < -.22f)
+        return 41;
+    Fixture spots[] = { fixture, fixture };
+    spots[0].Range = spots[1].Range = 10;
+    spots[0].Axis = spots[1].Axis = { 0, -1, 0 };
+    records.clear();
+    graphics::scene::Emitter::Build(spots, records);
+    if (records[0].Colour[1] != 1 || records[0].Position[1] != -10 || records[0].Colour[2] != 10)
+        return 42;
     records.clear();
     graphics::scene::Emitter::Build(fixtures, records);
     if (fixtures.size() != 601 || records.size() != 1201)
         return 24;
     for (int x = -350; x <= 350; ++x)
     {
+        // Count only contributing leaves. Axial spots cannot illuminate a
+        // point behind the source, even if it lies inside the range sphere.
+        const auto contributes = [x](float centre, float range, float direction)
+        {
+            return std::abs(centre - x) < range && (direction == 0 || (x - centre) * direction > 0);
+        };
         int count = 0;
         for (auto& light : fixtures)
-            count += std::abs(light.Position[0] - x) < light.Range;
+            count += contributes(light.Position[0], light.Range, light.Axis[0]);
         for (std::size_t i = 0; i < records.size();)
         {
             const auto& node = records[i];
             if (node.Position[3] > 0)
-                count -= std::abs(node.Position[0] - x) < node.Position[3];
+                count -= contributes(node.Position[0], node.Position[3], node.Cone[0]);
             else if (x < node.Position[0] || x > node.Colour[0])
             {
                 i += static_cast<std::size_t>(-node.Position[3]);
