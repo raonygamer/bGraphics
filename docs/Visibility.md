@@ -160,3 +160,9 @@ The moving camera can skip three of four bounce updates for matching, converged 
 With Cached tracing, AO filtering and the preset ray count, the previous first and second moments can reduce a multi-ray estimate. The reprojected guide must agree on depth and normal, have at least eight frames of history and show both low variance and a near-unanimous visibility estimate. Motion and scheduled refreshes take priority. The sequence advances by the full preset count each frame. A manual count disables adaptation.
 
 Median AO time on the moving Treneska routes changed from 6.76 to 6.65 ms in the forest, 2.16 to 1.84 ms in the tunnel and 2.73 to 2.53 ms on the hillside. The Naszran sewer sweep went from 2.80 to 2.63 ms. These figures include guide generation and exclude the denoiser.
+
+### Direct visibility
+
+In mixed lighting the direct image keeps the sun visibility separately from the local contribution. A changing lamp no longer forces a new sky ray. A bounce-only refresh keeps both terms. When a moving object's bounds intersect the bounce neighborhood, a tighter test checks the direct shadow paths. Displaced receivers still trace fresh visibility.
+
+In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms and 8.88 to 8.49 ms. The moving tunnel sweep stayed near 12.5 ms. An earlier test reprojected direct light with an additional history image and four matching taps. It slowed the hillside sweep from 9.11 to 9.58 ms without improving the forest, so that path was dropped.

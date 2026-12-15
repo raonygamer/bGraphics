@@ -327,7 +327,7 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceBounce, out float visibility, out float3 direct)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, out float visibility, out float3 direct)
 {
     direct = 0;
     float3 gain = 0;
@@ -336,6 +336,11 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     if (traceDirect)
     {
+#ifdef MIXED
+        if (!traceSun)
+            visibility = Direct[cell].w;
+        else
+#endif
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
         direct = nearby(origin, normal) * fade;
@@ -471,7 +476,8 @@ void main(uint3 id : SV_DispatchThreadID)
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
-    bool refresh = Air.z && ((phase + Trace.w) & 7u) == 0;
+    const bool wind = Air.z && ((phase + Trace.w) & 7u) == 0;
+    bool refresh = wind;
 #ifndef VOLUME
     const bool bounceChanged = Trace.y && (queued || bounceDirty);
     dirty = (Trace.x || reset) && dirty;
@@ -505,9 +511,15 @@ void main(uint3 id : SV_DispatchThreadID)
 #ifdef MIXED
     // The direct image stays in place. An unchanged receiver can keep its
     // shadow rays even while the diffuse estimate gathers more samples.
-    const bool traceDirect = !reusable || dirty || motion || refresh;
+    // Only the bounce reaches across the whole indirect radius. A nearby
+    // actor may invalidate that estimate without touching the direct path.
+    bool traceSun = !reusable || wind;
+    if (!traceSun && motion)
+        traceSun = moving(start, position, .04, Low, High) || moving(start, position, .04, LastLow, LastHigh);
+    const bool traceDirect = traceSun || dirty;
 #else
     const bool traceDirect = Trace.x != 0;
+    const bool traceSun = traceDirect;
 #endif
     bool traceBounce = Trace.y != 0;
 #ifdef PROBES
@@ -529,7 +541,7 @@ void main(uint3 id : SV_DispatchThreadID)
         }
     }
 #endif
-    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceBounce, visibility, direct) * lerp(.25, 1, trust);
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, visibility, direct) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)
     {
