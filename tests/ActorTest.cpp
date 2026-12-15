@@ -238,6 +238,15 @@ int main()
     options.View = graphics::rt::Debug::Geometry;
     if (options.Reflects() || options.Lighting())
         return 38;
+    for (const auto view : { graphics::rt::Debug::Traversal, graphics::rt::Debug::Candidates, graphics::rt::Debug::Reuse, graphics::rt::Debug::Rejection, graphics::rt::Debug::Rays })
+    {
+        options = { .Enabled = true, .View = view, .Tracing = graphics::rt::Mode::Cached, .Shadows = true, .Reflections = true };
+        if (!options.Heatmap() || !options.NeedsActors() || !options.Active() || options.Lighting())
+            return 39;
+        options.Occlusion = false;
+        if (options.Heatmap() || options.Active())
+            return 40;
+    }
     options = { .Enabled = true, .Tracing = graphics::rt::Mode::Cached, .Indirect = true };
     if (!options.DenoiseAO() || !options.DenoiseGI())
         return 26;

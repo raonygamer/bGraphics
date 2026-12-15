@@ -38,6 +38,9 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
     uint tally = (before & 0xfffff000) == key.y ? before & 4095 : 0;
     uint count = tally >> 6;
     uint open = tally & 63;
+#ifdef METRICS
+    const uint retained = count;
+#endif
     if (count < 60 && count + rays <= 63)
     {
         open += uint(round(openShare(position, normal, depth, key, count, rays) * rays));
@@ -45,5 +48,8 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
         uint observed;
         InterlockedCompareExchange(Samples[0][key.x], before, key.y | (count << 6) | open, observed);
     }
+#ifdef METRICS
+    reuse = float(retained) / count;
+#endif
     return float(open) / count;
 }

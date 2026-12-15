@@ -23,6 +23,7 @@ namespace graphics::rt
         DebugView,         ///< Static geometry or depth agreement.
         Cached,            ///< World-space reuse with live rays close to animated geometry.
         Masked,            ///< Keep the first-person model and transparent draws out of the late composite.
+        Heatmap,           ///< Unfiltered diagnostic values for the AO grid.
         Irradiance,        ///< Surface visibility or indirect light.
         Mixed,             ///< Direct visibility over independently accumulated indirect light.
         Probes,            ///< Diffuse queries with world-space irradiance samples.
@@ -56,7 +57,7 @@ namespace graphics::rt
 
         /// @param stage Program to run.
         /// @param pass Target format and sample count.
-        /// @param show Whether the visibility is displayed alone.
+        /// @param show Isolate the selected signal or instrument a compute dispatch.
         /// @return A cached compute or full-screen pipeline.
         VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false);
         bool SupportsProbes = false;                     ///< Extra compute storage binding available on this device.
@@ -66,8 +67,9 @@ namespace graphics::rt
     private:
         /// @param stage Source program.
         /// @param multi Whether to read individual depth samples.
+        /// @param measure Include diagnostic counters in this compute program.
         /// @return Lazily loaded shader module.
-        VkShaderModule Load(Stage stage, bool multi);
+        VkShaderModule Load(Stage stage, bool multi, bool measure = false);
         /// @param stage Fragment program.
         /// @param pass Render attachment and sample count.
         /// @param show Show the visibility buffer directly.
@@ -75,7 +77,7 @@ namespace graphics::rt
         VkPipeline Composite(Stage stage, const gpu::Pass& pass, bool show);
         VkDevice owner;                                                                           ///< Device used for all creations.
         std::filesystem::path directory;                                                          ///< SPIR-V directory.
-        std::map<std::pair<Stage, bool>, VkShaderModule> modules;                                 ///< Shaders used by one or more pipelines.
+        std::map<std::tuple<Stage, bool, bool>, VkShaderModule> modules;                          ///< Shaders used by one or more pipelines.
         std::map<std::tuple<Stage, VkFormat, VkSampleCountFlagBits, bool>, VkPipeline> pipelines; ///< Backend variations.
     };
 }

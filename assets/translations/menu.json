@@ -112,7 +112,7 @@
     "bgraphics/quality/help": "Higher settings use finer lighting grids and more AO samples.",
     "bgraphics/rt_ambient_occlusion": "AMBIENT OCCLUSION",
     "bgraphics/rt_ambient_occlusion/help": "Darken corners and contact points using nearby geometry.",
-    "bgraphics/debug_view/help": "Inspect traced geometry, depth alignment or occlusion alone.",
+    "bgraphics/debug_view/help": "Inspect geometry, reflections or AO work. Warm colours show more queries.",
     "bgraphics/occlusion_strength/help": "Control how dark the contact shading appears.",
     "bgraphics/occlusion_radius/help": "Set how far nearby objects can darken a surface.",
     "bgraphics/trace_mode/help": "Cached reuses stable light. Full retraces. Level limits AO to scenery.",

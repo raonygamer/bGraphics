@@ -6,6 +6,12 @@
 
 RaytracingAccelerationStructure Scene : register(t0);
 
+#ifdef METRICS
+[[vk::image_format("rg16f")]] RWTexture2D<float2> Metrics : register(u5);
+static uint queries, candidates;
+static float reuse;
+#endif
+
 uint hash(uint value)
 {
     value = value * 747796405u + 2891336453u;
@@ -57,9 +63,15 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
         // Private to this invocation. Sequential inlined calls can share one
         // traversal stack. TraceRayInline initializes it afresh for every ray.
         static RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+#ifdef METRICS
+        ++queries;
+#endif
         query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
         while (query.Proceed())
         {
+#ifdef METRICS
+            ++candidates;
+#endif
             if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
                 query.CommitNonOpaqueTriangleHit();
         }

@@ -64,6 +64,7 @@ namespace graphics::rt
         std::array<gpu::Image, 2> Work;     ///< Temporary filter results.
         std::array<gpu::Image, 2> Refined;  ///< Discontinuity history at full resolution for half-rate tracing.
         gpu::Image Noisy;                   ///< Current raw visibility.
+        gpu::Image Metrics;                 ///< Only allocated for the diagnostic views.
         gpu::Image History;                 ///< First wavelet output for reprojection.
         scene::Camera Previous = {};        ///< Last submitted camera.
         std::uint64_t Last = UINT64_MAX;    ///< Last filtered frame.
@@ -77,12 +78,13 @@ namespace graphics::rt
         /// @param full Dimensions of the destination.
         /// @param divisor Sampling interval.
         /// @param filter Allocate history, moments and wavelet storage.
-        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor, bool filter) :
+        /// @param measure Capture query counters or temporal decisions.
+        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor, bool filter, bool measure) :
             Full(full),
             Divisor(divisor),
             Size{ (full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor }
         {
-            std::array<VkImageMemoryBarrier, 10> barriers = {};
+            std::array<VkImageMemoryBarrier, 11> barriers = {};
             std::uint32_t count = 0;
             const auto make = [&](gpu::Image& image, VkExtent2D size, VkFormat format)
             {
@@ -100,6 +102,8 @@ namespace graphics::rt
                 if (divisor > 1)
                     make(Refined[i], full, VK_FORMAT_R16G16B16A16_SFLOAT);
             }
+            if (measure)
+                make(Metrics, Size, VK_FORMAT_R16G16_SFLOAT);
             make(Noisy, Size, VK_FORMAT_R16G16_SFLOAT);
             if (filter)
                 make(History, Size, VK_FORMAT_R16G16_SFLOAT);
@@ -277,8 +281,8 @@ namespace graphics::rt
         if (options.Rays)
             preset.Rays = options.Rays;
         const bool half = preset.Divisor > 1;
-        if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor || bool(targets->History.Handle) != filter)
-            targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor, filter);
+        if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor || bool(targets->History.Handle) != filter || bool(targets->Metrics.Handle) != options.Heatmap())
+            targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor, filter, options.Heatmap());
         else if (!options.Lighting())
             // Illuminate already ordered the preceding frame's reads before compute.
             Synchronize(pass.Commands, Readers, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
@@ -294,7 +298,7 @@ namespace graphics::rt
         {
             const auto size = (stage == Stage::Refine || stage == Stage::RefineMasked) ? full : t.Size;
             const auto set = frame.Bind(pass, stage, inputs, step);
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, inputs.Third != nullptr));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
             const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;
@@ -308,11 +312,13 @@ namespace graphics::rt
         const auto* prior = filter ? &t.Guides[index ^ 1] : nullptr;
         const auto* statistics = filter ? &t.Moments[index ^ 1] : nullptr;
         const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
-        dispatch(trace, { .Guides = prior, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides });
+        const auto* metrics = options.Heatmap() ? &t.Metrics : nullptr;
+        const bool temporal = options.View == Debug::Rejection;
+        dispatch(trace, { .Guides = prior, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
         auto* input = &t.Noisy;
         if (filter)
         {
-            dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
+            dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments, .Third = temporal ? metrics : nullptr });
             dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
             input = &t.Work[1];
             for (std::uint32_t step = 0; step < preset.Steps; ++step)
@@ -326,8 +332,13 @@ namespace graphics::rt
         }
         if (half)
             dispatch(mask ? Stage::RefineMasked : Stage::Refine, { .Guides = guides, .Signal = input, .History = filter ? &t.Refined[index ^ 1] : guides, .Output = &t.Refined[index], .Mask = mask });
-        const auto composite = mask ? Stage::Masked : Stage::Composite;
-        pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
+        if (metrics)
+            pass.Draw(programs.Get(Stage::Heatmap, pass, true), programs.Layout, frame.Bind(pass, Stage::Heatmap, { .Signal = metrics }));
+        else
+        {
+            const auto composite = mask ? Stage::Masked : Stage::Composite;
+            pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
+        }
         DrawAir(pass, frame, mask);
         if (filter)
             t.Index ^= 1;

@@ -112,11 +112,11 @@ namespace graphics::rt
             for (unsigned binding : { 6u, 9u, 10u })
                 bind(binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
-        VkDescriptorImageInfo resolvedLight = {};
-        if (inputs.Direct)
+        VkDescriptorImageInfo third = {};
+        if (inputs.Third)
         {
-            resolvedLight = { .imageView = inputs.Direct->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-            bind(16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &resolvedLight;
+            third = { .imageView = inputs.Third->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+            bind(16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &third;
         }
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         if (inputs.Mask)

@@ -62,6 +62,9 @@ void main(uint3 id : SV_DispatchThreadID)
 {
     if (!inside(id.xy))
         return;
+#ifdef METRICS
+    Metrics[id.xy] = -1;
+#endif
     const float2 pixel = texelPixel(id.xy);
     const float stored = storedDepth(int2(pixel), 0);
     if (isSky(stored))
@@ -98,6 +101,9 @@ void main(uint3 id : SV_DispatchThreadID)
     float travel;
     if (!moving && !refresh && settled(id.xy, position, guide, travel))
     {
+#ifdef METRICS
+        Metrics[id.xy] = float2(0, Options.x == 7 ? 1 : 0);
+#endif
         Signal[id.xy] = float2(Filtered.Load(int3(id.xy, 0)).x, 1 + travel);
         return;
     }
@@ -116,5 +122,8 @@ void main(uint3 id : SV_DispatchThreadID)
 #endif
     // For a thin silhouette the hemisphere faces the camera. Its visible
     // surroundings still occlude it even if neither tangent was recovered.
+#ifdef METRICS
+    Metrics[id.xy] = float2(queries, Options.x == 7 ? reuse : float(candidates));
+#endif
     Signal[id.xy] = float2(open, moving ? -1 : 0);
 }

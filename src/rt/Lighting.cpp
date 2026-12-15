@@ -339,7 +339,7 @@ namespace graphics::rt
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
-            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Direct = direct });
+            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
             if (diffuse && trace != Stage::Scattering)
             {
                 // Reprojection has consumed both old images. Only this frame's

@@ -6,11 +6,16 @@ namespace graphics::rt
     /// Destination of the full-screen composite.
     enum class Debug : std::uint32_t
     {
-        Off,        ///< Darken the original picture.
-        Geometry,   ///< Trace the static scene with one tint per unit.
-        Alignment,  ///< Compare raster depth against the closest ray hit.
-        Occlusion,  ///< Show the filtered visibility.
-        Reflections ///< Show reflected radiance on traced surfaces.
+        Off,         ///< Darken the original picture.
+        Geometry,    ///< Trace the static scene with one tint per unit.
+        Alignment,   ///< Compare raster depth against the closest ray hit.
+        Occlusion,   ///< Show the filtered visibility.
+        Reflections, ///< Show reflected radiance on traced surfaces.
+        Traversal,   ///< AO query starts and shader-visible traversal continuations.
+        Candidates,  ///< Cutout tests in AO traversal.
+        Reuse,       ///< Fraction of the visibility estimate supplied by the cache.
+        Rejection,   ///< Decision made when reprojecting ambient visibility.
+        Rays         ///< AO queries issued per signal texel.
     };
 
     /// Reuse policy for world lighting and ambient visibility.
@@ -50,6 +55,12 @@ namespace graphics::rt
         std::uint32_t AOHistory = 32;     ///< Maximum effective age of an occlusion sample.
         std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
         std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
+
+        /// @return Whether to instrument the ambient visibility pass.
+        bool Heatmap() const noexcept
+        {
+            return Enabled && Occlusion && View >= Debug::Traversal && (View != Debug::Rejection || DenoiseAO());
+        }
 
         /// @return Whether the scene snapshot and specular rays are needed.
         bool Reflects() const noexcept

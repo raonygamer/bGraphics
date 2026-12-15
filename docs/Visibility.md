@@ -2,6 +2,20 @@
 
 The aim is to spend live rays on moving geometry and the surfaces it can affect. Use **Full** as the reference when testing **Cached**. Both modes trace the same level meshes, visible cutouts, skinned characters and rigid items submitted by the game. **Level** keeps the original static acceleration structures and the earlier draw boundary.
 
+## AO heatmaps
+
+Open **Ray Tracing → Debug View** with Ambient Occlusion on. The views instrument the main hemisphere queries at their actual sampling resolution. They exclude optional half-resolution edge refinement and the separate lighting passes. Normal rendering uses shaders compiled without counters and allocates no heatmap. The game can still apply colour correction, blur and HUD elements afterwards.
+
+| View | How to read it |
+| --- | --- |
+| AO Traversal | Starts plus continuations of inline queries. Black at zero, cyan near two, yellow near seven and red at fifteen or more. This measures shader-visible work. Internal BVH node visits and execution time are unavailable here. |
+| AO Alpha Tests | Cutout candidates tested, on the same logarithmic scale. |
+| AO Cache Hit | Fraction of the estimate reused. Red means all new rays, green means full reuse, including a settled screen sample. An accumulating world cell shows the previous sample count divided by the updated count. |
+| AO Rejection | Blue means settled and green means reprojected, brighter with stronger support. Grey marks reset, magenta outside the previous view, red depth mismatch, yellow normal mismatch and cyan missing or incompatible motion history. When multiple taps fail the colour shows the furthest test reached. |
+| AO Rays | Actual query count after reuse and adaptive budgets. Black, blue, green, yellow and red denote zero through four or more rays. |
+
+Cache and rejection views require the AO denoiser. Compare Full with Cached at the same camera angle. A turn or a unit change can expose new surfaces immediately.
+
 ## What can be reused
 
 The cache holds a local estimate of the fraction of the hemisphere open to a finite radius. It is independent of brightness, light colour, the display resolution and the eventual AO strength. A streamed unit change or a change to the radius invalidates the estimates. The cache fills on demand, so turning a corner can cost as much as full tracing while newly visible cells converge.

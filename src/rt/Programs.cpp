@@ -52,20 +52,20 @@ namespace graphics::rt
         vkDestroyDescriptorSetLayout(owner, Bindings, nullptr);
     }
 
-    VkShaderModule Programs::Load(Stage stage, bool multi)
+    VkShaderModule Programs::Load(Stage stage, bool multi, bool measure)
     {
-        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "ReflectionResolve", "Fullscreen" };
-        auto& handle = modules[{ stage, multi }];
+        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "ReflectionResolve", "Fullscreen" };
+        auto& handle = modules[{ stage, multi, measure }];
         if (handle)
             return handle;
-        const auto name = std::string(Names[static_cast<std::size_t>(stage)]) + (multi ? "MS.spv" : ".spv");
+        const auto name = std::string(Names[static_cast<std::size_t>(stage)]) + (measure ? "Metrics" : "") + (multi ? "MS.spv" : ".spv");
         handle = gpu::LoadShader(owner, (stage == Stage::Fullscreen ? directory.parent_path() : directory) / name);
         return handle;
     }
 
     VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool show)
     {
-        const bool graphics = stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView || stage >= Stage::Relight;
+        const bool graphics = stage == Stage::Heatmap || stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView || stage >= Stage::Relight;
         const bool multi = pass.DepthSamples.View != VK_NULL_HANDLE;
         const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
         auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, show }];
@@ -77,7 +77,7 @@ namespace graphics::rt
         {
             const VkComputePipelineCreateInfo info = {
                 .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = Load(stage, multi), .pName = "main" },
+                .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = Load(stage, multi, show), .pName = "main" },
                 .layout = Layout,
             };
             gpu::Check(vkCreateComputePipelines(owner, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline), "vkCreateComputePipelines");

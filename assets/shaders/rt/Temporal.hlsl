@@ -6,6 +6,10 @@ Texture2D<float2> History : register(t6);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Integrated : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Accumulated : register(u1);
 
+#ifdef METRICS
+[[vk::image_format("rg16f")]] RWTexture2D<float2> Metrics : register(u5);
+#endif
+
 static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
 static const float s_MomentBlend = 0.2;
 
@@ -19,16 +23,24 @@ void main(uint3 id : SV_DispatchThreadID)
     const float value = estimate.x;
     if (estimate.y == -2)
     {
+#ifdef METRICS
+        Metrics[id.xy] = -1;
+#endif
         Integrated[id.xy] = float2(1, 0);
         Accumulated[id.xy] = float4(1, 1, 0, -2);
         return;
     }
     if (estimate.y >= 1)
     {
+#ifdef METRICS
+        Metrics[id.xy] = 0;
+#endif
         Integrated[id.xy] = float2(value, 0);
         Accumulated[id.xy] = float4(Moments.Load(int3(id.xy, 0)).xyz, estimate.y);
         return;
     }
+    // Report the last gate reached by any contributing tap.
+    uint gate = Settings.w > 0 ? 2 : 1;
     float2 history = 0;
     float2 moments = 0;
     float frames = 0, found = 0;
@@ -48,11 +60,22 @@ void main(uint3 id : SV_DispatchThreadID)
                 const int2 q = corner + int2(i & 1, i >> 1);
                 if (!inside(q))
                     continue;
+                const float weight = ((i & 1) ? part.x : 1 - part.x) * ((i & 2) ? part.y : 1 - part.y);
+#ifdef METRICS
+                if (weight == 0)
+                    continue;
+#endif
                 const float4 other = PreviousGuides.Load(int3(q, 0));
                 // the same surface: about the expected depth and facing the same way
-                if (other.w <= 0 || abs(other.w - before.z) > 0.02 + before.z * 0.02 || dot(normalize(other.xyz), normalize(guide.xyz)) < 0.85)
+                if (other.w <= 0 || abs(other.w - before.z) > 0.02 + before.z * 0.02)
+                {
+                    gate = max(gate, 3u);
                     continue;
-                const float weight = ((i & 1) ? part.x : 1 - part.x) * ((i >> 1) ? part.y : 1 - part.y);
+                }
+                gate = max(gate, 4u);
+                if (dot(normalize(other.xyz), normalize(guide.xyz)) < 0.85)
+                    continue;
+                gate = 5;
                 const float4 stored = Moments.Load(int3(q, 0));
                 if (stored.z == 0 || (stored.w < 0) != (estimate.y < 0))
                     continue;
@@ -72,6 +95,9 @@ void main(uint3 id : SV_DispatchThreadID)
     else
         frames = 1;
     const bool kept = found > 0.01;
+#ifdef METRICS
+    Metrics[id.xy] = float2(kept ? 6 : gate, found);
+#endif
     const float signalShare = kept ? max(s_SignalBlend, 1 / frames) : 1;
     const float momentShare = kept ? max(s_MomentBlend, 1 / frames) : 1;
     moments = lerp(moments, float2(value, value * value), momentShare);

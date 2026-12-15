@@ -23,7 +23,7 @@ namespace graphics::rt
         VkImageView Mask = VK_NULL_HANDLE;    ///< Resolved stencil for late actor tracing.
         const gpu::Image* Second = nullptr;   ///< Second UAV.
         VkBuffer Probes = VK_NULL_HANDLE;     ///< Optional world-space irradiance table.
-        const gpu::Image* Direct = nullptr;   ///< Direct radiance and visibility before adding the bounce.
+        const gpu::Image* Third = nullptr;    ///< Additional signal or diagnostic UAV.
     };
 
     /// Descriptor sets and constant allocations recycled with one of the renderer's completion slots.
