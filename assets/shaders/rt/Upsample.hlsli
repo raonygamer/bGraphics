@@ -104,7 +104,7 @@ float upsampled(inout Surface surface, float2 pixel, uint index, out float suppo
     float blend;
     if (flatAround(surface.Position, pixel, blend))
         return blend;
-    surface.Normal = normalize(worldDirection(surfaceNormal(pixel, index, viewRay(pixel) * surface.Depth, surface.Trust)));
+    surface.Normal = receiverNormal(pixel, index, viewRay(pixel) * surface.Depth, surface.Trust);
     // as where each pixel is traced, a surface of unknown direction stays open
     return surface.Trust > 0 ? lerp(1, gather(surface, pixel, support), surface.Trust) : 1;
 }

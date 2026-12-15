@@ -128,15 +128,15 @@ namespace graphics::scene
         return mesh;
     }
 
-    void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept
+    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept
     {
         if ((!motion && (foreground || (!mask && draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade)))) || !Animated(registers, draw, bool(mask)))
-            return;
+            return false;
         try
         {
             auto mesh = Find(draw);
             if (!mesh)
-                return;
+                return false;
             constexpr std::size_t ClipStart = 10, PaletteStart = 60;
             const auto& constants = registers.GetConstants();
             std::scoped_lock lock(mutex);
@@ -148,7 +148,7 @@ namespace graphics::scene
             }
             for (const auto& other : batch.Draws)
                 if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
-                    return;
+                    return true;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
             instance.Mask = std::move(mask);
@@ -172,10 +172,12 @@ namespace graphics::scene
             std::copy_n(constants.begin() + ClipStart, pose.Clip.size(), pose.Clip.begin());
             if (instance.Geometry->Kind != Animation::Rigid)
                 std::copy_n(constants.begin() + PaletteStart, pose.Palette.size(), pose.Palette.begin());
+            return true;
         }
         catch (const std::bad_alloc&)
         {
             // The underlying draw still has camera motion.
+            return false;
         }
     }
 

@@ -9,6 +9,7 @@ namespace graphics::scene
 {
     namespace
     {
+        constexpr std::uint8_t Grass = 0x10;       ///< Wind-driven clumps with no authored surface normals.
         constexpr std::uint8_t FirstPerson = 0x20; ///< Visible pixels from the viewmodel list.
         constexpr std::uint8_t Transparent = 0x80; ///< Exclude translucent depth from occlusion.
         constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
@@ -114,8 +115,7 @@ namespace graphics::scene
         const bool actors = actorsRequested.load(std::memory_order_relaxed);
         const auto stride = call.Pipeline.Bindings[0].Stride;
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
-        if (motion || actors)
-            poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr);
+        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
         if (materials && !foreground)
@@ -138,7 +138,9 @@ namespace graphics::scene
             reference = Reflective;
         if (foreground)
             reference |= FirstPerson;
-        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = Transparent | Reflective | FirstPerson };
+        else if (actors && animated && cutout && stride == sizeof(Skin::Blade))
+            reference |= Grass;
+        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass : 0)) };
         atmosphere.Classified = true;
     }
 }

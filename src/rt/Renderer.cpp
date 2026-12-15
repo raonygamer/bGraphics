@@ -260,13 +260,13 @@ namespace graphics::rt
         frame.Targets = targets;
         auto& t = *targets;
         const bool valid = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
-                           t.Samples == pass.Samples && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
+                           t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
         const auto& previous = valid ? t.Previous : camera;
         const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {
-            const auto size = stage == Stage::Refine ? full : t.Size;
+            const auto size = (stage == Stage::Refine || stage == Stage::RefineMasked) ? full : t.Size;
             const auto set = frame.Bind(pass, stage, inputs, step);
             vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
@@ -276,7 +276,7 @@ namespace graphics::rt
         const auto index = t.Index;
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
-        dispatch(Stage::Guides, { .Output = guides });
+        dispatch(mask ? Stage::GuidesMasked : Stage::Guides, { .Output = guides, .Mask = mask });
         // The last wavelet result survives until the variance pass reuses the work images.
         const auto* filtered = &t.Work[preset.Steps % 2];
         dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .History = filtered, .Moments = &t.Moments[index ^ 1], .Output = &t.Noisy, .Mask = cached ? mask : VK_NULL_HANDLE });
@@ -292,7 +292,7 @@ namespace graphics::rt
             input = output;
         }
         if (half)
-            dispatch(Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index] });
+            dispatch(mask ? Stage::RefineMasked : Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index], .Mask = mask });
         const auto composite = mask ? Stage::Masked : Stage::Composite;
         pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
         DrawAir(pass, frame, mask);

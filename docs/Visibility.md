@@ -12,6 +12,8 @@ The two streamed level structures remain shared. Each frame slot reuses an addit
 
 The level supplies static cutouts, including tree silhouettes, bushes and wire fences. Non-opaque ray candidates interpolate UVs and coverage, then test the bilinear opacity of the original texture. Tracing runs after the late world list so grass contributes to the depth buffer before lighting. Visible near trees and grass use the current draw's alpha reference. Clump translations, root weights and wind follow the same vertex math as motion reconstruction. The strip prefix limits the ray mesh to the current level of detail.
 
+The grass vertex stream carries a clump index, wind weights, colour and UVs. It has no blade normals. Where a late pass sees these draws, visible clumps use the upward hemisphere for ambient visibility. Reconstructing a normal from the flat card would change which side faces the ground as it bends. The depth stencil identifies the surviving grass pixels for both full-resolution tracing and thin-surface refinement. Visibility queries still test the actual animated cutouts in Full and Cached modes.
+
 The first-person model and translucent particle draws stay outside the actor geometry. A model culled by the game can no longer cast a shadow unless it belongs to the streamed mesh. Thin surfaces in the half-resolution refinement pass still use live queries. With lighting, Full or Cached active, the geometry and alignment views include live geometry. Orange marks solid models and green marks cutouts in the geometry view.
 
 ## Window beams and thin surfaces

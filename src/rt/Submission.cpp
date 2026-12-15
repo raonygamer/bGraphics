@@ -131,7 +131,7 @@ namespace graphics::rt
             }
         }
         std::array<VkDescriptorBufferInfo, 3> coverage = {};
-        if (stage == Stage::Occlusion || stage == Stage::Refine || stage == Stage::Cached || stage == Stage::DebugView || surface || stage == Stage::Scattering)
+        if (stage == Stage::Occlusion || stage == Stage::Refine || stage == Stage::RefineMasked || stage == Stage::Cached || stage == Stage::DebugView || surface || stage == Stage::Scattering)
         {
             const auto& units = Geometry->Units;
             const auto fallback = (units[0] ? units[0] : units[1])->Indices.Handle;

@@ -13,11 +13,13 @@ namespace graphics::rt
     enum class Stage
     {
         Guides,        ///< Depth and normal reconstruction.
+        GuidesMasked,  ///< Visibility guides with grass coverage from the world pass.
         Occlusion,     ///< Hemisphere queries.
         Temporal,      ///< History reprojection and moments.
         Variance,      ///< Short-history spatial variance.
         Wavelet,       ///< Edge-stopping filtering.
         Refine,        ///< Per-pixel tracing on unsupported thin surfaces.
+        RefineMasked,  ///< Thin receivers with grass coverage from the world pass.
         Composite,     ///< Visibility applied to the world.
         DebugView,     ///< Static geometry or depth agreement.
         Cached,        ///< World-space reuse with live rays close to animated geometry.

@@ -1,10 +1,6 @@
 // Darkens the game's picture by the filtered occlusion, upsampled along the surfaces of each sample.
 #include "Upsample.hlsli"
 
-#ifdef WORLD_MASK
-Texture2D<uint> Stencil : register(t4);
-#endif
-
 // where texels stand for several pixels: each pixel's openness, view depth, frames traced and 1
 Texture2D<float4> Refined : register(t6);
 

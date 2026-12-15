@@ -17,6 +17,6 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const float3 centre = viewPosition(pixel, 0);
     float trust;
-    const float3 normal = surfaceNormal(pixel, 0, centre, trust);
-    Guides[id.xy] = float4(normalize(worldDirection(normal)) * max(trust, s_LeastTrust), centre.z);
+    const float3 normal = receiverNormal(pixel, 0, centre, trust);
+    Guides[id.xy] = float4(normal * max(trust, s_LeastTrust), centre.z);
 }

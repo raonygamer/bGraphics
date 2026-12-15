@@ -104,7 +104,8 @@ namespace graphics::scene
         /// @param foreground Whether the model belongs to the first-person camera.
         /// @param motion Whether temporal reconstruction needs all draw types.
         /// @param mask Opacity for a masked ray instance.
-        void Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept;
+        /// @return Whether the geometry matched a supported layout and has a recorded pose.
+        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept;
         /// Releases retained CPU meshes once neither reconstruction nor tracing needs them.
         void Release();
         /// @param frame World pass about to trace.
