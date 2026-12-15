@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <bjit/guest/Machine.hpp>
 #include <cmath>
 #include <cstring>
@@ -6,6 +7,7 @@
 #include <runner/nv2a/TextureFormat.hpp>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 
 namespace graphics::scene
 {
@@ -17,12 +19,14 @@ namespace graphics::scene
         class Reader
         {
         public:
+            /// @param indirect Read surface colours for diffuse lighting.
             /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows) :
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect) :
                 surfaces(opaque),
                 coverage(shadows),
+                colours(indirect),
                 machine(source)
             {
             }
@@ -167,6 +171,52 @@ namespace graphics::scene
                 }
                 for (auto index : triangles)
                     mesh.Indices.push_back(base + index);
+                if (colours)
+                {
+                    const auto diffuse = material.Class == 1 || material.Class == 8 ? material.Diffuse : material.Texture;
+                    const auto [it, inserted] = samples.try_emplace(diffuse.GetAddress(), 0);
+                    if (inserted)
+                        it->second = Reflectance(diffuse);
+                    mesh.Reflectance.insert(mesh.Reflectance.end(), triangles.size() / 3, it->second);
+                }
+            }
+
+            /// @param address The unlit diffuse texture, independent of the baked lighting atlas.
+            /// @return Packed RGB averaged over a small mip, or neutral grey for unknown materials.
+            std::uint32_t Reflectance(GPointer<black::UnitTexture> address)
+            {
+                using namespace runner::nv2a;
+                constexpr std::uint32_t Neutral = 0x808080;
+                black::UnitTexture texture = {};
+                if (!Read(address, texture) || !texture.Data)
+                    return Neutral;
+                auto width = texture.Width, height = texture.Height;
+                const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
+                if (!format || !std::has_single_bit(width) || !std::has_single_bit(height) || width > 2048 || height > 2048 || format->Layout == TextureLayout::Linear || format->Encoding == TexelEncoding::I8)
+                    return Neutral;
+                const auto levels = (texture.Format >> 16) & 15;
+                auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address.GetAddress() & 0xF0000000u));
+                for (unsigned mip = 1; mip < levels && width * height > 64; ++mip)
+                {
+                    data = data + LevelBytes(*format, width, height, 1);
+                    width = std::max(1u, width >> 1);
+                    height = std::max(1u, height >> 1);
+                }
+                if (width * height > 4096 || !Array(data, LevelBytes(*format, width, height, 1), bytes, 16384))
+                    return Neutral;
+                std::vector<std::uint32_t> pixels;
+                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
+                if (pixels.empty())
+                    return Neutral;
+                std::uint32_t rgb = 0;
+                for (unsigned shift = 0; shift < 24; shift += 8)
+                {
+                    std::uint32_t total = 0;
+                    for (const auto pixel : pixels)
+                        total += (pixel >> shift) & 255;
+                    rgb |= (total / std::uint32_t(pixels.size())) << shift;
+                }
+                return rgb;
             }
 
             /// @param texture Relocated texture header.
@@ -200,21 +250,23 @@ namespace graphics::scene
                 leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
             }
 
-            bool surfaces;                         ///< Read opaque geometry for rays or shadow maps.
-            bool coverage;                         ///< Read optional opacity data.
-            const bjit::guest::Machine& machine;   ///< Title memory owner.
-            Mesh mesh;                             ///< Accumulated triangles.
-            std::vector<black::UnitZone> zones;    ///< Zone headers.
-            std::vector<black::UnitBatch> batches; ///< Current zone.
-            std::vector<black::UnitDraw> draws;    ///< Current material.
-            std::vector<std::uint16_t> indices;    ///< One indexed range.
-            std::vector<std::uint32_t> triangles;  ///< Current material's expanded indices.
-            std::vector<std::byte> bytes;          ///< Interleaved source stream.
+            bool surfaces;                                            ///< Read opaque geometry for rays or shadow maps.
+            bool coverage;                                            ///< Read optional opacity data.
+            bool colours;                                             ///< Read one diffuse sample per material.
+            std::unordered_map<std::uint32_t, std::uint32_t> samples; ///< Colours by dictionary entry for this unit.
+            const bjit::guest::Machine& machine;                      ///< Title memory owner.
+            Mesh mesh;                                                ///< Accumulated triangles.
+            std::vector<black::UnitZone> zones;                       ///< Zone headers.
+            std::vector<black::UnitBatch> batches;                    ///< Current zone.
+            std::vector<black::UnitDraw> draws;                       ///< Current material.
+            std::vector<std::uint16_t> indices;                       ///< One indexed range.
+            std::vector<std::uint32_t> triangles;                     ///< Current material's expanded indices.
+            std::vector<std::byte> bytes;                             ///< Interleaved source stream.
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect)
     {
-        return Reader(machine, triangles, shadows).Extract(root);
+        return Reader(machine, triangles, shadows, indirect).Extract(root);
     }
 }

@@ -1,0 +1,257 @@
+#include "Lighting.hlsli"
+#include "Rays.hlsli"
+#include "Surface.hlsli"
+#include "Mesh.hlsli"
+
+Texture2D<float4> Previous : register(t4);
+Texture2D<float4> History : register(t6);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Light : register(u0);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Guide : register(u1);
+
+static const float s_Horizon = 180;
+static const float s_Reach = 8;
+
+bool visible(float3 origin, float3 direction, float distance)
+{
+    RayDesc ray = { origin, .002, direction, distance };
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    while (query.Proceed())
+    {
+    }
+    return query.CommittedStatus() == COMMITTED_NOTHING;
+}
+
+// Direct point or spot irradiance, limited to the visible part of the emitter's range.
+float3 local(float3 origin, float3 normal, Emitter source, bool volume)
+{
+    const float3 offset = source.position.xyz - origin;
+    const float squared = dot(offset, offset);
+    if (squared >= source.position.w * source.position.w || squared < .0001)
+        return 0;
+    const float distance = sqrt(squared);
+    const float3 direction = offset / distance;
+    float weight = volume ? 1 : saturate(dot(normal, direction));
+    if (source.cone.w > -1)
+    {
+        float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
+        weight *= pow(alignment, source.colour.w);
+    }
+    weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
+    weight /= max(.1, dot(source.shape.xyz, float3(1, distance, squared)));
+    if (weight < .001 || !visible(origin, direction, max(.003, distance - .04)))
+        return 0;
+    return source.colour.rgb * weight;
+}
+
+float3 nearby(float3 origin, float3 normal)
+{
+    float3 sum = 0;
+    for (uint i = 0; i < Counts.x; ++i)
+        sum += local(origin, normal, Lights[i], false);
+    return sum;
+}
+
+float3 bounce(float3 origin, float3 direction)
+{
+    RayDesc ray = { origin, .002, direction, s_Reach };
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    while (query.Proceed())
+    {
+    }
+    if (query.CommittedStatus() == COMMITTED_NOTHING)
+        return Tint.rgb * (Tint.w * .22 * saturate(.5 + direction.y * .5));
+
+    const uint unit = query.CommittedInstanceID();
+    const uint primitive = query.CommittedPrimitiveIndex();
+    float3 normal = -direction;
+    float3 albedo = .38;
+    if (unit < 2)
+    {
+        const uint first = primitive * 3;
+        const float3 a = vertexAt(unit, first);
+        normal = normalize(cross(vertexAt(unit, first + 1) - a, vertexAt(unit, first + 2) - a));
+        if (dot(normal, direction) > 0)
+            normal = -normal;
+        const uint offset = unit == 0 ? Counts.z : Counts.w;
+        if (offset > 0)
+        {
+            const uint colour = unit == 0 ? Indices[0][offset + primitive] : Indices[1][offset + primitive];
+            albedo = float3(colour >> 16, (colour >> 8) & 255, colour & 255) / 255;
+        }
+    }
+    const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
+    float3 incident = nearby(hit, normal);
+    const float cosine = saturate(dot(normal, Sun.xyz));
+    if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
+        incident += Tint.rgb * (cosine * Tint.w);
+    return albedo * min(incident, 3);
+}
+
+// Test the swept influence of a changed light on this segment.
+bool changed(float3 start, float3 end, float reach)
+{
+    float3 delta = end - start;
+    const float inv = rcp(max(dot(delta, delta), .00001));
+    for (uint i = 0; i < Counts.y; ++i)
+    {
+        const float3 centre = Changes[i].xyz;
+        const float3 offset = centre - start;
+        const float3 nearest = offset - delta * saturate(dot(offset, delta) * inv);
+        const float radius = Changes[i].w + reach;
+        if (dot(nearest, nearest) <= radius * radius)
+            return true;
+    }
+    return false;
+}
+
+// Bound the receivers that may gain or lose an actor shadow, including indirect hits.
+bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
+{
+    if (low.w == 0)
+        return false;
+    const float3 a = min(start, end) - reach;
+    const float3 b = max(start, end) + reach;
+    const float3 inverse = rcp(max(abs(Sun.xyz), .000001)) * select(Sun.xyz < 0, -1., 1.);
+    const float3 entry = (low.xyz - b) * inverse, exit = (high.xyz - a) * inverse;
+    const float3 near = min(entry, exit), far = max(entry, exit);
+    if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
+        return true;
+    for (uint i = 0; i < Counts.x; ++i)
+    {
+        const float4 source = Lights[i].position;
+        const float3 delta = clamp(source.xyz, a, b) - source.xyz;
+        if (dot(delta, delta) <= source.w * source.w && all(max(b, source.xyz) >= low.xyz) && all(min(a, source.xyz) <= high.xyz))
+            return true;
+    }
+    return false;
+}
+
+float3 scattering(float3 start, float3 end, float2 noise)
+{
+    const float3 delta = end - start;
+    const float distance = length(delta);
+    const float3 direction = delta / max(distance, .0001);
+    const uint steps = 3 + 3 * Trace.z;
+    float direct = 0;
+    for (uint i = 0; i < steps; ++i)
+    {
+        const float t = (float(i) + noise.x) / steps;
+        if (visible(start + t * delta, Sun.xyz, s_Horizon))
+            direct += exp(-.012 * t * distance);
+    }
+    const float phase = .35 + 1.3 * pow(saturate(dot(direction, Sun.xyz)), 8);
+    float3 result = direct * distance / steps * Tint.rgb * (Tint.w * .005 * phase);
+    // Integrate in the part of the ray inside each sphere, including very short intervals.
+    for (uint j = 0; j < Counts.x; ++j)
+    {
+        const Emitter source = Lights[j];
+        const float3 offset = source.position.xyz - start;
+        const float along = dot(offset, direction);
+        const float halfChord = sqrt(max(0, source.position.w * source.position.w - dot(offset, offset) + along * along));
+        const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
+        if (hi <= lo)
+            continue;
+        const float t = lerp(lo, hi, noise.y);
+        result += local(start + direction * t, 0, source, true) * ((hi - lo) * .013 * exp(-.012 * t));
+    }
+    return min(result, .6);
+}
+
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth)
+{
+    float3 gain = 1;
+    const float3 origin = position + normal * min(.08, .009 + depth * .0008);
+    if (Trace.x)
+    {
+        if (!visible(origin, Sun.xyz, s_Horizon))
+            gain -= Tint.w * .68;
+        gain += .72 * nearby(origin, normal);
+    }
+    if (Trace.y)
+    {
+        float3 indirect = 0;
+        const uint count = Trace.z == 3 ? 2 : 1;
+        for (uint i = 0; i < count; ++i)
+            indirect += bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w * count + i)));
+        gain += indirect / count;
+    }
+    return lerp(min(gain, 3), 1, smoothstep(80, 140, depth));
+}
+
+float4 reproject(float3 position, float3 normal, out bool stationary)
+{
+    stationary = false;
+    if (!Grid.w)
+        return 0;
+    const float3 old = mul(float4(position, 1), OldView).xyz;
+    if (old.z <= 0)
+        return 0;
+    const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
+    const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
+    const int2 cell = int2(floor(screen / Grid.z));
+    if (any(cell < 0) || any(cell >= int2(Grid.xy)))
+        return 0;
+    const float4 guide = Previous.Load(int3(cell, 0));
+    if (abs(guide.w - old.z) > .012 + old.z * .007 || dot(guide.xyz, normal) < .94)
+        return 0;
+    stationary = all(abs(screen - samplePixel(cell)) < .12);
+#ifdef VOLUME
+    const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
+    if (dot(travel, travel) > .04)
+        return 0;
+    stationary = stationary && dot(travel, travel) < .000001;
+#endif
+    return History.Load(int3(cell, 0));
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= Grid.xy))
+        return;
+    const float2 pixel = samplePixel(id.xy);
+    const float stored = storedDepth(int2(pixel), 0);
+    const float3 ray = worldDirection(viewRay(pixel));
+#ifdef VOLUME
+    const float depth = min(isSky(stored) ? 100 : viewDepth(stored), 100);
+    const float3 normal = normalize(ray);
+    const float3 start = cameraPosition();
+    const float reach = .02;
+    const float limit = 24;
+#else
+    if (isSky(stored))
+    {
+        Light[id.xy] = 1;
+        Guide[id.xy] = 0;
+        return;
+    }
+    const float depth = viewDepth(stored);
+    float trust;
+    const float3 normal = normalize(worldDirection(surfaceNormal(pixel, 0, viewRay(pixel) * depth, trust)));
+    const float3 start = cameraPosition() + ray * depth;
+    const float reach = Trace.y ? s_Reach : .04;
+    const float limit = Trace.y ? 32 : 1;
+#endif
+    const float3 position = cameraPosition() + ray * depth;
+    Guide[id.xy] = float4(normal, depth);
+    bool stationary;
+    float4 old = reproject(position, normal, stationary);
+    if (old.w > 0 && changed(start, position, reach))
+        old.w = 0;
+    if (old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh)))
+        old.w = min(old.w, 2);
+    else if (stationary && old.w >= limit)
+    {
+        Light[id.xy] = old;
+        return;
+    }
+#ifdef VOLUME
+    const float3 sample = scattering(start, position, randomPair(id.xy, Trace.w));
+#else
+    const float3 sample = irradiance(id.xy, position, normal, depth);
+#endif
+    const float count = min(old.w + 1, stationary ? limit : min(6, limit));
+    Light[id.xy] = float4(lerp(old.xyz, sample, rcp(count)), count);
+}

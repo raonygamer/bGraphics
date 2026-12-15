@@ -127,6 +127,11 @@ namespace graphics::scene
                 Indices.push_back(base + b);
                 Indices.push_back(base + c);
             }
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                Minimum[axis] = base ? std::min(Minimum[axis], low[axis]) : low[axis];
+                Maximum[axis] = base ? std::max(Maximum[axis], high[axis]) : high[axis];
+            }
             if (radius > 0)
                 Exclude(Nearby, low, high, radius);
         }

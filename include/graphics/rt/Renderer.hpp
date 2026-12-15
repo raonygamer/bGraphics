@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/raster/LightSet.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/rt/Submission.hpp>
 #include <graphics/scene/Camera.hpp>
@@ -25,14 +26,26 @@ namespace graphics::rt
         /// @param options Active user preferences.
         /// @param data World meshes captured for this frame.
         /// @param poses Animated draw data shared with reconstruction.
+        /// @param lights Local sources at the current world boundary.
         /// @param lens Original projection before subpixel jitter.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens);
+        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
     private:
         /// @param pass Active device recording.
         /// @param frame Completed slot to prepare.
         /// @param options Selected tracing mode and search radius.
         void PrepareVisibility(const gpu::Pass& pass, Submission& frame, const Options& options);
+        /// @param pass Active recording and attachments.
+        /// @param info Identifier and viewport of the world pass.
+        /// @param frame Resources retained until queue completion.
+        /// @param camera Current jittered view.
+        /// @param options Lighting and quality selections.
+        /// @param data Resident meshes and light fixtures.
+        /// @param lights Emitters captured from the game.
+        /// @param mask Foreground and material stencil, if available.
+        void Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, raster::LightSet lights, VkImageView mask);
+        std::shared_ptr<LightField> surface;     ///< Direct and indirect lighting history.
+        std::shared_ptr<LightField> air;         ///< Scattering history.
         bool cacheFailed = false;                ///< Use full tracing after an allocation failure until the mode changes.
         std::vector<scene::Instance> instances;  ///< Temporary snapshot taken before reconstruction consumes poses.
         scene::Actors actors;                    ///< Reused CPU geometry and receiver cells.

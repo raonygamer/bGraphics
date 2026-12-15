@@ -139,6 +139,8 @@ namespace graphics::scene
         void DisableReconstruction(const std::exception& error);
         runner::Context& host;                        ///< Owns the guest and recording threads.
         std::optional<scene::Camera> lightCamera;     ///< Set only for a world list collecting title lights.
+        raster::LightSet resolvedLights;              ///< Same light snapshot for both boundaries of a recorded frame.
+        std::uint64_t resolvedFrame = UINT64_MAX;     ///< Recording frame owning the resolved lights.
         raster::LightSet enabled;                     ///< Closest active lights before the first-person pass.
         raster::Options shading;                      ///< Current raster settings.
         std::unique_ptr<raster::Renderer> rasterizer; ///< Device resources for screen effects.

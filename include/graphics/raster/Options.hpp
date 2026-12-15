@@ -82,10 +82,18 @@ namespace graphics::raster
             return Enhanced && Lights > 0;
         }
 
+        bool TraceLights = false; ///< Particle and title lights feed the ray queries.
+
+        /// @return Whether either lighting path needs the scene emitters.
+        bool CollectLights() const noexcept
+        {
+            return TraceLights || HasLights();
+        }
+
         /// @return Whether to observe translucent draws.
         bool ChangesMaterials() const noexcept
         {
-            return HasLights() || SoftParticles() || ReplacesWater() || (Enhanced && Reflections > 0);
+            return CollectLights() || SoftParticles() || ReplacesWater() || (Enhanced && Reflections > 0);
         }
 
         /// @return Whether directional scattering needs visibility.

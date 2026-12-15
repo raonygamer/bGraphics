@@ -52,15 +52,15 @@ namespace graphics::raster
     void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
     {
         const bool reflective = options.Enhanced && options.Reflections > 0;
-        if (options.HasLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
+        if (options.CollectLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
             return;
         // Handles and draw commands share the NV2A recorder. Join its outstanding batch before
         // switching programs. The backend retires the old objects after their completion fences.
         if (worker)
             worker->Finish();
-        if (options.HasLights() && !emitters)
+        if (options.CollectLights() && !emitters)
             emitters = std::make_unique<ParticleLighting>(machine, cache);
-        else if (!options.HasLights())
+        else if (!options.CollectLights())
             emitters.reset();
         const auto select = [&](bool wanted, ShaderHandle& program, const char* name)
         {

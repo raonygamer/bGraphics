@@ -38,6 +38,21 @@ namespace graphics::raster
         /// @param width World target width.
         /// @param height World target height.
         Lighting(const scene::Camera& camera, const Options& options, const Environment& atmosphere, unsigned width, unsigned height);
+
+        /// Directional emitter shared by cascade preparation and ray queries.
+        struct Sun
+        {
+            Vector Direction; ///< World direction towards the disc.
+            Vector Tint;      ///< Colour and radiance.
+            bool Moon;        ///< Night sky.
+        };
+
+        /// @param camera Scene transform.
+        /// @param geometry Units in view, when available.
+        /// @param lights Local emitters to supplement with fixtures, or null for directional light alone.
+        /// @return The nearest celestial emitter, falling back to the original outdoor lighting.
+        static Sun Resolve(const scene::Camera& camera, const scene::Geometry* geometry, LightSet* lights);
+
         /// @param camera Scene transform.
         /// @param options User-selected distance and resolution.
         /// @param geometry Active level units, if already loaded.

@@ -5,7 +5,7 @@
 
 namespace graphics::scene
 {
-    std::uint64_t Level::Capture(bool rays, bool shadows)
+    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect)
     {
         const auto* world = black::World::Get();
         if (!world)
@@ -17,10 +17,10 @@ namespace graphics::scene
         for (std::size_t i = 0; i < resident.size(); ++i)
         {
             const auto& slot = world->Slots[i];
-            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, rays || shadows, shadows } : Identity{};
+            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, rays || shadows, indirect, shadows } : Identity{};
             if (now == resident[i])
                 continue;
-            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows) : nullptr;
+            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect) : nullptr;
             if (now.Address)
                 foundry::Logger::Info("scene: unit {}, slot {}, {} static triangles, {} cutouts", now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0);
             current.Units[i] = std::move(mesh);

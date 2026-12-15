@@ -46,6 +46,9 @@ namespace graphics
         Strength,                ///< Occlusion contrast.
         Radius,                  ///< Search radius in metres.
         TracingMode,             ///< Level-only, full or cached hemisphere tracing.
+        RayShadows,              ///< Direct light visibility.
+        Indirect,                ///< Diffuse interreflection.
+        Volumetric,              ///< Single scattering through the world.
         Upscaler,                ///< Temporal provider.
         UpscaleQuality,          ///< Rendering ratio.
         Sharpness,               ///< RCAS intensity.

@@ -59,6 +59,10 @@ int main()
         return 2;
     if ((actors.Nearby[0] & 0xe0000001u) != 0xe0000001u || actors.Nearby[32 * 10] != 0)
         return 3;
+    for (const auto& position : actors.Positions)
+        for (unsigned i = 0; i < 3; ++i)
+            if (position[i] < actors.Minimum[i] || position[i] > actors.Maximum[i])
+                return 8;
     actors.Assemble({}, camera, 1.5f);
     if (!actors.Positions.empty() || !actors.Indices.empty() || std::ranges::any_of(actors.Nearby, [](auto word)
     {
@@ -78,6 +82,20 @@ int main()
         options.Occlusion = false;
         if (options.NeedsActors() || options.Active())
             return 7;
+    }
+    for (const auto feature : { &graphics::rt::Options::Shadows, &graphics::rt::Options::Indirect, &graphics::rt::Options::Volume })
+    {
+        options = {};
+        options.Occlusion = false;
+        options.*feature = true;
+        if (options.NeedsActors() || options.Active() || options.Lighting())
+            return 9;
+        options.Enabled = true;
+        if (!options.NeedsActors() || !options.Active() || !options.Lighting())
+            return 10;
+        options.View = graphics::rt::Debug::Alignment;
+        if (options.NeedsActors() || !options.Active() || options.Lighting())
+            return 11;
     }
     return 0;
 }

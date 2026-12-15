@@ -82,6 +82,9 @@ namespace graphics
                 Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", "TRACING", { "LEVEL", "FULL", "CACHED" }),
+                Row::Toggle("rt_shadows", "SHADOWS"),
+                Row::Toggle("rt_global_illumination", "GLOBAL ILLUMINATION"),
+                Row::Toggle("rt_volumetric_lighting", "VOLUMETRIC LIGHTING"),
                 Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
                 Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
                 Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
@@ -230,6 +233,9 @@ namespace graphics
         tracing->Title = "RAY TRACING";
         tracing->Add(page.MakeRow(Quality), 2);
         tracing->Add(std::move(effect), 10);
+        tracing->Add(page.MakeRow(RayShadows), 20);
+        tracing->Add(page.MakeRow(Indirect), 30);
+        tracing->Add(page.MakeRow(Volumetric), 40);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
             const int count = page.IsEnabled(Occlusion) ? 4 : 3;
@@ -259,8 +265,20 @@ namespace graphics
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         const bool shaders = page.IsEnabled(Shaders);
-        effects.Configure(GetShading());
-        effects.Configure(rt::Options{ AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)) });
+        const rt::Options rays = { AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)), page.IsEnabled(RayShadows), page.IsEnabled(Indirect), page.IsEnabled(Volumetric) };
+        auto raster = GetShading();
+        if (rays.Lighting() && effects.Available())
+        {
+            raster.TraceLights = true;
+            if (rays.Shadows)
+                raster.Shadows = raster.Lights = 0;
+            if (rays.Indirect)
+                raster.Bounce = 0;
+            if (rays.Volume)
+                raster.Shafts = raster.Fog = 0;
+        }
+        effects.Configure(raster);
+        effects.Configure(rays);
         const std::uint8_t count = shaders ? samples[page.Value(MSAA)] : 1;
         filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
@@ -297,6 +315,15 @@ namespace graphics
             return false;
         if (row == Fade || row == Opacity)
             return page.IsEnabled(Shaders) && effects.CanShade() && page.Value(Preset) != 3;
+        if (row > Preset && AllowsTracing() && effects.Available() && page.IsEnabled(RayTracing) && page.Value(DebugView) == 0)
+        {
+            if (page.IsEnabled(RayShadows) && (row == Shadows || row == Lights || row == Fog || (row >= Resolution && row <= Coverage && (page.IsEnabled(Volumetric) || !page.IsEnabled(ShaftsEnabled)))))
+                return false;
+            if (page.IsEnabled(Indirect) && (row == Bounce || row == Spread || row == Samples))
+                return false;
+            if (page.IsEnabled(Volumetric) && (row == Shafts || row == Fog || (row >= Smooth && row <= Extent)))
+                return false;
+        }
         if (row >= Preset)
             return page.IsEnabled(Shaders) && effects.CanShade() && (row == Preset || page.Value(Preset) == 1 || page.Value(Preset) == 2);
         if (row == Shaders)
@@ -309,7 +336,9 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
-        if ((row == Quality || row == Strength || row == Radius || row == TracingMode) && !page.IsEnabled(Occlusion))
+        if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric))
+            return false;
+        if ((row == Strength || row == Radius || row == TracingMode) && !page.IsEnabled(Occlusion))
             return false;
         if (row >= RayTracing)
             return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));

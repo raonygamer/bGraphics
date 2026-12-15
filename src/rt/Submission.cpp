@@ -10,7 +10,7 @@ namespace graphics::rt
         owner(device.Handle),
         stride(std::max<VkDeviceSize>(256, device.Properties.limits.minUniformBufferOffsetAlignment))
     {
-        constants.Create(device, stride * 7, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+        constants.Create(device, stride * LightingBlock + LightingBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
         for (std::uint32_t index = 0; index < 5; ++index)
         {
             const auto spacing = 1u << index;
@@ -41,11 +41,13 @@ namespace graphics::rt
         Scratch.clear();
         Geometry.reset();
         Targets.reset();
+        Surface.reset();
+        Air.reset();
     }
 
     void Submission::Write(std::span<const std::byte> data, std::uint32_t index)
     {
-        if (data.size() > stride || index >= 7)
+        if (index > LightingBlock || data.size() > (index == LightingBlock ? LightingBytes : stride))
             throw std::out_of_range("Ray query constants exceed the reserved range");
         std::memcpy(static_cast<std::byte*>(constants.Mapping) + stride * index, data.data(), data.size());
     }
@@ -70,7 +72,8 @@ namespace graphics::rt
             write.descriptorCount = 1;
             return write;
         };
-        const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride, 256 }, { constants.Handle, stride * (2 + step), 4 } };
+        const bool lighting = stage >= Stage::Irradiance;
+        const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride, 256 }, { constants.Handle, stride * (lighting ? LightingBlock : 2 + step), lighting ? LightingBytes : 4u } };
         for (std::uint32_t i = 0; i < 3; ++i)
             bind(i, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo = &uniforms[i];
         const VkWriteDescriptorSetAccelerationStructureKHR acceleration = {
@@ -105,7 +108,7 @@ namespace graphics::rt
             entry.descriptorCount = 2;
             entry.pBufferInfo = streams.data();
         }
-        else if (stage == Stage::DebugView)
+        else if (stage == Stage::DebugView || stage == Stage::Irradiance)
         {
             for (unsigned i = 0; i < 2; ++i)
             {

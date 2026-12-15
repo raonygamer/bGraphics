@@ -32,16 +32,26 @@ namespace graphics::rt
 
         Mode Tracing = Mode::Static; ///< World and actor sampling policy.
 
-        /// @return Whether drawn models are needed for hemisphere queries.
+        bool Shadows = false;  ///< Trace visibility to directional and nearby lights.
+        bool Indirect = false; ///< Gather light bounced off nearby surfaces.
+        bool Volume = false;   ///< Integrate scattering through lit air.
+
+        /// @return Whether any lighting program contributes to the image.
+        bool Lighting() const noexcept
+        {
+            return Enabled && View == Debug::Off && (Shadows || Indirect || Volume);
+        }
+
+        /// @return Whether drawn models are needed for visibility queries.
         bool NeedsActors() const noexcept
         {
-            return Enabled && Occlusion && Tracing != Mode::Static && (View == Debug::Off || View == Debug::Occlusion);
+            return Lighting() || (Enabled && Occlusion && Tracing != Mode::Static && (View == Debug::Off || View == Debug::Occlusion));
         }
 
         /// @return Whether any consumer needs the acceleration structure.
         bool Active() const noexcept
         {
-            return Enabled && (Occlusion || View == Debug::Geometry || View == Debug::Alignment);
+            return Lighting() || (Enabled && (Occlusion || View == Debug::Geometry || View == Debug::Alignment));
         }
     };
 }

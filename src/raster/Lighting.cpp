@@ -60,7 +60,7 @@ namespace graphics::raster
             }
     }
 
-    Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry, LightSet lights)
+    Lighting::Sun Lighting::Resolve(const scene::Camera& camera, const scene::Geometry* geometry, LightSet* lights)
     {
         const auto& origin = camera.ViewToWorld[3];
         constexpr float Azimuth = -141.34f * std::numbers::pi_v<float> / 180;
@@ -87,10 +87,17 @@ namespace graphics::raster
                             sun[i] = direction[i] / length;
                     }
                 }
-                if (options.HasLights())
+                if (lights)
                     for (const auto& point : unit->Bulbs)
-                        lights.Add(camera, { point[0], point[1], point[2], 12 }, { 1, .82f, .58f, 1 }, true);
+                        lights->Add(camera, { point[0], point[1], point[2], 12 }, { 1, .82f, .58f, 1 }, true);
             }
+        return { sun, moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f }, moon };
+    }
+
+    Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry, LightSet lights)
+    {
+        const auto& origin = camera.ViewToWorld[3];
+        const auto [sun, tint, moon] = Resolve(camera, geometry, options.HasLights() ? &lights : nullptr);
         if (options.HasLights())
         {
             Local[0] = float(lights.Count);
@@ -106,7 +113,7 @@ namespace graphics::raster
         for (int i = 0; i < 3; ++i)
             Light[i] = Dot(sun, camera.ViewToWorld[i]);
         Light[3] = 1;
-        Colour = moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f };
+        Colour = tint;
         Map = { 0, float(options.Resolution), (moon ? .008f : .012f) * options.Density, moon ? .18f : .65f };
 
         if (!options.CastsShadows())

@@ -52,7 +52,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Cached", "Masked", "Fullscreen" };
+        constexpr std::array Names = { "Guides", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Scattering", "Relight", "RelightMasked", "Haze", "HazeMasked", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;
@@ -63,7 +63,7 @@ namespace graphics::rt
 
     VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool show)
     {
-        const bool graphics = stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView;
+        const bool graphics = stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView || stage >= Stage::Relight;
         const bool multi = pass.DepthSamples.View != VK_NULL_HANDLE;
         const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
         auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, show }];
@@ -86,10 +86,14 @@ namespace graphics::rt
     VkPipeline Programs::Composite(Stage stage, const gpu::Pass& pass, bool show)
     {
         const bool debug = stage == Stage::DebugView;
+        const bool additive = stage == Stage::Haze || stage == Stage::HazeMasked;
+        // The world target can be UNORM. Each product contributes half the gain so light
+        // reaching a surface can brighten it without sampling a copy of the framebuffer.
+        const bool surface = stage == Stage::Relight || stage == Stage::RelightMasked;
         const VkPipelineColorBlendAttachmentState colour = {
             .blendEnable = show ? VK_FALSE : VK_TRUE,
-            .srcColorBlendFactor = debug ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ZERO,
-            .dstColorBlendFactor = debug ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_SRC_COLOR,
+            .srcColorBlendFactor = debug ? VK_BLEND_FACTOR_SRC_ALPHA : (additive ? VK_BLEND_FACTOR_ONE : (surface ? VK_BLEND_FACTOR_DST_COLOR : VK_BLEND_FACTOR_ZERO)),
+            .dstColorBlendFactor = debug ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : (additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_COLOR),
             .colorBlendOp = VK_BLEND_OP_ADD,
             .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
             .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,

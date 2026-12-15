@@ -123,6 +123,8 @@ namespace graphics::rt
             frames[slot % frames.size()].Nearby.reset();
             visibility.reset();
             world.reset();
+            surface.reset();
+            air.reset();
             targets.reset();
         }
         if (lastSlot == slot % frames.size())
@@ -152,7 +154,7 @@ namespace graphics::rt
         std::memcpy(frame.Nearby->Mapping, actors.Nearby.data(), sizeof(actors.Nearby));
     }
 
-    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens)
+    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
     {
         lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
@@ -170,7 +172,7 @@ namespace graphics::rt
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
         if (options.Tracing != Mode::Cached)
             cacheFailed = false;
-        bool cached = mask && options.Tracing == Mode::Cached && !cacheFailed;
+        bool cached = mask && options.Occlusion && options.Tracing == Mode::Cached && !cacheFailed;
         if (options.NeedsActors())
         {
             auto original = camera;
@@ -216,12 +218,26 @@ namespace graphics::rt
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View) } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
+        if (!options.Lighting())
+        {
+            surface.reset();
+            air.reset();
+        }
         if (options.View == Debug::Geometry || options.View == Debug::Alignment)
         {
             targets.reset();
             pass.Draw(programs.Get(Stage::DebugView, pass), programs.Layout, frame.Bind(pass, Stage::DebugView, {}));
             return;
         }
+        if (options.Lighting())
+            Illuminate(pass, info, frame, camera, options, data, lights, mask);
+        if (!options.Occlusion)
+        {
+            targets.reset();
+            return;
+        }
+        if (options.Tracing == Mode::Static)
+            frame.Combined = VK_NULL_HANDLE;
         const auto preset = Presets[options.Quality];
         const bool half = preset.Divisor > 1;
         if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor)

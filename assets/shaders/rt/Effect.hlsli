@@ -15,10 +15,12 @@ cbuffer Effect : register(b1)
 // the shortest a guide's normal is stored, so that it keeps its direction
 static const float s_LeastTrust = 1.0 / 32;
 
+#ifndef LIGHTING
 cbuffer Step : register(b2)
 {
     uint StepWidth; // pixels between à-trous taps
 };
+#endif
 
 Texture2D<float> Depth : register(t1);
 Texture2DMS<float> DepthSamples : register(t2);

@@ -6,6 +6,7 @@
 namespace graphics::rt
 {
     struct Signals;
+    struct LightField;
 
     /// Pass resources indexed as in the original effect shaders. Missing entries are unused by that program.
     struct Inputs
@@ -45,15 +46,19 @@ namespace graphics::rt
         std::shared_ptr<gpu::Buffer> Visibility;              ///< World samples retained until this dispatch retires.
         std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
         std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
+        static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
+        static constexpr std::uint32_t LightingBytes = 2048;  ///< Space for emitters and dynamic bounds.
+        std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
+        std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.
         std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.
 
     private:
-        static constexpr std::uint32_t MaxSets = 14;    ///< Nine fixed stages and five wavelet iterations.
-        VkDevice owner;                                 ///< Renderer device.
-        VkDescriptorPool pool = VK_NULL_HANDLE;         ///< All sets allocated once.
-        std::array<VkDescriptorSet, MaxSets> sets = {}; ///< One per operation.
-        VkDeviceSize stride;                            ///< Uniform offset alignment for this physical device.
-        gpu::Buffer constants;                          ///< View, effect and five wavelet steps.
+        static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + 4; ///< Four extra wavelet iterations.
+        VkDevice owner;                                                                             ///< Renderer device.
+        VkDescriptorPool pool = VK_NULL_HANDLE;                                                     ///< All sets allocated once.
+        std::array<VkDescriptorSet, MaxSets> sets = {};                                             ///< One per operation.
+        VkDeviceSize stride;                                                                        ///< Uniform offset alignment for this physical device.
+        gpu::Buffer constants;                                                                      ///< View, effect, wavelet steps and illumination.
     };
 }

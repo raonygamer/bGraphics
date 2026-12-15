@@ -77,7 +77,7 @@ namespace graphics::scene
                 const auto* world = black::World::Get();
                 if (const auto view = scene::Camera::Capture(*display->Camera.Render); view && world)
                 {
-                    if (shading.HasLights())
+                    if (shading.CollectLights())
                     {
                         enabled.Count = 0;
                         lightCamera = view;
@@ -211,10 +211,16 @@ namespace graphics::scene
         if (bytes.size() != sizeof(Marker))
             return bytes;
         std::memcpy(packet.get(), bytes.data(), bytes.size());
-        if (!packet->ActorsReady && packet->Shading.HasLights())
+        if (packet->Shading.CollectLights())
         {
-            atmosphere.Lights = packet->Atmosphere.Lights;
-            surfaces->Illuminate(atmosphere.Lights);
+            const auto frame = host.Renderer->GetFrameIndex();
+            if (resolvedFrame != frame)
+            {
+                resolvedLights = packet->Atmosphere.Lights;
+                surfaces->Illuminate(resolvedLights);
+                resolvedFrame = frame;
+            }
+            atmosphere.Lights = resolvedLights;
         }
         packet->Atmosphere = atmosphere;
         atmosphere = {};
@@ -237,14 +243,14 @@ namespace graphics::scene
         if (!camera)
             return;
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
-        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows()) : 0;
+        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows(), requested.Lighting() && requested.Indirect && Available()) : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
         if (live)
             submittedActors = frame;
         Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
-        if (!actorsReady && shading.HasLights())
+        if (shading.CollectLights())
         {
             marker.Atmosphere.Lights = enabled;
             enabled.Count = 0;
@@ -370,7 +376,7 @@ namespace graphics::scene
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
-            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens);
+            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, marker.Atmosphere.Lights);
             traced = pass.Frame;
         }
         catch (const std::exception& e)

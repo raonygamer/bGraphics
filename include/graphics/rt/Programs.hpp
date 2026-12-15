@@ -12,17 +12,23 @@ namespace graphics::rt
     /// GPU entry points sharing the view and effect constants.
     enum class Stage
     {
-        Guides,    ///< Depth and normal reconstruction.
-        Occlusion, ///< Hemisphere queries.
-        Temporal,  ///< History reprojection and moments.
-        Variance,  ///< Short-history spatial variance.
-        Wavelet,   ///< Edge-stopping filtering.
-        Refine,    ///< Per-pixel tracing on unsupported thin surfaces.
-        Composite, ///< Visibility applied to the world.
-        DebugView, ///< Static geometry or depth agreement.
-        Cached,    ///< World-space reuse with live rays close to animated geometry.
-        Masked,    ///< Keep the first-person model and transparent draws out of the late composite.
-        Fullscreen ///< Full-screen triangle.
+        Guides,        ///< Depth and normal reconstruction.
+        Occlusion,     ///< Hemisphere queries.
+        Temporal,      ///< History reprojection and moments.
+        Variance,      ///< Short-history spatial variance.
+        Wavelet,       ///< Edge-stopping filtering.
+        Refine,        ///< Per-pixel tracing on unsupported thin surfaces.
+        Composite,     ///< Visibility applied to the world.
+        DebugView,     ///< Static geometry or depth agreement.
+        Cached,        ///< World-space reuse with live rays close to animated geometry.
+        Masked,        ///< Keep the first-person model and transparent draws out of the late composite.
+        Irradiance,    ///< Surface visibility and indirect light.
+        Scattering,    ///< Integrated illumination in the air.
+        Relight,       ///< Apply opaque lighting.
+        RelightMasked, ///< Apply lighting outside the foreground.
+        Haze,          ///< Add single scattering.
+        HazeMasked,    ///< Add scattering outside the foreground.
+        Fullscreen     ///< Full-screen triangle.
     };
 
     /// Cached observer pipelines for a single device.

@@ -36,7 +36,8 @@ namespace black
         std::uint8_t Class;                           ///< Shader family.
         std::uint8_t Flags;                           ///< Draw classification.
         Padding<2> Unknown2;                          ///< Material metadata.
-        GPointer<UnitTexture> Texture;                ///< Primary surface.
+        GPointer<UnitTexture> Texture;                ///< Primary surface or baked atlas.
+        GPointer<UnitTexture> Diffuse;                ///< Surface after an atlas in classes 1 and 8.
     };
 
     /// Indexed primitive range in a zone batch.

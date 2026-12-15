@@ -24,8 +24,9 @@ namespace graphics::scene
 
         /// @param rays Include the opaque surfaces used for ray queries.
         /// @param shadows Include the cutout batches used by directional lighting.
+        /// @param indirect Include material colours for indirect light.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows);
+        std::uint64_t Capture(bool rays, bool shadows, bool indirect);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -43,6 +44,7 @@ namespace graphics::scene
             foundry::GPointer<black::UnitGeometry> Address; ///< Relocated unit header.
             std::int32_t Number = 0;                        ///< Resident unit number.
             bool Opaque = false;                            ///< Include positions and triangle indices.
+            bool Indirect = false;                          ///< Whether to extract diffuse reflectance.
             bool Shadows = false;                           ///< Whether opacity planes were requested.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.

@@ -1,20 +1,20 @@
 # bGraphics
 
-bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds FidelityFX Super Resolution, ray-traced ambient occlusion, multisample and morphological anti-aliasing, anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
+bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod for [bRunner](https://github.com/raonygamer/bRunner). It adds FidelityFX Super Resolution, ray-traced ambient occlusion, shadows, one-bounce diffuse lighting and volumetric lighting, multisample and morphological anti-aliasing, anisotropic filtering, control of baked lighting and reload blur, and in-game HD texture generation with Real-ESRGAN. Players generate textures from their own mounted disc. The package contains the networks and their weights, with no game data or generated images.
 
 ## Install
 
-Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.19.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.20.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
-The water, window and soft-particle effects draw on the original material passes. Water waves and reflections share the underlying scene. Disabling the wave effect restores both water passes. Disabling the smoke effect restores both opacity and intersection handling. Shadow maps remain active if directional shafts still need them. When both are off, caster buffers and maps retire with their last GPU frames. With RT enabled, disabling occlusion stops tracing and releases the ray scene unless a geometry or alignment view is active.
+The water, window and soft-particle effects draw on the original material passes. Water waves and reflections share the underlying scene. Disabling the wave effect restores both water passes. Disabling the smoke effect restores both opacity and intersection handling. Shadow maps remain active if directional shafts still need them. When both are off, caster buffers and maps retire with their last GPU frames. The ray scene retires once all ray effects and diagnostic views are off.
 
 **Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
 
 **Ambient Occlusion** uses either the 16-tap SSAO pass or the three-slice GTAO estimator from Blackout Legacy. Both use a two-pass depth-aware filter. Open **Settings** on that row to change strength and radius. Ray-traced ambient occlusion takes precedence while enabled. Switching it off restores your previous choice.
 
-**Local Lighting** selects up to eight nearby sources from enabled game lights, level fixtures and luminous particle clusters. Large, bright bursts expand to full illumination over 75 ms and fade exponentially with a 220 ms time constant. Small sparks retain the shorter response. **Local Light Fog** controls their scattering separately. Switching Local Lighting off also releases its sprite measurements and tracking history.
+**Local Lighting** selects up to eight nearby sources from enabled game lights, level fixtures and luminous particle clusters. Large, bright bursts expand to full illumination over 75 ms and fade exponentially with a 220 ms time constant. Small sparks retain the shorter response. **Local Light Fog** controls their scattering separately. The same emitter snapshot drives direct, indirect and volumetric ray lighting. Sprite measurements and tracking history retire when the last consumer switches off.
 
 **MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
 
@@ -32,15 +32,23 @@ On Windows, an HDR10 surface or a device without the required native compute or 
 
 ## Ray tracing
 
-Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Ambient Occlusion** and **Debug View**. With **Ambient Occlusion** selected, Settings opens **Strength**, **Radius** and **Tracing**.
+Open **Display → Graphics → Ray Tracing**. Confirm or Left and Right change the switch. Press **Settings** (F on the keyboard or X on a standard Xbox layout) for **Quality**, **Ambient Occlusion**, **Shadows**, **Global Illumination**, **Volumetric Lighting** and **Debug View**. With **Ambient Occlusion** selected, Settings opens **Strength**, **Radius** and **Tracing**.
 
-This ports the static-world ray tracing experiment from [Blackout RT](https://github.com/raonygamer/blackout-mods/tree/main/packages/blackout-rt). It needs a supported game revision and Vulkan ray queries. It starts off. Medium traces two rays per half-resolution texel and refines thin surfaces at full resolution. High and Ultra trace at full resolution. The filter reprojects history between frames and uses depth, normals and variance to preserve edges.
+The ambient occlusion pass ports the static-world ray tracing experiment from [Blackout RT](https://github.com/raonygamer/blackout-mods/tree/main/packages/blackout-rt). It needs a supported game revision and Vulkan ray queries. It starts off. Medium traces two rays per half-resolution texel and refines thin surfaces at full resolution. High and Ultra trace at full resolution. The filter reprojects history between frames and uses depth, normals and variance to preserve edges.
 
 * **Geometry** shows the triangles from the two streamed units in different colours.
 * **Alignment** compares ray hits with the game's depth. Green means agreement. Red marks a nearer ray hit, yellow a nearer raster surface and blue an unmatched raster surface.
 * **Occlusion** shows filtered visibility before multiplication into the scene.
 
 **Tracing** defaults to **Level**, the original static geometry pass. **Full** includes visible characters and rigid items. **Cached** keeps live queries near those objects and stores converged world-space visibility elsewhere. Both Level and Cached reuse filtered AO on stationary surfaces. Full continues sampling every frame. Cached uses 16 MiB for the table and can save little in close quarters. The first-person model and HUD are excluded. Lightmaps remain independently selectable.
+
+The three lighting switches start off and work independently of ambient occlusion. They use the streamed world, visible animated models and rigid items. The sky emitter comes from the nearest sun or moon marker where one exists. Other scenes use a fixed outdoor direction. Nearby sources include active game lights, small lamp billboards and bright particles.
+
+* **Shadows** traces from receiving surfaces to the sky emitter and local lights. It replaces the raster surface shadow and local lighting terms.
+* **Global Illumination** follows a diffuse bounce up to eight metres and tests visibility at the hit. A small mip of each unit material supplies its average colour. Animated and unknown materials use a neutral approximation. This replaces screen-space colour bounce.
+* **Volumetric Lighting** samples visibility along the view ray and integrates lit air, including the portions inside local light volumes. It replaces directional shafts and local light fog.
+
+The surface and volume histories retire independently. Changing quality, streaming another unit, switching diagnostics or skipping a world frame resets the affected histories. Lights invalidate the areas inside their previous and current ranges. Moving geometry affects the receivers along its shadow and within bounce reach. Thin foliage and translucent surfaces are excluded from the opaque ray scene. These effects operate on the game's shaded picture and cannot recover lighting already baked into it. The **Lightmaps** control is independent.
 
 See [visibility reuse and measurements](docs/Visibility.md) for the limits of the cache and [lighting on the USA disc](docs/lighting/README.md) for the local catalog generator.
 
