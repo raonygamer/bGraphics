@@ -23,15 +23,17 @@ bool visible(float3 origin, float3 direction, float distance)
 }
 
 // Direct point or spot irradiance, limited to the visible part of the emitter's range.
-float3 local(float3 origin, float3 normal, Emitter source, bool volume)
+float falloff(float3 origin, Emitter source, out float3 direction, out float distance)
 {
     const float3 offset = source.position.xyz - origin;
     const float squared = dot(offset, offset);
+    direction = 0;
+    distance = 0;
     if (squared >= source.position.w * source.position.w || squared < .0001)
         return 0;
-    const float distance = sqrt(squared);
-    const float3 direction = offset / distance;
-    float weight = volume ? 1 : saturate(dot(normal, direction));
+    distance = sqrt(squared);
+    direction = offset / distance;
+    float weight = 1;
     if (source.cone.w > -1)
     {
         float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
@@ -39,6 +41,15 @@ float3 local(float3 origin, float3 normal, Emitter source, bool volume)
     }
     weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
     weight /= max(.1, dot(source.shape.xyz, float3(1, distance, squared)));
+    return weight;
+}
+
+float3 local(float3 origin, float3 normal, Emitter source)
+{
+    float3 direction;
+    float distance;
+    float weight = falloff(origin, source, direction, distance);
+    weight *= saturate(dot(normal, direction));
     if (weight < .001 || !visible(origin, direction, max(.003, distance - .04)))
         return 0;
     return source.colour.rgb * weight;
@@ -48,7 +59,7 @@ float3 nearby(float3 origin, float3 normal)
 {
     float3 sum = 0;
     for (uint i = 0; i < Counts.x; ++i)
-        sum += local(origin, normal, Lights[i], false);
+        sum += local(origin, normal, Lights[i]);
     return sum;
 }
 
@@ -128,7 +139,7 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     return false;
 }
 
-float3 scattering(float3 start, float3 end, float2 noise)
+float sunlight(float3 start, float3 end, float noise)
 {
     const float3 delta = end - start;
     const float distance = length(delta);
@@ -137,12 +148,20 @@ float3 scattering(float3 start, float3 end, float2 noise)
     float direct = 0;
     for (uint i = 0; i < steps; ++i)
     {
-        const float t = (float(i) + noise.x) / steps;
+        const float t = (float(i) + noise) / steps;
         if (visible(start + t * delta, Sun.xyz, s_Horizon))
             direct += exp(-.012 * t * distance);
     }
     const float phase = .35 + 1.3 * pow(saturate(dot(direction, Sun.xyz)), 8);
-    float3 result = direct * distance / steps * Tint.rgb * (Tint.w * .005 * phase);
+    return direct * distance / steps * (Tint.w * .005 * phase);
+}
+
+float3 scattering(float3 start, float3 end)
+{
+    const float3 delta = end - start;
+    const float distance = length(delta);
+    const float3 direction = delta / max(distance, .0001);
+    float3 result = 0;
     // Integrate in the part of the ray inside each sphere, including very short intervals.
     for (uint j = 0; j < Counts.x; ++j)
     {
@@ -153,8 +172,33 @@ float3 scattering(float3 start, float3 end, float2 noise)
         const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
         if (hi <= lo)
             continue;
-        const float t = lerp(lo, hi, noise.y);
-        result += local(start + direction * t, 0, source, true) * ((hi - lo) * .013 * exp(-.012 * t));
+        // Split at closest approach. Integrate each side before testing visibility at its
+        // centre of energy, so a moving light never depends on a single random distance.
+        const float split = clamp(along, lo, hi);
+        for (uint side = 0; side < 2; ++side)
+        {
+            const float a = side ? split : lo, b = side ? hi : split;
+            if (b <= a)
+                continue;
+            float moment = 0, energy = 0;
+            [unroll]
+            for (uint k = 0; k < 4; ++k)
+            {
+                const float t = lerp(a, b, (k + .5) * .25);
+                float3 axis;
+                float radius;
+                const float weight = falloff(start + direction * t, source, axis, radius) * exp(-.012 * t);
+                energy += weight;
+                moment += t * weight;
+            }
+            if (energy <= .001)
+                continue;
+            const float3 p = start + direction * (moment / energy);
+            const float3 toLight = source.position.xyz - p;
+            const float range = length(toLight);
+            if (range <= .04 || visible(p, toLight / max(range, .001), max(.003, range - .04)))
+                result += source.colour.rgb * (energy * (b - a) * .0015);
+        }
     }
     return min(result, .6);
 }
@@ -180,9 +224,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth)
     return lerp(min(gain, 3), 1, smoothstep(80, 140, depth));
 }
 
-float4 reproject(float3 position, float3 normal, out bool stationary)
+float4 reproject(float3 position, float3 normal, out bool stationary, out float4 guide)
 {
     stationary = false;
+    guide = 0;
     if (!Grid.w)
         return 0;
     const float3 old = mul(float4(position, 1), OldView).xyz;
@@ -193,9 +238,13 @@ float4 reproject(float3 position, float3 normal, out bool stationary)
     const int2 cell = int2(floor(screen / Grid.z));
     if (any(cell < 0) || any(cell >= int2(Grid.xy)))
         return 0;
-    const float4 guide = Previous.Load(int3(cell, 0));
-    if (abs(guide.w - old.z) > .012 + old.z * .007 || dot(guide.xyz, normal) < .94)
+    guide = Previous.Load(int3(cell, 0));
+    if (abs(guide.w - old.z) > .012 + old.z * .007)
         return 0;
+#ifndef VOLUME
+    if (dot(guide.xyz, normal) < .94)
+        return 0;
+#endif
     stationary = all(abs(screen - samplePixel(cell)) < .12);
 #ifdef VOLUME
     const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
@@ -235,23 +284,37 @@ void main(uint3 id : SV_DispatchThreadID)
     const float limit = Trace.y ? 32 : 1;
 #endif
     const float3 position = cameraPosition() + ray * depth;
-    Guide[id.xy] = float4(normal, depth);
     bool stationary;
-    float4 old = reproject(position, normal, stationary);
-    if (old.w > 0 && changed(start, position, reach))
-        old.w = 0;
-    if (old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh)))
+    float4 guide;
+    float4 old = reproject(position, normal, stationary, guide);
+    const bool dirty = old.w > 0 && changed(start, position, reach);
+    const bool motion = old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh));
+    if (motion)
         old.w = min(old.w, 2);
-    else if (stationary && old.w >= limit)
+    const bool settled = stationary && !motion && old.w >= limit;
+    if (settled && !dirty)
     {
+        Guide[id.xy] = float4(guide.xyz, depth);
         Light[id.xy] = old;
         return;
     }
 #ifdef VOLUME
-    const float3 sample = scattering(start, position, randomPair(id.xy, Trace.w));
+    // Transient emitters and sky visibility have independent histories.
+    const float count = min(old.w + 1, stationary ? limit : 6);
+    float sky = guide.x;
+    if (!settled)
+        sky = lerp(sky, sunlight(start, position, randomPair(id.xy, Trace.w).x), rcp(count));
+    float3 haze = scattering(start, position);
+    if (!dirty && old.w > 0)
+        haze = lerp(old.rgb - guide.x * Tint.rgb, haze, rcp(count));
+    Guide[id.xy] = float4(sky, 0, 0, depth);
+    Light[id.xy] = float4(haze + sky * Tint.rgb, count);
 #else
-    const float3 sample = irradiance(id.xy, position, normal, depth);
-#endif
+    if (dirty)
+        old.w = min(old.w, 2);
     const float count = min(old.w + 1, stationary ? limit : min(6, limit));
+    const float3 sample = irradiance(id.xy, position, normal, depth);
+    Guide[id.xy] = float4(normal, depth);
     Light[id.xy] = float4(lerp(old.xyz, sample, rcp(count)), count);
+#endif
 }
