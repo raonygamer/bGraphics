@@ -43,10 +43,17 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
     ray.Origin = rayOrigin(position, normal, depth);
     ray.TMin = 0;
     ray.TMax = Settings.x;
+    // The three preset samples are spaced by a little under a quarter of
+    // the sphere height. Visit the northernmost first across neighbouring
+    // lanes without changing a single sample index or the accumulated tally.
+    uint offset = 0;
+    if (rays == 3)
+        offset = min(2u, uint(randomPair(seed, first).x / (1 - .7548776662)));
     float open = 0;
     for (uint i = 0; i < rays; ++i)
     {
-        ray.Direction = cosineDirection(normal, randomPair(seed, first + i));
+        const uint sample = rays == 3 ? (offset + 3 - i) % 3 : i;
+        ray.Direction = cosineDirection(normal, randomPair(seed, first + sample));
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
         query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
         while (query.Proceed())

@@ -184,3 +184,9 @@ The fixture hierarchy bounds a shaft along its axis and across its widest end. D
 For a perspective projection, each pixel increment adds a constant vector to the view ray. SVGF projects the receiver normal onto those two increments and the centre ray once. A tap then needs its integer displacement and depth difference. This also avoids subtracting large world coordinates on distant terrain. The kernel size, variance threshold and iteration counts are unchanged.
 
 In the moving Treneska forest, tunnel and hillside sweeps the AO filter interval changed from 4.17, 2.57 and 2.70 ms to 3.04, 2.13 and 2.21 ms respectively. At rest the already converged tunnel still took about 1.49 ms.
+
+### Ray order
+
+When tracing three AO rays, each lane visits the sample with the highest sphere coordinate first. This aligns the traversal order within a wave. The loop still visits all three sample indices exactly once. Reordering the lanes of a GI workgroup by diffuse stratum also looked promising, but did not consistently help in the tunnel or on the hillside, so GI keeps the original pixel order.
+
+The AO interval during the forest sweep changed from 6.58 to 6.42 ms. On the hillside it changed from 2.55 to 2.51 ms, though the median for the whole RT interval rose from 8.42 to 8.66 ms on that run. The tunnel AO interval stayed near 1.82 ms.
