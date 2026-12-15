@@ -7,7 +7,7 @@
 
 static const float s_Horizon = 180;
 
-bool visible(float3 origin, float3 direction, float distance)
+float blocker(float3 origin, float3 direction, float distance)
 {
     RayDesc ray = { origin, .002, direction, distance };
     // Private to this invocation. Sequential inlined calls can share one
@@ -19,7 +19,14 @@ bool visible(float3 origin, float3 direction, float distance)
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             query.CommitNonOpaqueTriangleHit();
     }
-    return query.CommittedStatus() == COMMITTED_NOTHING;
+    if (query.CommittedStatus() == COMMITTED_NOTHING)
+        return 0;
+    return query.CommittedRayT();
+}
+
+bool visible(float3 origin, float3 direction, float distance)
+{
+    return blocker(origin, direction, distance) == 0;
 }
 
 // Direct point or spot irradiance, limited to the visible part of the emitter's range.

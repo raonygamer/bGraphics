@@ -6,6 +6,7 @@ Texture2D<float4> Guides : register(t3);
 Texture2D<float4> Signal : register(t5);
 #ifdef WIDE
 Texture2D<float4> Direct : register(t6);
+#include "Penumbra.hlsli"
 #endif
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Result : register(u0);
@@ -32,8 +33,12 @@ float noise(float4 guide, float4 sample)
 }
 
 [numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID)
+void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 {
+#ifdef WIDE
+    if (Trace.x && Sun.w > 0)
+        loadBlockers(group.xy, lane);
+#endif
     if (any(id.xy >= Grid.xy))
         return;
     int2 cell = id.xy;
@@ -84,6 +89,8 @@ void main(uint3 id : SV_DispatchThreadID)
         }
 #ifdef WIDE
     float4 light = Trace.x ? Direct.Load(int3(cell, 0)) : float4(0, 0, 0, 1);
+    if (Trace.x && Sun.w > 0)
+        light.w = penumbra(cell, guide);
     Result[cell] = float4(min(sum / weight + light.rgb, 4), light.w);
 #else
     Result[cell] = float4(sum / weight, propagated / (weight * weight));

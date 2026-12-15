@@ -15,7 +15,7 @@ namespace graphics::rt
         /// Direct inputs that can change without a streaming transition.
         struct Sources
         {
-            Vector Direction; ///< Direction towards the sky emitter.
+            Vector Direction; ///< Sky direction and angular radius in radians.
             Vector Tint;      ///< Sky emitter colour and intensity.
             Vector Minimum;   ///< Lower extent of animated geometry and presence flag.
             Vector Maximum;   ///< Upper extent of animated geometry.
@@ -167,6 +167,7 @@ namespace graphics::rt
         Parameters parameters = {};
         auto& current = parameters.Current;
         current.Direction = sun.Direction;
+        current.Direction[3] = .012f * options.ShadowSoftness;
         current.Tint = sun.Tint;
         if (actors.Changed)
         {
@@ -367,14 +368,15 @@ namespace graphics::rt
         const auto integrate = [&](LightField& t, Stage trace)
         {
             const auto i = t.Index;
+            const bool soften = trace != Stage::Scattering && options.Shadows && options.ShadowSoftness > 0;
             const auto dispatch = [&](Stage stage, const Inputs& inputs)
             {
                 const auto set = frame.Bind(pass, stage, inputs);
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, false, options.ShareRays && trace != Stage::Scattering));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
                 vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
-                const bool filtered = diffuse && trace != Stage::Scattering;
-                Order(pass.Commands, Compute, filtered && stage != Stage::DenoiseWide ? Compute : Fragment);
+                const bool filtered = (diffuse || soften) && trace != Stage::Scattering;
+                Order(pass.Commands, Compute, filtered && stage != Stage::DenoiseWide && stage != Stage::Penumbra ? Compute : Fragment);
             };
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
@@ -390,6 +392,8 @@ namespace graphics::rt
                 dispatch(Stage::DenoiseWide, { .Guides = &t.Guide[i], .Signal = first, .History = direct ? direct : signal, .Output = result });
                 signal = result;
             }
+            else if (soften)
+                dispatch(Stage::Penumbra, { .Guides = &t.Guide[i], .Output = signal });
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;

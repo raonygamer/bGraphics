@@ -34,6 +34,7 @@ namespace graphics::rt
         Scattering,        ///< Integrated illumination in the air.
         Denoise,           ///< Variance-guided diffuse light filter.
         DenoiseWide,       ///< Dilated second pass and direct visibility resolve.
+        Penumbra,          ///< Filter sky visibility without the GI denoiser.
         ReflectionRays,    ///< Reproject or trace single-sample intersections.
         Relight,           ///< Apply opaque lighting.
         RelightMasked,     ///< Apply lighting outside the foreground.

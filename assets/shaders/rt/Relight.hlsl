@@ -60,14 +60,15 @@ float4 resolveLight(float2 pixel, float z, bool albedo)
         // A narrow rail can have just one match on the lighting lattice.
         const float d = (depth - z) / (.01 + .007 * z);
         const float shadow = depth > 0 ? max(w, kernel.x * kernel.y / (1 + d * d)) : 0;
-        sum.w += shadow * (Trace.y ? sample.w : guide.z);
+        // With filtering off the raw range is zero for a clear ray.
+        const float blocked = Sun.w > 0 ? sample.w : float((Trace.y ? sample.w : guide.z) > 0);
+        const float loss = Trace.x ? blocked * Tint.w * (1 - smoothstep(80, 140, depth)) : 0;
+        sum.w += shadow * (1 - .68 * loss);
         shadowWeight += shadow;
-        // Visibility stores the original dimming multiplier. Recover the
-        // unobstructed part of the sun for unlit, diffuse receivers.
+        // Unlit albedo receives the visible fraction of direct sunlight.
         if (albedo && Trace.x)
         {
-            const float transmission = Trace.y ? sample.w : guide.z;
-            const float sun = max(0, Tint.w - (1 - transmission) / .68);
+            const float sun = Tint.w - loss;
             incident += w * sun * saturate(dot(normal, Sun.xyz));
         }
 #endif

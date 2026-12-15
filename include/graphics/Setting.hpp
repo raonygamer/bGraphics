@@ -54,6 +54,7 @@ namespace graphics
         OriginalReflections,     ///< Retain the game's environment maps on reflective materials.
         JitterCache,             ///< Allow stable receivers to survive temporal sample jitter.
         RayShadows,              ///< Direct light visibility.
+        ShadowSoftness,          ///< Angular size of the sky emitter.
         ResampleLights,          ///< Use reservoir resampling for overlapping fixed lights.
         RayReflections,          ///< Reflect opaque environment-mapped surfaces.
         ReflectionStrength,      ///< Weight of the traced specular response.

@@ -40,6 +40,7 @@ namespace graphics::rt
 
         bool JitterCache = true;         ///< Reuse stable receivers across subpixel projection changes.
         bool Shadows = false;            ///< Trace visibility to directional and nearby lights.
+        float ShadowSoftness = .5f;      ///< Normalised sky emitter radius.
         bool Resample = false;           ///< Reuse local light candidates on dense receivers.
         bool Reflections = false;        ///< Trace opaque reflective materials.
         float ReflectionStrength = 1.f;  ///< Specular gain.

@@ -98,6 +98,7 @@ namespace graphics
                 Row::Toggle("rt_original_reflections", label("bgraphics/rt_original_reflections", "ORIGINAL REFLECTIONS")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
+                Row::Range("rt_shadow_softness", label("bgraphics/rt_shadow_softness", "SUN SOFTNESS"), 50, 0, 100, 10, "%"),
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
                 Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS")),
                 Row::Range("rt_reflection_strength", label("bgraphics/rt_reflection_strength", "STRENGTH"), 100, 10, 150, 10, "%"),
@@ -285,6 +286,7 @@ namespace graphics
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
         local->Title = shadows.GetLabel();
         local->Add(page.MakeRow(ResampleLights), 0);
+        local->Add(page.MakeRow(ShadowSoftness), 1);
         shadows.SetDetails(std::move(local));
         tracing->Add(std::move(shadows), 20);
         auto indirect = page.MakeRow(Indirect);
@@ -368,6 +370,7 @@ namespace graphics
             .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
             .JitterCache = page.IsEnabled(JitterCache) && page.Value(Upscaler) != 0 && page.Value(TracingMode) != int(rt::Mode::Full),
             .Shadows = page.IsEnabled(RayShadows),
+            .ShadowSoftness = .01f * page.Value(ShadowSoftness),
             .Resample = page.IsEnabled(ResampleLights),
             .Reflections = page.IsEnabled(RayReflections),
             .ReflectionStrength = .01f * page.Value(ReflectionStrength),
@@ -475,6 +478,8 @@ namespace graphics
         if (row == ModelLODs && !visibility.IsSupported())
             return false;
         if (row == JitterCache && (!effects.CanReconstruct() || !page.Value(Upscaler) || page.Value(TracingMode) == int(rt::Mode::Full)))
+            return false;
+        if (row == ShadowSoftness && !page.IsEnabled(RayShadows))
             return false;
         if (row == ResampleLights && (!page.IsEnabled(RayShadows) || page.Value(TracingMode) != int(rt::Mode::Cached) ||
                                       (page.IsEnabled(Indirect) && (!page.IsEnabled(SVGF) || !page.IsEnabled(FilterGI)))))

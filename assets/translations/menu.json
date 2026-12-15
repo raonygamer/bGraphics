@@ -125,6 +125,8 @@
     "bgraphics/rt_jitter_cache": "JITTER-AWARE CACHE",
     "bgraphics/rt_jitter_cache/help": "Keeps lighting when only the upscaler's sample shifts. Works in Cached and Level modes. Disable to compare motion artifacts.",
     "bgraphics/rt_shadows": "SHADOWS",
+    "bgraphics/rt_shadow_softness": "SUN SOFTNESS",
+    "bgraphics/rt_shadow_softness/help": "Widens sun and moon shadows as the gap between an object and its shadow grows. Contact stays sharp. Set to zero for a point source.",
     "bgraphics/rt_resample_lights": "RESTIR DI",
     "bgraphics/rt_resample_lights/help": "Reuses samples from overlapping dim lights in motion. Can reduce ray cost or add grain. Requires Cached and GI filtering if GI is on.",
     "bgraphics/rt_shadows/help": "Tests visibility toward the sky light and local sources. Objects between a surface and a light block that light's contribution.",

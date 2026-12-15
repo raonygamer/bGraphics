@@ -355,11 +355,11 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, bool exact, out float visibility, out float3 direct, out float ageScale)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, bool exact, out float blockerRange, out float3 direct, out float ageScale)
 {
     direct = 0;
     float3 gain = 0;
-    visibility = 1;
+    blockerRange = 0;
     const float fade = 1 - smoothstep(80, 140, depth);
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     if (traceDirect)
@@ -379,11 +379,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         }
 #ifdef MIXED
         if (!traceSun)
-            visibility = Direct[cell].w;
+            blockerRange = Direct[cell].w;
         else
 #endif
-        if (!visible(receiver, Sun.xyz, s_Horizon))
-            visibility -= Tint.w * .68 * fade;
+            blockerRange = blocker(receiver, Sun.xyz, s_Horizon);
 #ifdef RESAMPLE
         if (!exact)
             direct = resampled(cell, position, receiver, normal) * fade;
@@ -543,6 +542,12 @@ void main(uint3 id : SV_DispatchThreadID)
     bool stationary;
     float4 guide;
     float4 old = reproject(position, ray, depth, normal, trust, id.xy, stationary, guide);
+#ifndef VOLUME
+    // Direct-only history needs no age. Its output alpha is available for
+    // the penumbra pass, while Guide.z keeps the unfiltered blocker range.
+    if (!Trace.y && stationary)
+        old.w = 1;
+#endif
     // A negative age queues a bounce update even when a short-lived light is
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
@@ -594,7 +599,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     if (reset)
         old.w = min(old.w, 2);
-    float visibility;
+    float blockerRange;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp
     // terminator. Retain a diffuse response until both tangents are known.
@@ -632,21 +637,21 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 #endif
     float ageScale;
-    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, visibility, direct, ageScale) * lerp(.25, 1, trust);
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, blockerRange, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)
     {
         // Without SVGF the composite consumes this result directly.
-        Guide[id.xy] = float4(packNormal(normal), visibility, depth);
-        Light[id.xy] = float4(min(direct + sample, 4), visibility);
+        Guide[id.xy] = float4(packNormal(normal), blockerRange, depth);
+        Light[id.xy] = float4(min(direct + sample, 4), blockerRange);
         return;
     }
     // Keep the unfiltered bounce and its second luminance moment across frames.
-    // Direct-only frames use the same guide channel for solar visibility.
+    // Direct-only frames use the same guide channel for the blocker range.
     const float count = min(old.w + float(traceBounce || !Trace.y), stationary && !motion ? limit : min(Filter.y, limit));
     const float weight = traceBounce ? rcp(max(count, 1.)) : 0;
     const float luminance = brightness(sample);
-    const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, weight) : visibility;
+    const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, weight) : blockerRange;
     Guide[id.xy] = float4(packNormal(normal), statistic, depth);
     const float3 filtered = Trace.y ? lerp(old.xyz, sample, weight) : min(direct, 4);
     Light[id.xy] = float4(filtered, count * ageScale);
@@ -656,7 +661,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #endif
 #ifdef MIXED
     if (traceDirect)
-        Direct[id.xy] = float4(direct, visibility);
+        Direct[id.xy] = float4(direct, blockerRange);
 #endif
 #endif
 }

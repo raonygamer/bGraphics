@@ -4,7 +4,7 @@
 
 cbuffer Illumination : register(b2)
 {
-    float4 Sun;
+    float4 Sun; // direction and angular radius
     float4 Tint;
     float4 Low;
     float4 High;
