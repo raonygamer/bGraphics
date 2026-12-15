@@ -238,7 +238,11 @@ namespace graphics::scene
                             return;
                     }
                 }
-                if (!surfaces || (!cutout && (material.Flags & black::UnitMaterial::Blended)))
+                if (material.Layered())
+                    mesh.LayeredStreams.push_back(batch.Physical & 0x0fffffffu);
+                else if (!cutout && (material.Flags & black::UnitMaterial::Blended))
+                    return;
+                if (!surfaces)
                     return;
                 triangles.clear();
                 std::uint32_t vertices = 0;
@@ -335,6 +339,7 @@ namespace graphics::scene
                 DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
                 if (pixels.size() != width * height || !Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
                     return;
+                mesh.MaskedStreams.push_back(stream.GetAddress() & 0x0fffffffu);
                 const auto base = std::uint32_t(leaves.Vertices.size());
                 leaves.Vertices.resize(base + count);
                 std::memcpy(leaves.Vertices.data() + base, bytes.data(), bytes.size());

@@ -74,16 +74,150 @@ namespace graphics::scene
         }
     }
 
+    bool Actors::AppendPlants(const Instance& instance, const Camera::Matrix& rows, Point& low, Point& high)
+    {
+        const auto& mesh = *instance.Geometry;
+        const auto& mask = *instance.Mask;
+        const bool grass = mesh.Kind == Animation::Grass;
+        const std::size_t stride = grass ? sizeof(Skin::Blade) : sizeof(Canopy::Vertex);
+        const auto base = std::uint32_t(Plants.Vertices.size());
+        const auto first = std::uint32_t(Plants.Indices.size());
+        if (!instance.Count || instance.Count > mesh.Indices.size() || mask.Pixels.empty())
+            return false;
+        // Grass strips shorten with distance. The shared mesh can extend beyond the live palette.
+        const auto count = 1u + *std::ranges::max_element(std::span(mesh.Indices).first(instance.Count));
+        if (base + count > 1u << 20 || first + instance.Count * 3 > 3u << 20)
+            return false;
+        const auto plane = std::ranges::find_if(offsets, [&](const auto& item)
+        {
+            return item.first == &mask;
+        });
+        std::uint32_t offset;
+        if (plane != offsets.end())
+            offset = plane->second;
+        else
+        {
+            if (Plants.Alpha.size() + mask.Pixels.size() > 16u << 20)
+                return false;
+            offset = std::uint32_t(Plants.Alpha.size());
+            Plants.Alpha.append_range(mask.Pixels);
+            offsets.emplace_back(&mask, offset);
+        }
+        for (unsigned i = 0; i < count; ++i)
+        {
+            auto& vertex = Plants.Vertices.emplace_back();
+            const auto* source = mesh.Vertices.data() + i * stride;
+            if (grass)
+            {
+                Skin::Blade blade = {};
+                std::memcpy(&blade, source, offsetof(Skin::Blade, Padding));
+                const auto& pose = instance.Transform;
+                const auto& centre = pose.Palette[blade.Clump[0]];
+                for (int axis = 0; axis < 3; ++axis)
+                    blade.Position[axis] += centre[axis];
+                const float displacement = Project(pose.Wind, blade.Position) * (pose.Bend[3] - float(blade.Colour >> 24) / 255.f);
+                for (int axis = 0; axis < 3; ++axis)
+                    vertex.Position[axis] = blade.Position[axis] + displacement * pose.Bend[axis];
+                vertex.Colour = 0xffffffff;
+                vertex.UV = blade.UV;
+            }
+            else
+                std::memcpy(&vertex, source, sizeof(vertex));
+            const auto local = vertex.Position;
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                const float v = Project(rows[axis], local);
+                if (!(std::abs(v) < 1.e6f))
+                {
+                    Plants.Vertices.resize(base);
+                    return false;
+                }
+                vertex.Position[axis] = v;
+                low[axis] = std::min(low[axis], v);
+                high[axis] = std::max(high[axis], v);
+            }
+        }
+        for (std::uint32_t j = 2; j < instance.Count; ++j)
+        {
+            const auto a = mesh.Indices[j - 2], b = mesh.Indices[j - 1], c = mesh.Indices[j];
+            if (a == b || a == c || b == c)
+                continue;
+            Plants.Indices.push_back(base + a);
+            Plants.Indices.push_back(base + b);
+            Plants.Indices.push_back(base + c);
+        }
+        if (first == Plants.Indices.size())
+        {
+            Plants.Vertices.resize(base);
+            return false;
+        }
+        Plants.Draws.push_back({ first, std::uint32_t(Plants.Indices.size()) - first, offset, mask.Width, mask.Height, instance.Cutoff });
+        return true;
+    }
+
+    void Actors::Include(const Point& low, const Point& high)
+    {
+        for (unsigned axis = 0; axis < 3; ++axis)
+        {
+            Minimum[axis] = Changed ? std::min(Minimum[axis], low[axis]) : low[axis];
+            Maximum[axis] = Changed ? std::max(Maximum[axis], high[axis]) : high[axis];
+        }
+        Changed = true;
+    }
+
     void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius)
     {
-        Positions.clear();
-        Indices.clear();
+        Wind = false;
+        Changed = false;
+        current.clear();
+        const auto same = [](const Solid& old, const Instance& instance, const Camera::Matrix& rows)
+        {
+            if (old.Shape != instance.Geometry || old.Shape->Kind != Animation::Rigid)
+                return false;
+            // Inverting the camera projection introduces roundoff even for an immobile object.
+            for (unsigned i = 0; i < 3; ++i)
+                for (unsigned j = 0; j < 4; ++j)
+                    if (!(std::abs(rows[i][j] - old.Rows[i][j]) < .0001f))
+                        return false;
+            return true;
+        };
+        std::size_t solid = 0;
+        bool reuse = true;
+        for (const auto& instance : instances)
+        {
+            if (instance.Foreground || instance.Mask || instance.Geometry->Kind == Animation::Grass)
+                continue;
+            if (solid >= previous.size() || !same(previous[solid], instance, WorldRows(instance.Transform, camera)))
+            {
+                reuse = false;
+                break;
+            }
+            ++solid;
+        }
+        reuse &= solid == previous.size();
+        if (!reuse)
+        {
+            ++Revision;
+            Positions.clear();
+            Indices.clear();
+        }
+        Plants.Vertices.clear();
+        Plants.Indices.clear();
+        Plants.Draws.clear();
+        Plants.Alpha.clear();
+        offsets.clear();
         if (radius > 0)
+        {
             Nearby.fill(0);
+            Moving.fill(0);
+            if (reuse)
+                for (const auto& object : previous)
+                    Exclude(Nearby, object.Low, object.High, radius);
+        }
         for (const auto& instance : instances)
         {
             const auto& mesh = *instance.Geometry;
-            if (instance.Foreground || mesh.Kind == Animation::Grass)
+            if (instance.Foreground || (!instance.Mask && (reuse || mesh.Kind == Animation::Grass)))
                 continue;
             const auto rows = WorldRows(instance.Transform, camera);
             const auto base = static_cast<std::uint32_t>(Positions.size());
@@ -92,6 +226,19 @@ namespace graphics::scene
             Point low, high;
             low.fill(std::numeric_limits<float>::max());
             high.fill(std::numeric_limits<float>::lowest());
+            if (instance.Mask)
+            {
+                if (AppendPlants(instance, rows, low, high))
+                {
+                    Wind |= mesh.Kind == Animation::Grass;
+                    if (radius > 0)
+                    {
+                        Exclude(Nearby, low, high, radius);
+                        Exclude(Moving, low, high, radius);
+                    }
+                }
+                continue;
+            }
             bool valid = true;
             for (std::size_t offset = 0; offset + stride <= mesh.Vertices.size(); offset += stride)
             {
@@ -127,13 +274,29 @@ namespace graphics::scene
                 Indices.push_back(base + b);
                 Indices.push_back(base + c);
             }
-            for (unsigned axis = 0; axis < 3; ++axis)
+            const auto match = rigid ? std::ranges::find_if(previous, [&](const Solid& old)
             {
-                Minimum[axis] = base ? std::min(Minimum[axis], low[axis]) : low[axis];
-                Maximum[axis] = base ? std::max(Maximum[axis], high[axis]) : high[axis];
-            }
+                return same(old, instance, rows);
+            })
+                                     : previous.end();
+            if (match == previous.end())
+                Include(low, high);
+            else
+                match->Shape.reset();
+            current.push_back({ instance.Geometry, rows, low, high });
             if (radius > 0)
                 Exclude(Nearby, low, high, radius);
         }
+        if (!reuse)
+        {
+            for (const auto& old : previous)
+                if (old.Shape)
+                    Include(old.Low, old.High);
+            previous.swap(current);
+            current.clear();
+        }
+        if (radius > 0 && Changed)
+            Exclude(Moving, Minimum, Maximum, radius);
+        offsets.clear();
     }
 }

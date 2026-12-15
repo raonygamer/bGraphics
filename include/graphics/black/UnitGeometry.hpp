@@ -29,16 +29,22 @@ namespace black
         std::array<char, 32> Name;    ///< Bounded dictionary entry.
     };
 
-    /// Material prefix used to exclude glass, foliage and particles from opaque triangle queries.
+    /// Material prefix used to classify streamed surfaces.
     struct UnitMaterial
     {
-        static constexpr std::uint8_t Blended = 0x0E; ///< Translucent passes.
+        static constexpr std::uint8_t Blended = 0x0E; ///< Blending modes, including layered lightmapped floors.
         static constexpr std::uint8_t Cutout = 0x20;  ///< Uses a coverage mask.
         std::uint8_t Class;                           ///< Shader family.
         std::uint8_t Flags;                           ///< Draw classification.
         Padding<2> Unknown2;                          ///< Material metadata.
         GPointer<UnitTexture> Texture;                ///< Primary surface or baked atlas.
         GPointer<UnitTexture> Diffuse;                ///< Surface after an atlas in classes 1 and 8.
+
+        /// @return Whether material alpha mixes baked surface layers over solid geometry.
+        bool Layered() const noexcept
+        {
+            return (Class == 1 || Class == 8) && Flags == 2;
+        }
     };
 
     /// Indexed primitive range in a zone batch.
@@ -46,8 +52,8 @@ namespace black
     {
         static constexpr std::uint32_t List = 5;  ///< Three independent indices per triangle.
         static constexpr std::uint32_t Strip = 6; ///< Alternating winding with degenerate joins.
-        std::array<float, 4> Minimum;             ///< Lower bounds.
         std::array<float, 4> Maximum;             ///< Upper bounds.
+        std::array<float, 4> Minimum;             ///< Lower bounds.
         std::uint32_t Primitive;                  ///< Primitive topology.
         std::uint32_t Count;                      ///< Index count in the low word.
         GPointer<std::uint16_t> Indices;          ///< Batch-relative indices.

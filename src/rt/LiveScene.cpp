@@ -24,6 +24,7 @@ namespace graphics::rt
 
     LiveScene::LiveScene(const RayDevice& device) :
         owner(device),
+        plants(device),
         triangles(device),
         scene(device)
     {
@@ -31,13 +32,25 @@ namespace graphics::rt
 
     void LiveScene::Build(VkCommandBuffer commands, const World& world, const scene::Actors& models)
     {
-        Stream(owner, positions, std::as_bytes(std::span(models.Positions)));
-        Stream(owner, indices, std::as_bytes(std::span(models.Indices)));
-        triangles.BuildTriangles(commands, positions, indices, static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
-        std::array<VkAccelerationStructureInstanceKHR, 3> entries;
-        const auto count = world.Instances(entries, triangles.Address);
+        const bool opaque = !models.Indices.empty(), masked = !models.Plants.Indices.empty();
+        if (opaque && revision != models.Revision)
+        {
+            Stream(owner, positions, std::as_bytes(std::span(models.Positions)));
+            Stream(owner, indices, std::as_bytes(std::span(models.Indices)));
+            triangles.BuildTriangles(commands, positions.Address, static_cast<std::uint32_t>(models.Positions.size()), indices.Address, static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
+            revision = models.Revision;
+        }
+        if (masked)
+            plants.Build(owner, commands, models.Plants, plantScratch, true);
+        World::Entries entries;
+        const auto count = world.Instances(entries, opaque ? triangles.Address : 0, masked ? plants.Triangles.Address : 0);
         Stream(owner, instances, std::as_bytes(std::span(entries).first(count)));
         scene.BuildScene(commands, instances.Address, count, topScratch, true);
+    }
+
+    VkBuffer LiveScene::GetCoverage() const noexcept
+    {
+        return plants.Data.Handle;
     }
 
     VkAccelerationStructureKHR LiveScene::GetScene() const noexcept

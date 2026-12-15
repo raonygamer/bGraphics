@@ -46,7 +46,11 @@ namespace graphics::rt
         /// @return Whether drawn models are needed for visibility queries.
         bool NeedsActors() const noexcept
         {
-            return Lighting() || (Enabled && Occlusion && Tracing != Mode::Static && (View == Debug::Off || View == Debug::Occlusion));
+            if (!Enabled)
+                return false;
+            if (View == Debug::Alignment || View == Debug::Geometry)
+                return Shadows || Indirect || Volume || Shafts || (Occlusion && Tracing != Mode::Static);
+            return Lighting() || (Occlusion && Tracing != Mode::Static);
         }
 
         /// @return Whether any consumer needs the acceleration structure.

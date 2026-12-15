@@ -17,7 +17,7 @@ namespace bjit::guest
 /// Immutable geometry shared between title and playback.
 namespace graphics::scene
 {
-    /// Textured cutouts for the directional shadow pass.
+    /// Textured cutouts shared by directional shadows and visibility queries.
     struct Canopy
     {
         /// @note USA unit batches with stride 24 store diffuse alpha in the fourth colour byte.
@@ -31,11 +31,12 @@ namespace graphics::scene
         /// One patch sharing a coverage texture.
         struct Range
         {
-            std::uint32_t First;  ///< Index within the combined buffer.
-            std::uint32_t Count;  ///< Triangle list length.
-            std::uint32_t Offset; ///< Byte offset in Alpha.
-            std::uint32_t Width;  ///< Mask width.
-            std::uint32_t Height; ///< Mask height.
+            std::uint32_t First;       ///< Index within the combined buffer.
+            std::uint32_t Count;       ///< Triangle list length.
+            std::uint32_t Offset;      ///< Byte offset in Alpha.
+            std::uint32_t Width;       ///< Mask width.
+            std::uint32_t Height;      ///< Mask height.
+            std::uint8_t Cutoff = 129; ///< First surviving opacity in the material alpha test.
         };
 
         std::vector<Vertex> Vertices;       ///< Interleaved stream.
@@ -51,6 +52,8 @@ namespace graphics::scene
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.
 
         std::vector<std::uint32_t> Reflectance;        ///< Diffuse RGB per opaque triangle when gathering indirect light.
+        std::vector<std::uint32_t> LayeredStreams;     ///< Solid baked surfaces drawn with source alpha blending.
+        std::vector<std::uint32_t> MaskedStreams;      ///< Already captured cutouts in physical memory.
         Canopy Cutouts;                                ///< Only populated when a shadow pass requests coverage.
         std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
         bool Moon = false;                             ///< Select the cooler light.

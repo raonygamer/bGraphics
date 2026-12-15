@@ -262,7 +262,7 @@ namespace graphics::scene
         if (!camera)
             return;
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
-        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows(), requested.Lighting() && requested.Indirect && Available(), shading.CollectLights()) : 0;
+        const auto revision = geometry ? level.Capture(requested.Active() && Available(), shading.CastsShadows() || (requested.Active() && Available()), requested.Lighting() && requested.Indirect && Available(), shading.CollectLights()) : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;

@@ -14,10 +14,12 @@ static const float s_Reach = 8;
 bool visible(float3 origin, float3 direction, float distance)
 {
     RayDesc ray = { origin, .002, direction, distance };
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     while (query.Proceed())
     {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            query.CommitNonOpaqueTriangleHit();
     }
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
@@ -50,7 +52,9 @@ float3 local(float3 origin, float3 normal, Emitter source)
     float distance;
     float weight = falloff(origin, source, direction, distance);
     weight *= saturate(dot(normal, direction));
-    if (weight < .001 || !visible(origin, direction, max(.003, distance - .04)))
+    if (weight < .001)
+        return 0;
+    if (!visible(origin, direction, max(.003, distance - .04)))
         return 0;
     return source.colour.rgb * weight;
 }
@@ -65,19 +69,23 @@ float3 nearby(float3 origin, float3 normal)
 
 float3 bounce(float3 origin, float3 direction)
 {
-    RayDesc ray = { origin, .002, direction, s_Reach };
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayDesc ray = { origin, .002, direction, direction.y > 0 ? s_Horizon : s_Reach };
+    RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     while (query.Proceed())
     {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            query.CommitNonOpaqueTriangleHit();
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
     {
-        if (direction.y <= 0 || !visible(origin + direction * s_Reach, direction, s_Horizon - s_Reach))
+        if (direction.y <= 0)
             return 0;
         return Tint.rgb * (Tint.w * (.25 + .5 * direction.y));
     }
 
+    if (query.CommittedRayT() > s_Reach)
+        return 0;
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
     float3 normal = -direction;
@@ -176,10 +184,21 @@ float3 scattering(float3 start, float3 end)
             continue;
         const float3 offset = source.position.xyz - start;
         const float along = dot(offset, direction);
-        const float halfChord = sqrt(max(0, source.position.w * source.position.w - dot(offset, offset) + along * along));
+        const float radial = max(0, dot(offset, offset) - along * along);
+        const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
         const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
         if (hi <= lo)
             continue;
+        // The original projector mesh includes its luminous cap. Keep that
+        // contribution separate from the cone, which vanishes at its apex.
+        if (source.cone.w > -1 && along > 0 && along < distance && radial < 1)
+        {
+            const float facing = smoothstep(-.15, .35, -dot(source.cone.xyz, direction));
+            const float radius = clamp(source.position.w * .021, .1, .36);
+            const float glow = exp(-radial / (radius * radius));
+            if (facing * glow > .001 && visible(start, offset / length(offset), max(.003, length(offset) - .04)))
+                result += source.colour.rgb * (facing * glow * .55);
+        }
         // Split at closest approach. Integrate each side before testing visibility at its
         // centre of energy, so a moving light never depends on a single random distance.
         const float split = clamp(along, lo, hi);
@@ -205,7 +224,7 @@ float3 scattering(float3 start, float3 end)
             const float3 toLight = source.position.xyz - p;
             const float range = length(toLight);
             if (range <= .04 || visible(p, toLight / max(range, .001), max(.003, range - .04)))
-                result += source.colour.rgb * (energy * (b - a) * .0015);
+                result += source.colour.rgb * (energy * (b - a) * (source.cone.w > -1 ? .005 : .0015));
         }
     }
     return min(result, .6);
@@ -317,11 +336,29 @@ void main(uint3 id : SV_DispatchThreadID)
     bool stationary;
     float4 guide;
     float4 old = reproject(position, normal, stationary, guide);
-    const bool dirty = old.w > 0 && changed(start, position, reach);
+    // A negative age queues a bounce update even when a short-lived light is
+    // already gone by the next visit to this tile.
+    const bool queued = old.w < 0;
+    old.w = abs(old.w);
+    const bool dirty = old.w > 0 && changed(start, position, .04);
     const bool motion = old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh));
     if (motion)
         old.w = min(old.w, 2);
-    const bool settled = stationary && !motion && old.w >= limit;
+    // Direct changes update immediately. Refresh the wider bounce footprint and
+    // wind-driven visibility in coherent workgroups while their history converges.
+    const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
+    bool refresh = Air.z && ((phase + Trace.w) & 7u) == 0;
+#ifndef VOLUME
+    const bool indirect = Trace.y && (queued || (Counts.y && changed(start, position, reach)));
+    refresh = refresh || (indirect && ((phase + Trace.w) & 3u) == 0);
+    if (indirect && !refresh && stationary && !motion && !dirty && old.w >= limit)
+    {
+        Guide[id.xy] = float4(guide.xyz, depth);
+        Light[id.xy] = float4(old.rgb, -old.w);
+        return;
+    }
+#endif
+    const bool settled = stationary && !motion && !refresh && old.w >= limit;
     if (settled && !dirty)
     {
         Guide[id.xy] = float4(guide.xyz, depth);

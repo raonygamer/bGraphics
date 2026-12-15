@@ -51,17 +51,19 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
-    bool live = false;
+    bool live = false, moving = false;
 #ifdef STATIC_CACHE
     if (Stencil.Load(int3(int2(pixel), 0)) & 0xa0u)
     {
         Signal[id.xy] = float2(1, -2);
         return;
     }
-    live = nearModel(rayOrigin(position, normal, depth));
+    const float3 origin = rayOrigin(position, normal, depth);
+    live = nearModel(origin, 0);
+    moving = nearModel(origin, 1024);
 #endif
     float travel;
-    if (!live && settled(id.xy, position, guide, travel))
+    if (!moving && settled(id.xy, position, guide, travel))
     {
         Signal[id.xy] = float2(Filtered.Load(int3(id.xy, 0)).x, 1 + travel);
         return;
@@ -75,5 +77,5 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif
-    Signal[id.xy] = float2(lerp(1, open, saturate(trust)), live ? -1 : 0);
+    Signal[id.xy] = float2(lerp(1, open, saturate(trust)), moving ? -1 : 0);
 }

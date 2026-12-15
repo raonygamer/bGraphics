@@ -2,6 +2,8 @@
 #pragma once
 #include "Effect.hlsli"
 
+#include "Coverage.hlsli"
+
 RaytracingAccelerationStructure Scene : register(t0);
 
 uint hash(uint value)
@@ -45,10 +47,12 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
     for (uint i = 0; i < rays; ++i)
     {
         ray.Direction = cosineDirection(normal, randomPair(seed, first + i));
-        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
         query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
         while (query.Proceed())
         {
+            if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+                query.CommitNonOpaqueTriangleHit();
         }
         open += query.CommittedStatus() == COMMITTED_NOTHING;
     }

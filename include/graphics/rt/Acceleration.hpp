@@ -31,12 +31,14 @@ namespace graphics::rt
         }
 
         /// @param commands Current queue recording.
-        /// @param positions Float triples in world coordinates.
+        /// @param positions Device address of the world positions.
+        /// @param vertices Vertex count.
+        /// @param masked Test alpha on the interleaved canopy stream.
         /// @param indices Triangle list of 32-bit indices.
         /// @param count Number of triangles.
         /// @param temporary Scratch storage for this build.
         /// @param changing Prefer fast builds over traversal performance.
-        void BuildTriangles(VkCommandBuffer commands, const gpu::Buffer& positions, const gpu::Buffer& indices, std::uint32_t count, gpu::Buffer& temporary, bool changing);
+        void BuildTriangles(VkCommandBuffer commands, VkDeviceAddress positions, std::uint32_t vertices, VkDeviceAddress indices, std::uint32_t count, gpu::Buffer& temporary, bool changing, bool masked = false);
         /// @param commands Queue recording with all referenced builds.
         /// @param list Device address of the instance array.
         /// @param count Number of valid instances.
@@ -58,12 +60,32 @@ namespace graphics::rt
         gpu::Buffer storage;    ///< Persistent device-local acceleration data.
     };
 
-    /// One bottom-level structure per streamed unit.
+    /// Interleaved cutout triangles and their shader-readable opacity data.
+    struct Foliage
+    {
+        /// @param device Renderer device.
+        explicit Foliage(const RayDevice& device) :
+            Triangles(device)
+        {
+        }
+
+        /// @param device Renderer device.
+        /// @param commands Scene build recording.
+        /// @param leaves Masked triangle batches.
+        /// @param temporary Scratch storage for this submission.
+        /// @param changing Whether the vertices follow the wind.
+        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, bool changing);
+        gpu::Buffer Data;       ///< Per-face coverage, vertices, indices and opacity planes.
+        Acceleration Triangles; ///< Non-opaque acceleration.
+    };
+
+    /// One immutable set of acceleration structures per streamed unit.
     struct Unit
     {
         /// @param device Renderer device.
         explicit Unit(const RayDevice& device) :
-            Triangles(device)
+            Triangles(device),
+            Leaves(device)
         {
         }
 
@@ -71,6 +93,7 @@ namespace graphics::rt
         gpu::Buffer Positions;                   ///< Packed static vertex positions.
         gpu::Buffer Indices;                     ///< Expanded triangle list.
         Acceleration Triangles;                  ///< Opaque triangle acceleration.
+        Foliage Leaves;                          ///< Material cutouts.
     };
 
     /// World-space instances retained independently of the guest's streaming buffers.
@@ -88,10 +111,13 @@ namespace graphics::rt
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
-        /// @param instances Output for two streamed units and one optional dynamic batch.
+        using Entries = std::array<VkAccelerationStructureInstanceKHR, 6>; ///< Two units and one animated stream, each with optional cutouts.
+
+        /// @param instances Instance table for the combined scene.
+        /// @param grass Address of wind-displaced cutouts or zero.
         /// @param actors Address of this frame's opaque models or zero.
         /// @return Number of instances written.
-        std::uint32_t Instances(std::span<VkAccelerationStructureInstanceKHR, 3> instances, VkDeviceAddress actors) const;
+        std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0) const;
         std::uint64_t Revision = 0;                 ///< Unit membership used for this build.
         std::array<std::shared_ptr<Unit>, 2> Units; ///< Geometry in instance ID order.
         Acceleration Scene;                         ///< Top-level structure referencing the live units.

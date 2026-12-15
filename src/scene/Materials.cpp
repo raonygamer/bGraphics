@@ -3,13 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <runner/nv2a/TextureFormat.hpp>
 
 namespace graphics::scene
 {
     namespace
     {
         constexpr std::uint8_t FirstPerson = 0x20; ///< Visible pixels from the viewmodel list.
-        constexpr std::uint8_t Transparent = 0x80; ///< Exclude cutouts and blended depth from occlusion.
+        constexpr std::uint8_t Transparent = 0x80; ///< Exclude translucent depth from occlusion.
         constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
         constexpr std::uint32_t Linear = 0x2601;   ///< Kelvin linear fog function.
         constexpr std::size_t FogLimit = 18;       ///< Xbox vertex program constant c18.z.
@@ -42,6 +43,62 @@ namespace graphics::scene
         }
     }
 
+    std::shared_ptr<const Opacity> Effects::Coverage(const runner::nv2a::Kelvin& registers) noexcept
+    {
+        using namespace runner::nv2a;
+        const auto address = registers.Value(kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+        if (const auto geometry = level.Get())
+            for (const auto& unit : geometry->Units)
+                if (unit && std::ranges::find(unit->MaskedStreams, address) != unit->MaskedStreams.end())
+                    return {};
+        const auto stage = TextureStageState::Capture(registers, 0);
+        const auto hash = host.GPU->GetTextureCache().FindFingerprint(stage);
+        if (!hash)
+            return {};
+        auto* slot = &opacity[*hash % opacity.size()];
+        for (auto& entry : opacity)
+        {
+            if (const auto image = entry.lock())
+            {
+                if (image->Hash == *hash && image->Format == stage.Format)
+                    return image;
+            }
+            else
+                slot = &entry;
+        }
+        const auto encoding = (stage.Format >> 8) & 255;
+        const unsigned w = 1u << ((stage.Format >> 20) & 15), h = 1u << ((stage.Format >> 24) & 15);
+        const auto format = GetTextureFormatInfo(encoding);
+        if (!format || w > 1024 || h > 1024 || stage.GetType() != runner::render::TextureType::Texture2D || (encoding != 0xc && encoding != 0xe && encoding != 0xf))
+            return {};
+        try
+        {
+            std::vector<std::byte> bytes(LevelBytes(*format, w, h, 1));
+            if (!host.Machine->ReadMemory(stage.Address, bytes))
+                return {};
+            std::vector<std::uint32_t> pixels;
+            DecodeLevel(*format, bytes, w, h, 1, 0, {}, pixels);
+            if (pixels.size() != w * h)
+                return {};
+            auto result = std::make_shared<Opacity>();
+            result->Hash = *hash;
+            result->Format = stage.Format;
+            result->Width = w;
+            result->Height = h;
+            result->Pixels.resize((pixels.size() + 3) & ~std::size_t(3));
+            std::ranges::transform(pixels, result->Pixels.begin(), [](auto pixel)
+            {
+                return std::byte(pixel >> 24);
+            });
+            *slot = result;
+            return result;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return {};
+        }
+    }
+
     void Effects::SceneDraw(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& fragment, runner::render::DrawCall& call) noexcept
     {
         using namespace runner::render;
@@ -55,8 +112,10 @@ namespace graphics::scene
         const bool motion = motionRequested.load(std::memory_order_relaxed);
         const bool materials = classify.load(std::memory_order_relaxed);
         const bool actors = actorsRequested.load(std::memory_order_relaxed);
+        const auto stride = call.Pipeline.Bindings[0].Stride;
+        const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
         if (motion || actors)
-            poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion);
+            poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
         if (materials && !foreground)
@@ -64,7 +123,16 @@ namespace graphics::scene
         if (state.Stencil.Enable || call.Pipeline.DepthFormat != Format::Depth24Stencil8)
             return;
         std::uint8_t reference = 0;
-        if (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill)
+        bool layered = false;
+        if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
+        {
+            const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+            if (const auto geometry = level.Get())
+                for (const auto& unit : geometry->Units)
+                    if (unit && std::ranges::find(unit->LayeredStreams, address) != unit->LayeredStreams.end())
+                        layered = true;
+        }
+        if (!layered && !(actors && cutout) && (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill))
             reference = Transparent;
         else if (materials && Reflects(fragment))
             reference = Reflective;

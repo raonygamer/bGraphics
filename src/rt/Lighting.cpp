@@ -126,7 +126,7 @@ namespace graphics::rt
         auto& current = parameters.Current;
         current.Direction = sun.Direction;
         current.Tint = sun.Tint;
-        if (!actors.Indices.empty())
+        if (actors.Changed)
         {
             std::copy_n(actors.Minimum.begin(), 3, current.Minimum.begin());
             std::copy_n(actors.Maximum.begin(), 3, current.Maximum.begin());
@@ -138,7 +138,7 @@ namespace graphics::rt
             current.Lights[i] = { Transform(camera, source.Position, true), source.Colour, Transform(camera, source.Cone, false), source.Shape };
         }
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
-        parameters.Air = { options.Volume, options.Shafts, 0, 0 };
+        parameters.Air = { options.Volume, options.Shafts, actors.Wind, 0 };
         parameters.Counts[0] = lights.Count;
         for (unsigned i = 0; i < 2; ++i)
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())

@@ -72,11 +72,23 @@ namespace graphics::scene
         std::array<float, 3> Origin(const Camera& camera) const noexcept;
     };
 
+    /// Alpha plane decoded once per bound cutout texture.
+    struct Opacity
+    {
+        std::uint64_t Hash;            ///< Content identity from the texture cache.
+        std::uint32_t Format;          ///< Packed texture format and dimensions.
+        std::uint32_t Width;           ///< Pixels per row.
+        std::uint32_t Height;          ///< Rows per plane.
+        std::vector<std::byte> Pixels; ///< Top-level opacity values.
+    };
+
     /// One visible instance, independent of its order in the display list.
     struct Instance
     {
         std::shared_ptr<const Skin> Geometry; ///< Immutable streams.
+        std::shared_ptr<const Opacity> Mask;  ///< Non-opaque surface, independent of the shared vertex stream.
         std::uint32_t Count = 0;              ///< Visible strip prefix in this frame.
+        std::uint8_t Cutoff = 0;              ///< First opacity passing the alpha test.
         bool Foreground = false;              ///< First-person model outside the world camera.
         Pose Transform;                       ///< Per-draw constants.
         std::array<float, 3> Position;        ///< World-space pivot used when associating frames.
@@ -91,11 +103,12 @@ namespace graphics::scene
         /// @param draw Assembled primitive, borrowed for this call only.
         /// @param foreground Whether the model belongs to the first-person camera.
         /// @param motion Whether temporal reconstruction needs all draw types.
-        void Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion) noexcept;
+        /// @param mask Opacity for a masked ray instance.
+        void Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept;
         /// Releases retained CPU meshes once neither reconstruction nor tracing needs them.
         void Release();
         /// @param frame World pass about to trace.
-        /// @param instances Matching opaque actors, preserving the subsequent reconstruction batch.
+        /// @param instances Matching world surfaces, preserving the subsequent reconstruction batch.
         void CopyActors(std::uint64_t frame, std::vector<Instance>& instances);
         /// @param frame Frame reaching reconstruction.
         /// @param instances Output vector, exchanged to reuse the previous frame's storage.

@@ -101,10 +101,14 @@ namespace graphics::scene
         std::atomic<bool> fourth = { false };              ///< Device capability published to the title thread.
         /// Subscribes only when a feature needs world draw data.
         void UpdateCapture();
-        scene::Poses poses;                            ///< Pose data retained across the two renderer queues.
-        std::atomic<bool> actorsRequested = { false }; ///< Capture opaque models for ray queries.
-        std::atomic<bool> motionRequested = { false }; ///< Capture animated draws for temporal reconstruction.
-        std::atomic<bool> classify = { false };        ///< Collect stencil and fog for screen-space effects.
+        /// @param registers Current cutout texture and vertex stream.
+        /// @return Shared coverage of a non-resident draw, or null for an unsupported or already captured surface.
+        std::shared_ptr<const Opacity> Coverage(const runner::nv2a::Kelvin& registers) noexcept;
+        std::array<std::weak_ptr<const Opacity>, 32> opacity; ///< Recording-thread references to active texture planes.
+        scene::Poses poses;                                   ///< Pose data retained across the two renderer queues.
+        std::atomic<bool> actorsRequested = { false };        ///< Capture opaque models for ray queries.
+        std::atomic<bool> motionRequested = { false };        ///< Capture animated draws for temporal reconstruction.
+        std::atomic<bool> classify = { false };               ///< Collect stencil and fog for screen-space effects.
         struct Marker;
         /// Classifies depth-writing scene geometry on the GPU thread.
         /// @param registers Current method registers.

@@ -15,17 +15,23 @@ namespace graphics::rt
         /// @param world Level acceleration shared with the static path.
         /// @param models Current world-space triangle list.
         void Build(VkCommandBuffer commands, const World& world, const scene::Actors& models);
+        /// @return Candidate data for the wind-displaced instance, or null when absent.
+        VkBuffer GetCoverage() const noexcept;
+
         /// @return Current combined acceleration structure.
         VkAccelerationStructureKHR GetScene() const noexcept;
 
     private:
-        const RayDevice& owner;    ///< Device owning every allocation.
-        gpu::Buffer positions;     ///< Mapped world positions.
-        gpu::Buffer indices;       ///< Expanded strips.
-        gpu::Buffer instances;     ///< Level and actor references.
-        gpu::Buffer bottomScratch; ///< Temporary storage for the animated geometry.
-        gpu::Buffer topScratch;    ///< Temporary storage for the combined scene.
-        Acceleration triangles;    ///< Current actor geometry.
-        Acceleration scene;        ///< Current combined scene.
+        const RayDevice& owner;     ///< Device owning every allocation.
+        std::uint64_t revision = 0; ///< Opaque batch built into this completion slot.
+        gpu::Buffer positions;      ///< Mapped world positions.
+        gpu::Buffer indices;        ///< Expanded strips.
+        gpu::Buffer instances;      ///< Level and actor references.
+        gpu::Buffer bottomScratch;  ///< Temporary storage for the animated geometry.
+        gpu::Buffer topScratch;     ///< Temporary storage for the combined scene.
+        gpu::Buffer plantScratch;   ///< Scratch space for masked geometry.
+        Foliage plants;             ///< Wind-displaced geometry and opacity.
+        Acceleration triangles;     ///< Current actor geometry.
+        Acceleration scene;         ///< Current combined scene.
     };
 }

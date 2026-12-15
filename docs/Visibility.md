@@ -1,6 +1,6 @@
 # Reusing static visibility
 
-The aim is to spend live rays on moving geometry and the surfaces it can affect. Use **Full** as the reference when testing **Cached**. Both modes trace the same opaque level meshes, skinned characters and rigid items submitted by the game. **Level** keeps the original static acceleration structures and the earlier draw boundary.
+The aim is to spend live rays on moving geometry and the surfaces it can affect. Use **Full** as the reference when testing **Cached**. Both modes trace the same level meshes, visible cutouts, skinned characters and rigid items submitted by the game. **Level** keeps the original static acceleration structures and the earlier draw boundary.
 
 ## What can be reused
 
@@ -10,7 +10,9 @@ Each of 4,194,304 slots uses a single atomic word. A fingerprint checks the quan
 
 The two streamed level structures remain shared. Each frame slot reuses an additional structure for animated triangles and a top-level structure referencing those and the level. The current draw's bone palette and projection place the triangles in world space. A 4 KiB bit grid per frame slot marks every two-metre cell touching an expanded actor bounding box. Wrapping the grid can mark extra cells for live tracing. A ray within reach of any actor tests the combined scene. Its result never enters the cache. This counts a direction blocked by both a wall and an actor once.
 
-The first-person model, cutout vegetation and blended draws are excluded from the actor geometry. Offscreen actors that the game culls cannot contribute. Thin surfaces in the half-resolution refinement pass still use live queries. The static geometry and alignment debug views continue to show streamed units.
+The level supplies static cutouts, including tree silhouettes, bushes and wire fences. Non-opaque ray candidates interpolate UVs and coverage, then test the bilinear opacity of the original texture. Visible near trees and grass use the current draw's alpha reference. Clump translations, root weights and wind follow the same vertex math as motion reconstruction. The strip prefix limits the ray mesh to the current level of detail.
+
+The first-person model and translucent particle draws stay outside the actor geometry. A model culled by the game can no longer cast a shadow unless it belongs to the streamed mesh. Thin surfaces in the half-resolution refinement pass still use live queries. With lighting, Full or Cached active, the geometry and alignment views include live geometry. Orange marks solid models and green marks cutouts in the geometry view.
 
 ## Measurements
 
@@ -33,6 +35,8 @@ On the same RX 7600 at Treneska spawn, with a 90 FPS cap, the 1440×1080 Ultra p
 
 ## Shadows and indirect lighting
 
-Directional shadows would need static visibility indexed by light direction and position. A moving occluder can cast a shadow much farther than the AO radius. A local receiver mask alone would miss those shadows. Retain per-direction visibility for the light and test dynamic blockers along that direction before applying direct light.
+The surface pass traces towards the sky and each point or spot source. A blocker between the receiver and a lamp removes that lamp's direct contribution. A separate cosine-weighted query gathers diffuse light at a secondary surface up to eight metres away. Upward misses also test the path to the sky. A surface hit uses the unit's material colour when available.
 
-A scalar AO estimate discards direction, distance and material response. It cannot stand in for indirect radiance. A future indirect pass could share immutable level geometry or directional visibility, with separate invalidation for emitters, surface materials and lighting changes. Applying AO a second time to paths that already include visibility would darken the same occlusion twice.
+Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
+
+A matching opaque batch can reuse its previous acceleration structure in each completed submission slot. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.

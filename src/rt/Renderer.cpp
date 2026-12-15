@@ -138,7 +138,7 @@ namespace graphics::rt
         if (!frame.Nearby)
         {
             frame.Nearby = std::make_unique<gpu::Buffer>();
-            frame.Nearby->Create(device, sizeof(actors.Nearby), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+            frame.Nearby->Create(device, sizeof(actors.Nearby) + sizeof(actors.Moving), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         }
         if (!visibility || reach != options.Radius || revision != world->Revision)
         {
@@ -152,6 +152,7 @@ namespace graphics::rt
         }
         frame.Visibility = visibility;
         std::memcpy(frame.Nearby->Mapping, actors.Nearby.data(), sizeof(actors.Nearby));
+        std::memcpy(static_cast<std::byte*>(frame.Nearby->Mapping) + sizeof(actors.Nearby), actors.Moving.data(), sizeof(actors.Moving));
     }
 
     void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
@@ -180,7 +181,7 @@ namespace graphics::rt
             poses.CopyActors(info.Frame, instances);
             actors.Assemble(instances, original, cached ? options.Radius : 0);
             instances.clear();
-            if (!actors.Indices.empty())
+            if (!actors.Indices.empty() || !actors.Plants.Indices.empty())
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
@@ -193,7 +194,9 @@ namespace graphics::rt
             frame.Models.reset();
             if (actors.Positions.capacity() || instances.capacity())
             {
+                const auto modelRevision = actors.Revision;
                 actors = {};
+                actors.Revision = modelRevision;
                 std::vector<scene::Instance>().swap(instances);
             }
         }

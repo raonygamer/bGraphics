@@ -16,7 +16,7 @@ namespace graphics::rt
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * MaxSets } };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7 * MaxSets } };
         const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
         gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
         std::array<VkDescriptorSetLayout, MaxSets> layouts;
@@ -60,7 +60,7 @@ namespace graphics::rt
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
         const auto set = sets.at(index + (index == wavelet ? step : iterations));
-        std::array<VkWriteDescriptorSet, 15> updates = {};
+        std::array<VkWriteDescriptorSet, 16> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
         {
@@ -122,6 +122,24 @@ namespace graphics::rt
                 entry.descriptorCount = 2;
                 entry.pBufferInfo = streams.data() + 2 * i;
             }
+        }
+        std::array<VkDescriptorBufferInfo, 3> coverage = {};
+        if (stage == Stage::Occlusion || stage == Stage::Refine || stage == Stage::Cached || stage == Stage::DebugView || stage == Stage::Irradiance || stage == Stage::Scattering)
+        {
+            const auto& units = Geometry->Units;
+            const auto fallback = (units[0] ? units[0] : units[1])->Indices.Handle;
+            for (unsigned i = 0; i < coverage.size(); ++i)
+            {
+                VkBuffer buffer = VK_NULL_HANDLE;
+                if (i < units.size() && units[i])
+                    buffer = units[i]->Leaves.Data.Handle;
+                else if (i == units.size() && Combined && Models)
+                    buffer = Models->GetCoverage();
+                coverage[i] = { buffer ? buffer : fallback, 0, VK_WHOLE_SIZE };
+            }
+            auto& entry = bind(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            entry.descriptorCount = coverage.size();
+            entry.pBufferInfo = coverage.data();
         }
         vkUpdateDescriptorSets(owner, count, updates.data(), 0, nullptr);
         return set;

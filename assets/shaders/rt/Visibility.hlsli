@@ -4,10 +4,10 @@
 // The two storage bindings also hold the mesh streams on the separate geometry debug pass.
 RWStructuredBuffer<uint> Samples[2] : register(u2);
 
-bool nearModel(float3 origin)
+bool nearModel(float3 origin, uint offset)
 {
     uint3 cell = uint3(int3(floor(origin * 0.5))) & 31;
-    return (Samples[1][cell.z * 32 + cell.y] & (1u << cell.x)) != 0;
+    return (Samples[1][offset + cell.z * 32 + cell.y] & (1u << cell.x)) != 0;
 }
 
 // Two fingerprints of position and orientation. A replacement discards the estimate in one slot.

@@ -69,6 +69,62 @@ int main()
         return word != 0;
     }))
         return 4;
+    const std::array props = { item };
+    actors.Assemble(props, camera, 0);
+    const auto generation = actors.Revision;
+    actors.Assemble(props, camera, 1.5f);
+    if (actors.Changed || actors.Revision != generation || actors.Nearby[0] == 0)
+        return 12;
+    auto moved = item;
+    moved.Transform.Clip[0][3] += 4;
+    actors.Assemble(std::span(&moved, 1), camera, 0);
+    if (!actors.Changed || actors.Revision == generation || actors.Minimum[2] > 1 || actors.Maximum[2] < 4)
+        return 13;
+    actors.Assemble({}, camera, 0);
+    if (!actors.Changed || !actors.Indices.empty())
+        return 14;
+
+    auto grass = std::make_shared<Skin>();
+    grass->Kind = Animation::Grass;
+    grass->Indices = { 0, 1, 2, 3 };
+    std::array<Skin::Blade, 4> blades = {};
+    for (unsigned i = 0; i < blades.size(); ++i)
+    {
+        blades[i].Position = vertices[i].Position;
+        blades[i].Colour = i ? 0xff000000 : 0;
+        blades[i].Clump[0] = 9;
+        blades[i].UV = { float(i == 1), float(i == 2) };
+    }
+    grass->Vertices.resize(sizeof(blades) - sizeof(blades[0].Padding));
+    std::memcpy(grass->Vertices.data(), blades.data(), grass->Vertices.size());
+    auto mask = std::make_shared<Opacity>();
+    mask->Width = mask->Height = 2;
+    mask->Pixels.resize(4, std::byte{ 255 });
+    auto plant = item;
+    plant.Geometry = grass;
+    plant.Mask = mask;
+    plant.Cutoff = 32;
+    plant.Transform.Palette[9][0] = 2;
+    plant.Transform.Wind[0] = 1;
+    plant.Transform.Bend = { 1, 0, 0, 1 };
+    plant.Count = 3;
+    const std::array plants = { plant, plant };
+    actors.Assemble(plants, camera, 1.5f);
+    if (!actors.Wind || actors.Plants.Vertices.size() != 6 || actors.Plants.Indices.size() != 6 || actors.Plants.Draws.size() != 2 || actors.Plants.Alpha.size() != 4)
+        return 15;
+    if (actors.Plants.Vertices[0].Position[2] != 5 || actors.Plants.Vertices[1].Position[2] != 4 || actors.Plants.Draws.back().Offset != 0 || actors.Plants.Draws.back().Cutoff != 32)
+        return 16;
+    actors.Assemble({}, camera, 0);
+    if (actors.Wind || !actors.Plants.Indices.empty() || !actors.Plants.Draws.empty())
+        return 17;
+    black::UnitMaterial material = {};
+    material.Flags = 2;
+    for (unsigned family : { 0u, 1u, 2u, 8u, 10u })
+    {
+        material.Class = std::uint8_t(family);
+        if (material.Layered() != (family == 1 || family == 8))
+            return 18;
+    }
     graphics::rt::Options options = {};
     options.Enabled = true;
     if (options.NeedsActors())
@@ -94,7 +150,7 @@ int main()
         if (!options.NeedsActors() || !options.Active() || !options.Lighting())
             return 10;
         options.View = graphics::rt::Debug::Alignment;
-        if (options.NeedsActors() || !options.Active() || options.Lighting())
+        if (!options.NeedsActors() || !options.Active() || options.Lighting())
             return 11;
     }
     return 0;

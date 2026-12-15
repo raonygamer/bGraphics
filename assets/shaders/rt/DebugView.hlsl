@@ -1,6 +1,8 @@
 // Primary rays over the game's picture, to see the traced scene and how it lines up with the drawn one.
 #include "View.hlsli"
 
+#include "Coverage.hlsli"
+
 RaytracingAccelerationStructure Scene : register(t0);
 Texture2D<float> Depth : register(t1);
 Texture2DMS<float> DepthSamples : register(t2);
@@ -15,6 +17,10 @@ float4 vertex(uint id : SV_VertexID) : SV_Position
 
 float4 shadeGeometry(RayDesc ray, uint unit, uint primitive)
 {
+    if (unit == 2)
+        return float4(1, .5, .24, 1);
+    if (unit > 2)
+        return float4(.3, .8, .35, 1);
     const uint first = primitive * 3;
     const float3 a = vertexAt(unit, first);
     const float3 b = vertexAt(unit, first + 1);
@@ -34,10 +40,12 @@ float4 shade(float2 pixel, float stored)
     ray.Direction = worldDirection(viewRay(pixel)); // ray distances are view depths
     ray.TMin = 0.08;
     ray.TMax = 4000;
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
     while (query.Proceed())
     {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            query.CommitNonOpaqueTriangleHit();
     }
     const bool hit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     if (Options.x == s_Geometry)

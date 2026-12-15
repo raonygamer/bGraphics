@@ -8,12 +8,12 @@ namespace graphics::rt
         owner(device),
         directory(std::move(path))
     {
-        std::array<VkDescriptorSetLayoutBinding, 15> entries = {};
+        std::array<VkDescriptorSetLayoutBinding, 16> entries = {};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
             auto& entry = entries[i];
             entry.binding = i;
-            entry.descriptorCount = i >= 13 ? 2 : 1;
+            entry.descriptorCount = i == 15 ? 3 : (i >= 13 ? 2 : 1);
             entry.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             if (i < 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;

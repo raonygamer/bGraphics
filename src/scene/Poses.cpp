@@ -10,31 +10,35 @@ namespace graphics::scene
     namespace
     {
         /// @param registers State of the vertex transform unit.
-        /// @return Whether the environment-mapped item program projects v0 directly against c10 through c13.
+        /// @return Whether a rigid prop or environment-mapped item projects v0 against c10 through c13.
         bool RigidItem(const runner::nv2a::Kelvin& registers)
         {
             using namespace runner::nv2a;
-            constexpr std::array<unsigned, 4> Projection = { 9, 11, 16, 20 };
             const auto& program = registers.GetProgram();
             const auto start = registers.Value(kelvin::SetTransformProgramStart);
-            if (start >= program.size() - Projection.back())
+            if (start >= program.size())
                 return false;
-            for (std::size_t i = 0; i < Projection.size(); ++i)
+            unsigned rows = 0;
+            for (const auto& instruction : std::span(program).subspan(start))
             {
-                const auto& instruction = program[start + Projection[i]];
                 const auto opcode = (instruction[1] >> 21) & 15;
                 const auto constant = (instruction[1] >> 13) & 255;
                 const auto input = (instruction[1] >> 9) & 15;
-                if (opcode != 7 || constant != 10 + i || input || ((instruction[2] >> 26) & 3) != 2)
-                    return false;
+                if (opcode == 7 && !input && ((instruction[2] >> 26) & 3) == 2 && constant >= 10 && constant <= 13)
+                    rows |= 1u << (constant - 10);
+                if (rows == 15)
+                    return true;
+                if (instruction[3] & 1)
+                    break;
             }
-            return true;
+            return false;
         }
 
         /// @param registers Current transform program.
         /// @param call Draw from a programmable world pass.
+        /// @param masked Whether the stream has an opacity texture.
         /// @return True for the game's animated vertex layouts.
-        bool Animated(const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& call)
+        bool Animated(const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& call, bool masked)
         {
             using namespace runner::render;
             const auto& p = call.Pipeline;
@@ -43,7 +47,7 @@ namespace graphics::scene
                 call.Vertices[0].empty())
                 return false;
             const auto stride = p.Bindings[0].Stride;
-            if (stride == sizeof(Skin::Item) && !RigidItem(registers))
+            if (stride == sizeof(Skin::Item) && ((p.Blend.Enable && !masked) || !RigidItem(registers)))
                 return false;
             if (stride != sizeof(Skin::Item) && stride != sizeof(Skin::Vertex) && stride != sizeof(Skin::Blade))
                 return false;
@@ -58,7 +62,7 @@ namespace graphics::scene
             if (!matches(0, { VertexComponent::Float32, 3 }, 0))
                 return false;
             if (stride == sizeof(Skin::Item))
-                return call.Vertices[0].size() % stride == 0 && matches(2, { VertexComponent::UInt32, 1 }, offsetof(Skin::Item, Normal)) && matches(9, { VertexComponent::Float32, 2 }, offsetof(Skin::Item, UV));
+                return call.Vertices[0].size() % stride == 0 && (masked ? matches(3, { VertexComponent::UNorm8BGRA, 4 }, offsetof(Skin::Item, Normal)) : matches(2, { VertexComponent::UInt32, 1 }, offsetof(Skin::Item, Normal))) && matches(9, { VertexComponent::Float32, 2 }, offsetof(Skin::Item, UV));
             if (stride == sizeof(Skin::Blade))
                 return call.Vertices[0].size() % stride == offsetof(Skin::Blade, Padding) &&
                        matches(4, { VertexComponent::SInt16, 2 }, offsetof(Skin::Blade, Clump)) &&
@@ -124,9 +128,9 @@ namespace graphics::scene
         return mesh;
     }
 
-    void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion) noexcept
+    void Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept
     {
-        if ((!motion && (foreground || draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade))) || !Animated(registers, draw))
+        if ((!motion && (foreground || (!mask && draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade)))) || !Animated(registers, draw, bool(mask)))
             return;
         try
         {
@@ -143,10 +147,18 @@ namespace graphics::scene
                 batch.Index = frame;
             }
             for (const auto& other : batch.Draws)
-                if (other.Foreground == foreground && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
+                if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
                     return;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
+            instance.Mask = std::move(mask);
+            if (instance.Mask)
+            {
+                using namespace runner::nv2a::kelvin;
+                constexpr unsigned Greater = 0x204;
+                const auto threshold = (registers.Value(SetAlphaRef) & 255) + (registers.Value(SetAlphaFunc) == Greater);
+                instance.Cutoff = std::uint8_t(std::min(255u, threshold));
+            }
             instance.Count = draw.Count;
             instance.Foreground = foreground;
             auto& pose = instance.Transform;
@@ -181,7 +193,7 @@ namespace graphics::scene
         const auto& batch = batches[frame % batches.size()];
         if (batch.Index == frame)
             for (const auto& draw : batch.Draws)
-                if (!draw.Foreground && draw.Geometry->Kind != Animation::Grass)
+                if (!draw.Foreground && (draw.Mask || draw.Geometry->Kind != Animation::Grass))
                     instances.push_back(draw);
     }
 
