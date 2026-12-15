@@ -1,6 +1,8 @@
 #include <graphics/rt/Acceleration.hpp>
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -19,6 +21,32 @@ namespace graphics::rt
             if (!entry)
                 throw std::runtime_error(name);
             return reinterpret_cast<T>(entry);
+        }
+
+        /// @param mesh Resident alpha-tested geometry.
+        /// @param range Texture used by this part of the mesh.
+        /// @param first First index of a triangle.
+        /// @return Logarithmic texels per metre in the spare byte of the dimension word, or zero for a degenerate mapping.
+        std::uint32_t Density(const scene::Canopy& mesh, const scene::Canopy::Range& range, unsigned first)
+        {
+            const auto& a = mesh.Vertices[mesh.Indices[first]];
+            const auto& b = mesh.Vertices[mesh.Indices[first + 1]];
+            const auto& c = mesh.Vertices[mesh.Indices[first + 2]];
+            const float uv = std::abs((b.UV[0] - a.UV[0]) * (c.UV[1] - a.UV[1]) - (b.UV[1] - a.UV[1]) * (c.UV[0] - a.UV[0]));
+            float area = 0;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                const auto j = (i + 1) % 3;
+                const float component = (b.Position[i] - a.Position[i]) * (c.Position[j] - a.Position[j]) - (b.Position[j] - a.Position[j]) * (c.Position[i] - a.Position[i]);
+                area += component * component;
+            }
+            const float texels = uv * range.Width * range.Height;
+            if (!(area > 0 && texels > 0))
+                return 0;
+            const float ratio = texels / std::sqrt(area);
+            if (!std::isfinite(ratio) || ratio <= 0)
+                return 0;
+            return std::uint32_t(std::clamp(32.5f + 8 * std::log2(ratio), 1.f, 255.f)) << 24;
         }
 
         /// Makes preceding builds visible to the next build or to a query shader.
@@ -188,10 +216,12 @@ namespace graphics::rt
 
     void Acceleration::BuildTriangles(VkCommandBuffer commands, VkDeviceAddress positions, std::uint32_t vertices, VkDeviceAddress indices, std::uint32_t count, gpu::Buffer& temporary, bool changing, bool masked)
     {
+        // Fractional transmission must count each static cutout only once per ray.
+        const VkGeometryFlagsKHR cutout = changing ? 0u : VkGeometryFlagsKHR(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
         VkAccelerationStructureGeometryKHR geometry = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
             .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-            .flags = masked ? 0u : VkGeometryFlagsKHR(VK_GEOMETRY_OPAQUE_BIT_KHR),
+            .flags = masked ? cutout : VkGeometryFlagsKHR(VK_GEOMETRY_OPAQUE_BIT_KHR),
         };
         geometry.geometry.triangles = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
@@ -256,6 +286,8 @@ namespace graphics::rt
                     face[6] = opacity;
                     face[7] = atlas.empty() ? alphaOffset + patch.Offset : atlas[index];
                     face[8] = patch.Width | (patch.Height << 12);
+                    if (!layout)
+                        face[8] |= Density(leaves, patch, i);
                 }
             }
             std::memcpy(buffer + indexOffset, leaves.Indices.data(), alphaOffset - indexOffset);

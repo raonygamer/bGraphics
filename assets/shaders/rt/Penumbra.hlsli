@@ -22,17 +22,22 @@ void loadBlockers(uint2 group, uint lane)
 #endif
         s_Blockers[i] = float2(guide.w, range);
         if (guide.w > 0)
-            states |= range > 0 ? 1u : 2u;
+            states |= range < 0 ? 3u : (range > 0 ? 1u : 2u);
     }
     InterlockedOr(s_Coverage, states);
     GroupMemoryBarrierWithGroupSync();
+}
+
+float obscured(float blocker)
+{
+    return blocker > 0 ? 1 : -blocker;
 }
 
 float penumbra(int2 cell, float4 guide)
 {
     const int2 local = (cell & 7) + 3;
     const int centre = local.y * 14 + local.x;
-    const float hard = float(s_Blockers[centre].y > 0);
+    const float hard = obscured(s_Blockers[centre].y);
     // A uniformly clear or covered tile needs no spatial search.
     if (s_Coverage != 3)
         return hard;
@@ -53,10 +58,13 @@ float penumbra(int2 cell, float4 guide)
             total += w * tap.y;
             count += w;
         }
-    const float radius = min(3., total * Sun.w / max(.00001, count * depth * abs(scale.y)));
-    [branch]
-    if (radius < .5)
-        return hard;
+    // Convolve the projected disk with the sampling footprint. Distant
+    // crate shadows can span less than one cell even at maximum softness.
+    // Keep a reconstruction footprint there and tighten it at contact.
+    const float gap = total / max(.0001, count);
+    const float projected = gap * Sun.w / max(.00001, depth * abs(scale.y));
+    const float footprint = lerp(.75, 1.45, smoothstep(0, .38, gap));
+    const float radius = min(3., sqrt(projected * projected + footprint * footprint));
 
     float shadow = 0, weight = 0;
     const float inverse = rcp((radius + .5) * (radius + .5));
@@ -67,7 +75,7 @@ float penumbra(int2 cell, float4 guide)
             const float error = (tap.x - depth) * facing + tap.x * dot(slope, float2(i, j));
             const float disk = saturate(1 - (i * i + j * j) * inverse);
             const float w = tap.x > 0 ? disk * saturate(1 - abs(error) * tolerance) : 0;
-            shadow += tap.y > 0 ? w : 0;
+            shadow += obscured(tap.y) * w;
             weight += w;
         }
     return shadow / max(weight, 1.);

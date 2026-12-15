@@ -225,6 +225,9 @@ namespace graphics::rt
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
+            // The static cutout coverage in the direct cache depends on the source disk.
+            if (&field == &surface && options.Shadows)
+                mode |= unsigned(std::round(100 * options.ShadowSoftness)) << 7;
             if (&field == &surface && options.ShareRays)
                 mode |= 8;
             grid = t.Grid;

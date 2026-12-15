@@ -383,7 +383,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
             blockerRange = Direct[cell].w;
         else
 #endif
-            blockerRange = blocker(receiver, Sun.xyz, s_Horizon);
+        {
+            const float pixelRadius = Sun.w > 0 ? depth * Grid.z / (Viewport.w * abs(ProjectionXY.y)) : 0;
+            blockerRange = blocker(receiver, Sun.xyz, s_Horizon, pixelRadius);
+        }
 #ifdef RESAMPLE
         if (!exact)
             direct = resampled(cell, position, receiver, normal) * fade;

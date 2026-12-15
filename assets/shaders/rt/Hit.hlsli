@@ -7,20 +7,31 @@
 
 static const float s_Horizon = 180;
 
-float blocker(float3 origin, float3 direction, float distance)
+// Opaque blockers carry positive distances. Negative values encode the
+// integrated coverage of cutouts along an otherwise clear sun ray.
+float blocker(float3 origin, float3 direction, float distance, float pixelRadius = 0)
 {
     RayDesc ray = { origin, .002, direction, distance };
     // Private to this invocation. Sequential inlined calls can share one
     // traversal stack. TraceRayInline initializes it afresh for every ray.
-    static RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    static RayQuery<RAY_FLAG_NONE> query;
+    // Only finite-source shadows need the nearest blocker. A traversal's
+    // first accepted triangle can lie well behind a small foreground caster.
+    query.TraceRayInline(Scene, pixelRadius > 0 ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
+    float clear = 1;
     while (query.Proceed())
     {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+        if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
+            continue;
+        const float radius = pixelRadius > 0 ? max(pixelRadius, Sun.w * query.CandidateTriangleRayT()) : 0;
+        const float fraction = coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), radius);
+        if (fraction >= 1)
             query.CommitNonOpaqueTriangleHit();
+        else
+            clear *= 1 - fraction;
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
-        return 0;
+        return clear - 1;
     return query.CommittedRayT();
 }
 
