@@ -44,12 +44,21 @@ namespace graphics::raster
         /// @param view Camera data ahead of the draw list.
         /// @param level Geometry available to the ray pass.
         void Begin(View view, const scene::Level& level) noexcept;
+
+        /// Which material channels the lighting pass can use for this draw.
+        struct Receiver
+        {
+            bool Albedo = false; ///< Diffuse colour awaiting illumination.
+            bool Mask = false;   ///< Authored environment strength written to scene alpha.
+        };
+
         /// @param key Effective game fragment program.
-        /// @param draw Opaque draw after material classification.
+        /// @param draw Depth-writing draw after material classification.
         /// @param sphere The model uses a spherical environment map.
         /// @param glossy The scenery uses the three-stage gloss program.
-        /// @return Whether the ray pass should supply diffuse illumination.
-        bool ApplyOpaque(const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, bool sphere, bool glossy) noexcept;
+        /// @param cutout Foliage or static coverage geometry.
+        /// @return Channels supplied by the replacement material.
+        Receiver ApplyReceiver(const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, bool sphere, bool glossy, bool cutout) noexcept;
         /// @param lights Shader slots at the first-person boundary.
         void Illuminate(LightSet& lights);
         /// @param registers State of the texture units and input streams.
@@ -85,6 +94,7 @@ namespace graphics::raster
         std::unique_ptr<ParticleLighting> emitters; ///< Only allocated while collecting local lights.
         std::filesystem::path directory;            ///< Packaged material programs.
         runner::render::Renderer& renderer;         ///< Shader owner.
+        runner::render::ShaderHandle foliage;       ///< Alpha-tested coverage material.
         runner::render::ShaderHandle model;         ///< Opaque model material.
         runner::render::ShaderHandle scenery;       ///< Baked and glossy world material.
         bool opaque = false;                        ///< This frame has a ray receiver and an active material override.

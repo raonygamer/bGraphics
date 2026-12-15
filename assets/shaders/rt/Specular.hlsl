@@ -172,6 +172,12 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // reflection, but it must never appear as scenery in projected().
     if ((mask & 0xc0u) != 0x40u)
         return 0;
+    // The game modulates its sphere map with base texture alpha and
+    // its glossy scenery with interpolated vertex alpha. A single draw
+    // may cover polished, painted and completely matte surfaces.
+    const float coverage = (mask & 4u) ? SceneColour.Load(int3(p, 0)).a : 1;
+    if (coverage <= 0)
+        return 0;
     const float stored = storedDepth(p, index);
     if (isSky(stored))
         return 0;
@@ -187,7 +193,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float fresnel = pow(saturate(1 + dot(normal, eye)), 5);
     const bool rough = (mask & 0x10u) != 0;
     const float response = rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
-    const float weight = saturate(Specular.x * trust * response);
+    const float weight = saturate(Specular.x * trust * response * coverage);
 #ifdef REUSE
     const uint2 xy = uint2(round(saturate(.5 * packNormal(normal) + .5) * 65535));
     const uint orientation = xy.x | (xy.y << 16);

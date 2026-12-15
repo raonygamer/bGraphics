@@ -26,7 +26,19 @@ float distanceAt(float raw)
     return depth.x / (raw - depth.y);
 }
 
-#if defined(MODEL) || defined(SCENERY)
+#ifdef CUTOUT
+layout(location=8) in vec4 haze;
+void main()
+{
+    vec4 base = texture(original, uv.xy / uv.w);
+    float alpha = material.x != 0. ? base.a * diffuse.a : base.a;
+    // Match the title's rounded byte comparison. Greater excludes the
+    // reference itself, greater-or-equal includes it.
+    if ((material.z != 0. && base.a == 0.) || round(alpha * 255.) < smoke.z + material.y)
+        discard;
+    result = vec4(mix(fog.rgb, base.rgb, clamp(haze.x,0.,1.)), alpha);
+}
+#elif defined(MODEL) || defined(SCENERY)
 // Opaque BLACK material classes 0/4/7 use a vertex tint and optionally
 // a sphere map. Classes 1/8 use a subtractive atlas and a separate gain.
 // Preserve the fog interpolator and texture coordinates from the title.
@@ -42,6 +54,7 @@ void main()
     vec4 base = texture(original, uv.xy / uv.w);
     vec3 colour = base.rgb;
 #ifdef SCENERY
+    float mask = diffuse.a;
     if (material.x == 0.)
     {
         vec4 atlas = texture(layer, secondary.xy / secondary.w);
@@ -50,12 +63,14 @@ void main()
     if (material.y != 0.)
         colour += texture(environment, tertiary.xy / tertiary.w).rgb * diffuse.a;
 #else
+    float mask = base.a;
     if (material.x == 0.)
         colour *= diffuse.rgb;
     if (material.y != 0.)
         colour += texture(layer, secondary.xy / secondary.w).rgb * base.a;
 #endif
-    result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x,0.,1.)), material.z != 0. ? base.a : 1.);
+    float alpha = material.z != 0. ? base.a : 1.;
+    result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x,0.,1.)), material.w != 0. ? mask : alpha);
 }
 #elif defined(PARTICLE)
 void main()

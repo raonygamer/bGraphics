@@ -128,7 +128,7 @@ namespace graphics::rt
         if (inputs.Mask)
             bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        if (stage == Stage::Specular || stage == Stage::ReflectionResolve)
+        if (stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
         const VkDescriptorBufferInfo probes = { inputs.Probes, 0, VK_WHOLE_SIZE };
         if (inputs.Probes)

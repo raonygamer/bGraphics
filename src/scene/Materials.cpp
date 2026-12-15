@@ -9,6 +9,7 @@ namespace graphics::scene
 {
     namespace
     {
+        constexpr std::uint8_t ReflectionMask = 0x04;       ///< Environment strength available in the colour snapshot.
         constexpr std::uint8_t Albedo = 0x08;               ///< Opaque colour awaiting traced illumination.
         constexpr std::uint8_t Grass = 0x10;                ///< Wind-driven clumps with no authored surface normals.
         constexpr std::uint8_t FirstPerson = 0x20;          ///< Visible pixels from the viewmodel list.
@@ -148,13 +149,19 @@ namespace graphics::scene
             reference = Glossy;
         else if (materials && (sphere || std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
             reference = Reflective;
-        if (actors && !call.Pipeline.Blend.Enable && !failed.load(std::memory_order_relaxed) && surfaces->ApplyOpaque(fragment, call, sphere, glossy))
-            reference |= Albedo;
+        if (actors && !failed.load(std::memory_order_relaxed))
+        {
+            const auto receiver = surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
+            if (receiver.Albedo)
+                reference |= Albedo;
+            if (receiver.Mask)
+                reference |= ReflectionMask;
+        }
         if (foreground)
             reference |= FirstPerson;
         else if (actors && animated && cutout && stride == sizeof(Skin::Blade))
             reference |= Grass;
-        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo : 0)) };
+        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo | ReflectionMask : 0)) };
         atmosphere.Reflective |= (reference & Reflective) != 0;
         atmosphere.Classified = true;
     }
