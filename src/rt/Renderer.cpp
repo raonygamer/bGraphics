@@ -1,3 +1,4 @@
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <foundry/Logger.hpp>
@@ -238,7 +239,9 @@ namespace graphics::rt
             visibility.reset();
         }
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays) } };
+        const bool share = options.ShareRays && cached && options.DenoiseGI() && options.Reach >= options.Radius && Presets[options.Quality].Divisor == 1;
+        const gpu::Image* bounce = nullptr;
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius) } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         if (!options.Lighting())
         {
@@ -257,9 +260,10 @@ namespace graphics::rt
         if (options.Lighting())
         {
             auto lighting = options;
+            lighting.ShareRays = share;
             if (options.View == Debug::Reflections)
                 lighting.Shadows = lighting.Indirect = lighting.Shafts = lighting.Volume = false;
-            Illuminate(pass, info, frame, camera, lighting, data, lights, mask);
+            bounce = Illuminate(pass, info, frame, camera, lighting, data, lights, mask);
             if (options.View == Debug::Reflections)
             {
                 targets.reset();
@@ -288,7 +292,7 @@ namespace graphics::rt
             Synchronize(pass.Commands, Readers, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         frame.Targets = targets;
         auto& t = *targets;
-        const bool valid = filter && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
+        const bool valid = filter && t.Parameters.ShareRays == options.ShareRays && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
                            t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
                            t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
         const auto& previous = valid ? t.Previous : camera;
@@ -299,7 +303,7 @@ namespace graphics::rt
             const auto size = (stage == Stage::Refine || stage == Stage::RefineMasked) ? full : t.Size;
             const auto set = frame.Bind(pass, stage, inputs, step);
             const auto program = stage == Stage::Wavelet && !step ? Stage::LocalWavelet : stage;
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(program, pass, inputs.Third != nullptr));
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(program, pass, inputs.Third != nullptr, share && stage == Stage::Cached));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
             const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;
@@ -315,7 +319,7 @@ namespace graphics::rt
         const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
         const auto* metrics = options.Heatmap() ? &t.Metrics : nullptr;
         const bool temporal = options.View == Debug::Rejection;
-        dispatch(trace, { .Guides = prior, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
+        dispatch(trace, { .Guides = prior, .Signal = share ? bounce : nullptr, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
         auto* input = &t.Noisy;
         if (filter)
         {

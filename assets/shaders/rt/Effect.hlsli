@@ -57,6 +57,19 @@ float2 previousTexel(float3 previous)
     return ((ndc * float2(.5, -.5) + .5) * Viewport.zw - .5) / Size.z;
 }
 
+// History ages are at most 64. A fresh diffuse ray has age >= 1, so a
+// power-of-two scale reserves a disjoint range without losing half precision.
+// A negative ordinary age queues a refresh. A negative scaled age means blocked.
+[[vk::constant_id(0)]] const bool s_Share = false;
+static const float s_BounceScale = 256;
+
+float4 diffuseHistory(float4 signal)
+{
+    if (s_Share && abs(signal.w) >= s_BounceScale)
+        signal.w = abs(signal.w) / s_BounceScale;
+    return signal;
+}
+
 bool inside(int2 texel)
 {
     return all(texel >= 0) && all(texel < int2(Size.xy));

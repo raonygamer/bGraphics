@@ -10,6 +10,15 @@ Texture2D<float4> Direct : register(t6);
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Result : register(u0);
 
+float4 readSignal(int2 cell)
+{
+    float4 value = Signal.Load(int3(cell, 0));
+#ifndef WIDE
+    value = diffuseHistory(value);
+#endif
+    return value;
+}
+
 float noise(float4 guide, float4 sample)
 {
 #ifdef WIDE
@@ -34,7 +43,7 @@ void main(uint3 id : SV_DispatchThreadID)
         Result[cell] = 0;
         return;
     }
-    float4 centre = Signal.Load(int3(cell, 0));
+    float4 centre = readSignal(cell);
     float3 normal = unpackNormal(guide.xy);
     float3 position = viewRay(samplePixel(cell)) * guide.w;
     float luminance = brightness(centre.rgb);
@@ -57,7 +66,7 @@ void main(uint3 id : SV_DispatchThreadID)
             if (other.w <= 0)
                 continue;
             float3 offset = worldDirection(viewRay(samplePixel(q)) * other.w - position);
-            float4 signal = Signal.Load(int3(q, 0));
+            float4 signal = readSignal(q);
             float otherVariance = noise(other, signal);
             float tolerance = .012 + 3 * sqrt(variance + otherVariance);
             float kernel = x && y ? .49 : .7;

@@ -47,6 +47,7 @@ namespace graphics::rt
         bool Volume = false;             ///< Integrate scattering through lit air.
 
         std::uint32_t Rays = 0;           ///< Hemisphere samples per receiver, zero for the preset.
+        bool ShareRays = false;           ///< Reuse new diffuse intersections for colocated AO samples.
         float Reach = 8.f;                ///< Maximum distance to a diffuse bounce in metres.
         bool SVGF = true;                 ///< Allow variance-guided filtering.
         bool FilterAO = true;             ///< Apply the occlusion filter when permitted.

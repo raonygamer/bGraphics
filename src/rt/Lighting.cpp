@@ -159,7 +159,7 @@ namespace graphics::rt
         }
     };
 
-    void Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
+    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
         const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
@@ -221,6 +221,8 @@ namespace graphics::rt
                 field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed);
             auto& t = *field;
             mode |= options.Quality << 4;
+            if (&field == &surface && options.ShareRays)
+                mode |= 8;
             grid = t.Grid;
             const Vector filter = &field == &surface && options.Indirect ? parameters.Filter : Vector{};
             if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && sun.SameSource(t.Sky))
@@ -357,7 +359,7 @@ namespace graphics::rt
             const auto dispatch = [&](Stage stage, const Inputs& inputs)
             {
                 const auto set = frame.Bind(pass, stage, inputs);
-                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
+                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, false, options.ShareRays && trace != Stage::Scattering));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
                 vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
                 const bool filtered = diffuse && trace != Stage::Scattering;
@@ -414,6 +416,7 @@ namespace graphics::rt
             pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));
         if (air)
             integrate(*air, Stage::Scattering);
+        return diffuse ? &surface->Light[surface->Index ^ 1] : nullptr;
     }
 
     void Renderer::DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask)

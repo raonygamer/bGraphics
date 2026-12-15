@@ -21,7 +21,7 @@ uint2 surfaceKey(float3 origin, float3 normal, float width)
     return uint2(index & 0x3fffff, tag & 0xfffff000);
 }
 
-float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays)
+float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays, float sharedRay)
 {
     float3 origin = rayOrigin(position, normal, depth);
 
@@ -31,7 +31,7 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
     // surfaces accumulate independent rays until the filtered signal settles.
     const float width = min(0.025, Settings.x * 0.032);
     if (2 * depth * Size.z < width * Viewport.w * abs(ProjectionXY.y))
-        return openShare(position, normal, depth, seed, first, rays);
+        return openShare(position, normal, depth, seed, first, rays, sharedRay);
     uint2 key = surfaceKey(origin + (noise - normal * dot(normal, noise)) * width, normal, width);
     uint before;
     InterlockedOr(Samples[0][key.x], 0, before);
@@ -43,7 +43,7 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
 #endif
     if (count < 60 && count + rays <= 63)
     {
-        open += uint(round(openShare(position, normal, depth, key, count, rays) * rays));
+        open += uint(round(openShare(position, normal, depth, key, count, rays, sharedRay) * rays));
         count += rays;
         uint observed;
         InterlockedCompareExchange(Samples[0][key.x], before, key.y | (count << 6) | open, observed);

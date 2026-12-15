@@ -43,7 +43,8 @@ namespace graphics::rt
         /// @param data Resident meshes and light fixtures.
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
-        void Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        /// @return Current diffuse history for compatible hemisphere samples.
+        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Adds in-scattered light after the last surface operation.
         /// @param pass Destination world attachments.
         /// @param frame Slot retaining the integrated volume.

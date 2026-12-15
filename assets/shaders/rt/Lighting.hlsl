@@ -45,9 +45,9 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
     return visible(hit, selected, max(.003, limit)) ? tint * total : 0;
 }
 
-float3 bounce(float3 origin, float3 direction, uint seed)
+float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
 {
-    RayDesc ray = { origin, .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
+    RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     while (query.Proceed())
@@ -57,11 +57,13 @@ float3 bounce(float3 origin, float3 direction, uint seed)
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
     {
+        distance = s_Horizon;
         if (direction.y <= 0)
             return 0;
         return Tint.rgb * (Tint.w * (.25 + .5 * direction.y));
     }
 
+    distance = query.CommittedRayT();
     if (query.CommittedRayT() > Filter.z)
         return 0;
     const uint unit = query.CommittedInstanceID();
@@ -327,7 +329,7 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, out float visibility, out float3 direct)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, out float visibility, out float3 direct, out float ageScale)
 {
     direct = 0;
     float3 gain = 0;
@@ -345,8 +347,18 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
             visibility -= Tint.w * .68 * fade;
         direct = nearby(origin, normal) * fade;
     }
+    ageScale = 1;
     if (traceBounce)
-        gain = bounce(origin, cosineDirection(normal, diffuseSample(cell, Trace.w)), hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w));
+    {
+        // Use the same origin and hemisphere as the full-resolution AO guide.
+        // Beyond the diffuse bias limit keep the independent, shorter offset.
+        float distance;
+        const float3 start = s_Share ? position + normal * min(.08, .01 + depth * .002) : origin;
+        gain = bounce(start, cosineDirection(normal, diffuseSample(cell, Trace.w)),
+                      hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w), distance);
+        if (s_Share && depth <= 35)
+            ageScale = distance <= asfloat(Options.z) ? -s_BounceScale : s_BounceScale;
+    }
     return min(gain, 4) * fade;
 }
 
@@ -400,7 +412,7 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
                 continue;
             const float2 kernel = 1 - abs(lattice - q);
             const float w = kernel.x * kernel.y;
-            const float4 sample = History.Load(int3(q, 0));
+            const float4 sample = diffuseHistory(History.Load(int3(q, 0)));
             total += w * float4(sample.rgb, abs(sample.w));
             second += w * prior.z;
             weight += w;
@@ -432,7 +444,7 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
     stationary = stationary && all(uint2(cell) == target);
 #endif
 #endif
-    return History.Load(int3(cell, 0));
+    return diffuseHistory(History.Load(int3(cell, 0)));
 }
 
 [numthreads(8, 8, 1)]
@@ -554,7 +566,8 @@ void main(uint3 id : SV_DispatchThreadID)
         }
     }
 #endif
-    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, visibility, direct) * lerp(.25, 1, trust);
+    float ageScale;
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, visibility, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)
     {
@@ -571,7 +584,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, weight) : visibility;
     Guide[id.xy] = float4(packNormal(normal), statistic, depth);
     const float3 filtered = Trace.y ? lerp(old.xyz, sample, weight) : min(direct, 4);
-    Light[id.xy] = float4(filtered, count);
+    Light[id.xy] = float4(filtered, count * ageScale);
 #ifdef PROBES
     if (reliable && count >= 4)
         publish(key, filtered, statistic);

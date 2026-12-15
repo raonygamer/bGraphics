@@ -43,7 +43,7 @@ float3 rayOrigin(float3 position, float3 normal, float depth)
 
 // The share of rays from a surface point that leave the occlusion radius without meeting the level. The
 // sequence is carried on from the given index, shifted differently for every seed.
-float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays)
+float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays, float sharedRay = -1)
 {
     RayDesc ray;
     ray.Origin = rayOrigin(position, normal, depth);
@@ -55,10 +55,10 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
     uint offset = 0;
     if (rays == 3)
         offset = min(2u, uint(randomPair(seed, first).x / (1 - .7548776662)));
-    float open = 0;
-    for (uint i = 0; i < rays; ++i)
+    float open = max(0, sharedRay);
+    for (uint i = uint(sharedRay >= 0); i < rays; ++i)
     {
-        const uint sample = rays == 3 ? (offset + 3 - i) % 3 : i;
+        const uint sample = rays == 3 && sharedRay < 0 ? (offset + 3 - i) % 3 : i;
         ray.Direction = cosineDirection(normal, randomPair(seed, first + sample));
         // Private to this invocation. Sequential inlined calls can share one
         // traversal stack. TraceRayInline initializes it afresh for every ray.

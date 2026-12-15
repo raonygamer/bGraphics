@@ -59,8 +59,9 @@ namespace graphics::rt
         /// @param stage Program to run.
         /// @param pass Target format and sample count.
         /// @param show Isolate the selected signal or instrument a compute dispatch.
+        /// @param share Specialize the diffuse and AO programs for sharing.
         /// @return A cached compute or full-screen pipeline.
-        VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false);
+        VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false, bool share = false);
         bool SupportsProbes = false;                     ///< Extra compute storage binding available on this device.
         VkDescriptorSetLayout Bindings = VK_NULL_HANDLE; ///< Descriptor layout common to the pass sequence.
         VkPipelineLayout Layout = VK_NULL_HANDLE;        ///< One set per invocation.
@@ -76,9 +77,9 @@ namespace graphics::rt
         /// @param show Show the visibility buffer directly.
         /// @return Full-screen triangle pipeline.
         VkPipeline Composite(Stage stage, const gpu::Pass& pass, bool show);
-        VkDevice owner;                                                                           ///< Device used for all creations.
-        std::filesystem::path directory;                                                          ///< SPIR-V directory.
-        std::map<std::tuple<Stage, bool, bool>, VkShaderModule> modules;                          ///< Shaders used by one or more pipelines.
-        std::map<std::tuple<Stage, VkFormat, VkSampleCountFlagBits, bool>, VkPipeline> pipelines; ///< Backend variations.
+        VkDevice owner;                                                                                 ///< Device used for all creations.
+        std::filesystem::path directory;                                                                ///< SPIR-V directory.
+        std::map<std::tuple<Stage, bool, bool>, VkShaderModule> modules;                                ///< Shaders used by one or more pipelines.
+        std::map<std::tuple<Stage, VkFormat, VkSampleCountFlagBits, bool, bool>, VkPipeline> pipelines; ///< Backend variations.
     };
 }

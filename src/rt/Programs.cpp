@@ -65,21 +65,24 @@ namespace graphics::rt
         return handle;
     }
 
-    VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool show)
+    VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool show, bool share)
     {
         const bool graphics = stage == Stage::Heatmap || stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView || stage >= Stage::Relight;
         const bool multi = pass.DepthSamples.View != VK_NULL_HANDLE;
         const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
-        auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, show }];
+        auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, show, share }];
         if (pipeline)
             return pipeline;
         if (graphics)
             pipeline = Composite(stage, pass, show);
         else
         {
+            constexpr VkSpecializationMapEntry entry = { 0, 0, sizeof(VkBool32) };
+            const VkBool32 shared = share;
+            const VkSpecializationInfo specialization = { 1, &entry, sizeof(shared), &shared };
             const VkComputePipelineCreateInfo info = {
                 .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = Load(stage, multi, show), .pName = "main" },
+                .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = Load(stage, multi, show), .pName = "main", .pSpecializationInfo = share ? &specialization : nullptr },
                 .layout = Layout,
             };
             gpu::Check(vkCreateComputePipelines(owner, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline), "vkCreateComputePipelines");

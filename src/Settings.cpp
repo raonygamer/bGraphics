@@ -101,6 +101,7 @@ namespace graphics
                 Row::Toggle("rt_light_shafts", label("bgraphics/rt_light_shafts", "LIGHT SHAFTS")),
                 Row::Toggle("rt_volumetric_lighting", label("bgraphics/rt_volumetric_lighting", "VOLUMETRIC LIGHTING")),
                 Row::Choice("rt_ao_rays", label("bgraphics/rt_ao_rays", "RAYS PER SAMPLE"), { "AUTO", "1", "2", "3", "4", "5", "6", "7", "8" }),
+                Row::Toggle("rt_share_rays", label("bgraphics/rt_share_rays", "SHARE GI RAYS")),
                 Row::Range("rt_bounce_distance", label("bgraphics/rt_bounce_distance", "BOUNCE DISTANCE"), 8, 2, 20, 2, " M"),
                 Row::Toggle("rt_svgf", label("bgraphics/rt_svgf", "SVGF"), true),
                 Row::Toggle("rt_filter_ao", label("bgraphics/rt_filter_ao", "AO FILTER"), true),
@@ -263,6 +264,7 @@ namespace graphics
         tuning->Add(page.MakeRow(Strength), 0);
         tuning->Add(page.MakeRow(Radius), 1);
         tuning->Add(page.MakeRow(HemisphereRays), 2);
+        tuning->Add(page.MakeRow(ShareRays), 3);
         auto effect = page.MakeRow(Occlusion);
         effect.SetDetails(std::move(tuning));
         auto tracing = std::make_shared<foundry::ui::options::OptionPage>();
@@ -358,6 +360,7 @@ namespace graphics
             .Shafts = page.IsEnabled(RayShafts),
             .Volume = page.IsEnabled(Volumetric),
             .Rays = static_cast<std::uint32_t>(page.Value(HemisphereRays)),
+            .ShareRays = page.IsEnabled(ShareRays),
             .Reach = static_cast<float>(page.Value(BounceDistance)),
             .SVGF = page.IsEnabled(SVGF),
             .FilterAO = page.IsEnabled(FilterAO),
@@ -445,6 +448,10 @@ namespace graphics
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
         if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+            return false;
+        if (row == ShareRays && (!page.IsEnabled(Occlusion) || !page.IsEnabled(Indirect) || page.Value(Quality) < 2 ||
+                                 page.Value(TracingMode) != int(rt::Mode::Cached) || !page.IsEnabled(SVGF) || !page.IsEnabled(FilterAO) || !page.IsEnabled(FilterGI) ||
+                                 (page.Value(Radius) == 4 && page.Value(BounceDistance) < 3)))
             return false;
         if (row == BounceDistance && !page.IsEnabled(Indirect))
             return false;

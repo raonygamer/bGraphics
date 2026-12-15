@@ -57,6 +57,7 @@ namespace graphics
         RayShafts,               ///< Directional scattering through visibility rays.
         Volumetric,              ///< Single scattering through the world.
         HemisphereRays,          ///< Occlusion queries per sample.
+        ShareRays,               ///< Share matching diffuse queries with ambient visibility.
         BounceDistance,          ///< Reach of indirect illumination.
         SVGF,                    ///< Variance-guided reconstruction.
         FilterAO,                ///< Denoise ambient occlusion.

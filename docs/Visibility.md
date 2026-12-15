@@ -94,6 +94,12 @@ In the second test, four-frame means of the central 1440×780 area of the displa
 
 For regression checks, switch between the three modes near a character, move the camera, change radius and quality, and stream between units 1 and 3 in Treneska and back. Watch contact areas, thin edges, exposed surfaces after an actor moves, foreground masking and the first frames after a unit swap. Repeat with FSR and multisampling and check validation during shutdown.
 
+## Sharing a diffuse ray
+
+Share GI Rays is optional in the AO submenu. High and Ultra sample AO at every pixel and diffuse lighting on a two-pixel lattice. A fresh cosine-weighted bounce on the same receiver can answer one AO query when the bounce limit covers the AO radius. Grass with an upward guide and distant surfaces beyond the common ray bias keep independent samples. The count still includes the shared sample. This works with both filters and Cached tracing.
+
+The sign of the scaled history age carries visibility for that frame only. Scaling by 256 is exact in binary16 for fresh ages in [1, 64]. Every history reader strips the marker before blending. No extra image or dispatch is required. The setting defaults off because the extra shader work outweighed the traversal savings on the RX 7600.
+
 ## Reusing filtered visibility
 
 Level and Cached reuse the final filtered signal after 16 frames of history. Each pixel checks its view depth, world normal and accumulated motion. Reprojection follows the nearest previous texel. Residual drift accumulates up to half a pixel and each texel change charges at least a sixteenth of a pixel to that budget. A surface change restarts sampling. The previous result is read before the variance pass reuses that work image. The history also distinguishes receivers in reach of animated instances. Cached keeps tracing moving actors live and rejects their history as soon as they leave the moving region. Receivers in reach of grass test their depth and normal each frame. Disconnected strips mark separate areas. After convergence, one eighth of those workgroups refresh their rays each frame. Direct and indirect lighting retain the swept wind bounds for one rotation and check whether a light path can reach them. Newly exposed surfaces and moving models still update immediately. Full remains the reference. All modes invalidate history on a discontinuity, a unit change or a change to quality, depth mapping, sample count, radius or tracing mode.

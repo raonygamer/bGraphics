@@ -130,6 +130,8 @@
     "bgraphics/rt_light_shafts/help": "Trace visible beams through openings and around obstacles.",
     "bgraphics/rt_volumetric_lighting": "VOLUMETRIC LIGHTING",
     "bgraphics/rt_volumetric_lighting/help": "Scatter light from lamps and fires through the air.",
+    "bgraphics/rt_share_rays": "SHARE GI RAYS",
+    "bgraphics/rt_share_rays/help": "Count matching GI rays toward AO. Uses Cached, High or Ultra and both filters. Fewer rays can still cost more on some GPUs.",
     "bgraphics/rt_ao_rays": "RAYS PER SAMPLE",
     "bgraphics/rt_ao_rays/help": "More rays reduce noise. Auto follows the quality preset.",
     "bgraphics/rt_bounce_distance": "BOUNCE DISTANCE",

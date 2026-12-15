@@ -106,6 +106,8 @@ namespace graphics::rt
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
         const bool occlusion = stage == Stage::Occlusion || stage == Stage::OcclusionMasked || stage == Stage::Cached;
+        if (stage == Stage::Cached && !inputs.Signal)
+            bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         if (occlusion && !inputs.Guides)
         {
             // With filtering off the guide is now an output. Satisfy the

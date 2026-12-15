@@ -3,6 +3,19 @@
 #include "Surface.hlsli"
 #ifdef STATIC_CACHE
 #include "Visibility.hlsli"
+Texture2D<float4> Bounce : register(t5);
+
+// Only the exact receiver of a ray traced this frame can reuse its answer.
+// Grass uses an upward-facing guide, unlike the geometric GI normal.
+float diffuseVisibility(uint2 pixel)
+{
+    if (!s_Share)
+        return -1;
+    if (any((pixel & 1u) != 1u) || (Stencil.Load(int3(pixel, 0)) & 0x50u) == 0x10u)
+        return -1;
+    const float age = Bounce.Load(int3(pixel >> 1, 0)).w;
+    return abs(age) >= s_BounceScale ? float(age > 0) : -1;
+}
 #endif
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guides : register(u1);
@@ -88,7 +101,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // Match the guide read by the temporal filter without an intervening dispatch.
     const float4 guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
     Guides[id.xy] = guide;
-    const float3 normal = normalize(guide.xyz);
+    const float3 normal = s_Share ? receiver : normalize(guide.xyz);
     uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
@@ -122,11 +135,12 @@ void main(uint3 id : SV_DispatchThreadID)
     // full-budget check through the workgroups to catch changes promptly.
     if (Options.y && Settings.w && rays > 1 && !moving && !refresh && ((phase + Sequence.x) & 7u))
         rays = budget(position, guide, rays);
+    const float sharedRay = diffuseVisibility(id.xy);
     float open;
     if (live)
-        open = openShare(position, normal, depth, id.xy, first, rays);
+        open = openShare(position, normal, depth, id.xy, first, rays, sharedRay);
     else
-        open = cachedShare(position, normal, depth, id.xy, first, rays);
+        open = cachedShare(position, normal, depth, id.xy, first, rays, sharedRay);
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif
