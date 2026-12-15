@@ -55,6 +55,7 @@ namespace graphics::rt
         static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
         static constexpr std::uint32_t LightingBytes = 320;   ///< Space for emitters and dynamic bounds.
         std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
+        std::shared_ptr<gpu::Image> Radiance;                 ///< Unfiltered specular signal referenced by pending commands.
         std::shared_ptr<ReflectionField> Reflections;         ///< Reflection hit records referenced by pending commands.
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.

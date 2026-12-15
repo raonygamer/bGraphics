@@ -139,6 +139,7 @@ namespace graphics::rt
             visibility.reset();
             world.reset();
             reflections.reset();
+            radiance.reset();
             surface.reset();
             air.reset();
             targets.reset();
@@ -258,6 +259,7 @@ namespace graphics::rt
             frame.Lights.reset();
             previousLights.clear();
             reflections.reset();
+            radiance.reset();
             surface.reset();
             air.reset();
         }

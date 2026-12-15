@@ -134,6 +134,8 @@
     "bgraphics/rt_reflections/help": "Traces glossy surfaces beyond the screen edges. A longer trace can reveal more scenery and costs more on complex surfaces.",
     "bgraphics/rt_reflection_strength": "STRENGTH",
     "bgraphics/rt_reflection_strength/help": "Adjusts how much reflected light mixes with the original surface. Reduce it if floors look polished or wet.",
+    "bgraphics/rt_reflection_roughness": "ROUGHNESS",
+    "bgraphics/rt_reflection_roughness/help": "Softens reflected detail with distance. Glossy floors scatter more light than polished models. Zero keeps mirror edges. Strength controls brightness separately.",
     "bgraphics/rt_reflection_distance": "DISTANCE",
     "bgraphics/rt_reflection_distance/help": "Limits how far a reflection ray can travel. Shorter traces save work but can lose distant reflected scenery.",
     "bgraphics/rt_global_illumination": "GLOBAL ILLUMINATION",

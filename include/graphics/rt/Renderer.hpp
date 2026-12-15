@@ -59,6 +59,9 @@ namespace graphics::rt
         scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling, zero outside jitter-aware tracing.
         scene::Camera::Vector reflectionEye = {};                      ///< Last candidate eye, including frames that bypassed the cache.
         scene::Camera::Vector reflectionAxis = {};                     ///< View direction at the last candidate frame.
+        std::shared_ptr<gpu::Image> radiance;                          ///< Per-sample specular radiance before roughness filtering.
+        VkExtent2D radianceSize = {};                                  ///< Size of the stacked sample planes.
+        bool radianceFailure = false;                                  ///< Avoid retrying a failed allocation at the same size.
         bool reflectionFailure = false;                                ///< Keep using direct rays after an allocation failure.
         std::shared_ptr<LightField> surface;                           ///< Direct and indirect lighting history.
         std::shared_ptr<LightField> air;                               ///< Scattering history.

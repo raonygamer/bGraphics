@@ -44,6 +44,7 @@ namespace graphics::rt
         bool Resample = false;           ///< Reuse local light candidates on dense receivers.
         bool Reflections = false;        ///< Trace opaque reflective materials.
         float ReflectionStrength = 1.f;  ///< Specular gain.
+        float ReflectionRoughness = .5f; ///< Spread of reflected radiance.
         float ReflectionDistance = 60.f; ///< Maximum specular path in metres.
         bool Indirect = false;           ///< Gather light bounced off nearby surfaces.
         bool Shafts = false;             ///< Trace directional beams.

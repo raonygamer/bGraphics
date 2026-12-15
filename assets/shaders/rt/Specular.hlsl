@@ -154,10 +154,10 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
 }
 #else
-#ifdef REUSE
-uint4 receiver(float4 position)
+#if defined(REUSE) || defined(ROUGH)
+uint4 receiver(float4 position, uint index, out uint signal)
 {
-    const uint index = 0;
+    signal = 0;
 #elif defined(MULTISAMPLED)
 float4 pixel(float4 position : SV_Position, uint index : SV_SampleIndex) : SV_Target
 {
@@ -203,20 +203,46 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         sample = intersection(origin, direction);
     else if (shifted)
         sample.x |= 0x80000000u;
-    return uint4(f32tof16(centre.z) | (uint(round(weight * 255)) << 15), orientation, sample);
 #else
-    return float4(radiance(origin, direction, index, intersection(origin, direction)), weight);
+    const uint2 sample = intersection(origin, direction);
+#endif
+#ifdef ROUGH
+    const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
+    const float3 colour = radiance(origin, direction, index, hit);
+    // BLACK has gloss classes and coverage, not a microfacet texture.
+    // Project the lobe at the virtual hit. Reflections tighten near contact.
+    const float path = hit.x ? asfloat(hit.x) : Specular.y;
+    const float spread = Specular.z * (rough ? .15 : lerp(.13, .085, coverage));
+    const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
+    const uint3 rgb = uint3(round(saturate(colour) * 127));
+    signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (uint(round(weight * 127)) << 21) |
+             (uint(round(min(radius * 4, 15))) << 28);
+#endif
+#ifdef REUSE
+    return uint4(f32tof16(centre.z) | (uint(round(weight * 255)) << 15), orientation, sample);
+#elif defined(ROUGH)
+    return 0;
+#else
+    return float4(radiance(origin, direction, index, sample), weight);
 #endif
 }
 
-#ifdef REUSE
+#ifdef ROUGH
+[[vk::image_format("r32ui")]] RWTexture2D<uint> Signal : register(u1);
+#endif
+#if defined(REUSE) || defined(ROUGH)
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= uint2(Viewport.zw)))
         return;
     const int2 p = int2(id.xy);
-    const uint4 record = receiver(float4(p + .5, 0, 1));
+    uint signal;
+    const uint4 record = receiver(float4(p + .5, 0, 1), id.z, signal);
+#ifdef ROUGH
+    Signal[p + int2(0, id.z * uint(Viewport.w))] = signal;
+#endif
+#ifdef REUSE
     if (!record.x)
     {
         Hits[p] = 0;
@@ -231,6 +257,7 @@ void main(uint3 id : SV_DispatchThreadID)
     Hits[p] = record.x | ((record.z >> 31) << 23) | ((range >> 12) << 24);
     Hits[p + planeOffset()] = record.y;
     Hits[p + 2 * planeOffset()] = (range << 20) | (code & 0xfffffu);
+#endif
 }
 #endif
 #endif

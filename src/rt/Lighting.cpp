@@ -34,7 +34,7 @@ namespace graphics::rt
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
             UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
             Vector Filter;                      ///< Diffuse age limits, bounce reach and reuse switch.
-            Vector Specular;                    ///< Specular strength, maximum path and diagnostic switch.
+            Vector Specular;                    ///< Strength, maximum path, roughness and valid hit history.
             Vector WindMinimum;                 ///< Earliest displaced vertex over one refresh cycle.
             Vector WindMaximum;                 ///< Opposite corner of the swept wind region.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
@@ -175,7 +175,7 @@ namespace graphics::rt
             std::copy_n(actors.Maximum.begin(), 3, current.Maximum.begin());
             current.Minimum[3] = 1;
         }
-        parameters.Specular = { options.ReflectionStrength, options.ReflectionDistance, float(options.View == Debug::Reflections), 0 };
+        parameters.Specular = { options.ReflectionStrength, options.ReflectionDistance, options.ReflectionRoughness, 0 };
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
         // A tile may last have seen grass eight frames ago. Include departed
         // strips until every phase can refresh its previous visibility.
@@ -316,6 +316,33 @@ namespace graphics::rt
             hits.Plants = actors.PlantRevision;
             hits.Distance = options.ReflectionDistance;
         }
+        // Pack one signal texel per sample. Reuse storage across frame slots
+        // under the same compute/fragment dependency as the other light fields.
+        const unsigned planes = pass.DepthSamples.View ? unsigned(pass.Samples) : 1;
+        const bool filterReflections = specular && options.ReflectionRoughness > 0 && full.height <= device.Properties.limits.maxImageDimension2D / planes;
+        if (!filterReflections || radianceSize.width != full.width || radianceSize.height != full.height * planes)
+        {
+            radiance.reset();
+            radianceFailure = false;
+            radianceSize = { full.width, full.height * planes };
+        }
+        if (filterReflections && !radiance && !radianceFailure)
+        {
+            try
+            {
+                auto image = std::make_shared<gpu::Image>();
+                image->Create(device, radianceSize, VK_FORMAT_R32_UINT);
+                const VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+                vkCmdPipelineBarrier(pass.Commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                radiance = std::move(image);
+            }
+            catch (const std::exception& error)
+            {
+                radianceFailure = true;
+                foundry::Logger::Warn("rt: reflection filter unavailable, keeping mirror rays, {}", error.what());
+            }
+        }
+        frame.Radiance = radiance;
         frame.Surface = surface;
         frame.Air = air;
         parameters.PreviousView = prior.WorldToView;
@@ -416,17 +443,23 @@ namespace graphics::rt
             const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
             integrate(*surface, surface->Reservoirs.Handle ? sampled : regular);
         }
-        if (frame.Reflections)
+        if (frame.Reflections || frame.Radiance)
         {
-            auto& hits = *frame.Reflections;
-            const auto* result = &hits.Hits[hits.Index];
-            const auto set = frame.Bind(pass, Stage::ReflectionRays, { .History = &hits.Hits[hits.Index ^ 1], .Output = result, .Mask = mask });
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ReflectionRays, pass));
+            auto* hits = frame.Reflections.get();
+            const auto* result = hits ? &hits->Hits[hits->Index] : nullptr;
+            const auto* history = hits ? &hits->Hits[hits->Index ^ 1] : nullptr;
+            const auto* signal = frame.Radiance.get();
+            const auto stage = !signal ? Stage::ReflectionRays : hits ? Stage::RoughCached
+                                                                      : Stage::RoughRays;
+            const auto set = frame.Bind(pass, stage, { .History = history, .Output = result, .Mask = mask, .Second = signal });
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-            vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, 1);
+            vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, planes);
             Order(pass.Commands, Compute, Fragment);
-            pass.Draw(programs.Get(Stage::ReflectionResolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::ReflectionResolve, { .History = result, .Mask = mask }));
-            hits.Index ^= 1;
+            const auto resolve = signal ? Stage::RoughResolve : Stage::ReflectionResolve;
+            pass.Draw(programs.Get(resolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, resolve, { .History = signal ? signal : result, .Mask = mask }));
+            if (hits)
+                hits->Index ^= 1;
         }
         else if (specular)
             pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));

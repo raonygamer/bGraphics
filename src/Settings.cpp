@@ -102,6 +102,7 @@ namespace graphics
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
                 Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS")),
                 Row::Range("rt_reflection_strength", label("bgraphics/rt_reflection_strength", "STRENGTH"), 100, 10, 150, 10, "%"),
+                Row::Range("rt_reflection_roughness", label("bgraphics/rt_reflection_roughness", "ROUGHNESS"), 50, 0, 100, 10, "%"),
                 Row::Range("rt_reflection_distance", label("bgraphics/rt_reflection_distance", "DISTANCE"), 60, 10, 120, 10, " M"),
                 Row::Toggle("rt_global_illumination", label("bgraphics/rt_global_illumination", "GLOBAL ILLUMINATION")),
                 Row::Toggle("rt_light_shafts", label("bgraphics/rt_light_shafts", "LIGHT SHAFTS")),
@@ -299,7 +300,8 @@ namespace graphics
         auto specular = std::make_shared<foundry::ui::options::OptionPage>();
         specular->Title = reflections.GetLabel();
         specular->Add(page.MakeRow(ReflectionStrength), 0);
-        specular->Add(page.MakeRow(ReflectionDistance), 1);
+        specular->Add(page.MakeRow(ReflectionRoughness), 1);
+        specular->Add(page.MakeRow(ReflectionDistance), 2);
         reflections.SetDetails(std::move(specular));
         tracing->Add(std::move(reflections), 35);
         tracing->Add(page.MakeRow(Volumetric), 40);
@@ -374,6 +376,7 @@ namespace graphics
             .Resample = page.IsEnabled(ResampleLights),
             .Reflections = page.IsEnabled(RayReflections),
             .ReflectionStrength = .01f * page.Value(ReflectionStrength),
+            .ReflectionRoughness = .01f * page.Value(ReflectionRoughness),
             .ReflectionDistance = static_cast<float>(page.Value(ReflectionDistance)),
             .Indirect = page.IsEnabled(Indirect),
             .Shafts = page.IsEnabled(RayShafts),
@@ -469,7 +472,7 @@ namespace graphics
             return false;
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
-        if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+        if ((row == ReflectionStrength || row == ReflectionRoughness || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
             return false;
         if (row == OriginalLighting && (page.Value(DebugView) || (!page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect))))
             return false;

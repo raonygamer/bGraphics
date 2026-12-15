@@ -58,6 +58,7 @@ namespace graphics
         ResampleLights,          ///< Use reservoir resampling for overlapping fixed lights.
         RayReflections,          ///< Reflect opaque environment-mapped surfaces.
         ReflectionStrength,      ///< Weight of the traced specular response.
+        ReflectionRoughness,     ///< Scale the material reflection lobe.
         ReflectionDistance,      ///< Maximum specular path in metres.
         Indirect,                ///< Diffuse interreflection.
         RayShafts,               ///< Directional scattering through visibility rays.

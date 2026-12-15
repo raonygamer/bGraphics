@@ -35,12 +35,15 @@ namespace graphics::rt
         Denoise,           ///< Variance-guided diffuse light filter.
         DenoiseWide,       ///< Dilated second pass and direct visibility resolve.
         Penumbra,          ///< Filter sky visibility without the GI denoiser.
+        RoughRays,         ///< Trace and shade the incident specular signal.
+        RoughCached,       ///< Reproject or trace and shade for the rough resolve.
         ReflectionRays,    ///< Reproject or trace single-sample intersections.
         Relight,           ///< Apply opaque lighting.
         RelightMasked,     ///< Apply lighting outside the foreground.
         Haze,              ///< Add single scattering.
         HazeMasked,        ///< Add scattering outside the foreground.
         Specular,          ///< Trace image reflections on glossy receivers.
+        RoughResolve,      ///< Filter the specular signal before blending.
         ReflectionResolve, ///< Shade the current hit with current lighting.
         Fullscreen         ///< Full-screen triangle.
     };
