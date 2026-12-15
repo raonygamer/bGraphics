@@ -214,8 +214,12 @@ namespace graphics::scene
         casters.clear();
         for (const auto& slot : world->Slots)
             CaptureCasters(slot, fires);
-        if (changed || casters != current.Casters)
+        // Both buffers can stay resident across a handover. Publish the new
+        // lighting selection without rebuilding the acceleration structures.
+        if (changed || mission != current.LevelID || world->Unit != current.Unit || casters != current.Casters)
         {
+            current.LevelID = mission;
+            current.Unit = world->Unit;
             current.Casters.swap(casters);
             published.store(std::make_shared<Geometry>(current));
         }
@@ -235,6 +239,8 @@ namespace graphics::scene
     {
         resident = {};
         shapes = {};
+        current.LevelID = UINT8_MAX;
+        current.Unit = 0;
         current.Units = {};
         current.Casters.clear();
         current.Lights.clear();

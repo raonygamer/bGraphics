@@ -10,6 +10,35 @@ namespace graphics::raster
     {
         using Vector = Lighting::Vector; ///< Position or direction.
 
+        /// @param azimuth Degrees from world +X towards +Z.
+        /// @param elevation Degrees above the horizon towards +Y.
+        /// @return Unit vector towards the distant light.
+        Vector Direction(float azimuth, float elevation)
+        {
+            constexpr float Radians = std::numbers::pi_v<float> / 180;
+            const float a = azimuth * Radians, e = elevation * Radians;
+            return { std::cos(e) * std::cos(a), std::sin(e), std::cos(e) * std::sin(a), 0 };
+        }
+
+        /// Indexed by disc level and zero-based unit. Zero leaves the existing sky resolver in charge.
+        /// @note The estimates in docs/lighting/directions.json combine baked shadow boundaries, sky meshes and shafts.
+        const Vector Fitted[9][7] = {
+            { Direction(30, 35) },                                                                                          // Veblensk
+            { Direction(132, 33), Direction(138, 32), Direction(145, 40), Direction(150, 45), Direction(173, 36) },         // Treneska
+            {},                                                                                                             // Unused
+            { Direction(172, 37), Direction(230, 23), Direction(252, 28), {}, Direction(252, 20) },                         // Naszran Foundry
+            { Direction(262, 30) },                                                                                         // Tivliz
+            { Direction(164, 20), Direction(158, 31), Direction(163, 18), {}, Direction(122, 45), {}, Direction(179, 50) }, // Naszran Town
+            { Direction(120, 35), {}, Direction(120, 35), {}, Direction(120, 35), {}, Direction(120, 35) },                 // Vratska
+            { Direction(301, 22), Direction(301, 22), Direction(301, 22) },                                                 // Graznei
+            { Direction(72, 48), {}, Direction(152, 35) },                                                                  // Spetriniv
+        };
+
+        /// Daytime irradiance and intensity.
+        constexpr Vector Day = { 1, .85f, .60f, .4f };
+        /// Moonlight irradiance and intensity.
+        constexpr Vector Night = { .55f, .70f, 1, .12f };
+
         /// @param a First vector.
         /// @param b Second vector.
         /// @return Spatial dot product.
@@ -64,11 +93,21 @@ namespace graphics::raster
     {
         // A step changes the direction to a finite billboard, even while
         // the same sun or moon lights both views.
-        return Centre == previous.Centre && Tint == previous.Tint;
+        return Centre == previous.Centre && Tint == previous.Tint && (Centre || Direction == previous.Direction);
     }
 
     Lighting::Sun Lighting::Resolve(const scene::Camera& camera, const scene::Geometry* geometry)
     {
+        if (geometry && geometry->LevelID < std::size(Fitted) && geometry->Unit > 0 && unsigned(geometry->Unit) <= std::size(Fitted[0]))
+        {
+            const auto& direction = Fitted[geometry->LevelID][geometry->Unit - 1];
+            if (direction != Vector{})
+            {
+                // Treneska and Dockyard have moon meshes in their outdoor units.
+                const bool moon = geometry->LevelID == 1 || geometry->LevelID == 6;
+                return { direction, moon ? Night : Day, moon, std::nullopt };
+            }
+        }
         const auto& origin = camera.ViewToWorld[3];
         constexpr float Azimuth = -141.34f * std::numbers::pi_v<float> / 180;
         constexpr float Elevation = 51.325f * std::numbers::pi_v<float> / 180;
@@ -97,7 +136,7 @@ namespace graphics::raster
                     }
                 }
             }
-        return { sun, moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f }, moon, centre };
+        return { sun, moon ? Night : Day, moon, centre };
     }
 
     Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry)

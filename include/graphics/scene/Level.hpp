@@ -20,6 +20,8 @@ namespace graphics::scene
         std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
         std::vector<Emitter> Lights;                      ///< Static light tree shared by shader passes.
         std::vector<RigidPart> Casters;                   ///< Active parts of burning props, including those outside the camera.
+        std::uint8_t LevelID = UINT8_MAX;                 ///< Mission owning the active unit, including registered levels.
+        std::int32_t Unit = 0;                            ///< One-based gameplay unit, independent of the preloaded neighbour.
         std::uint64_t Revision = 0;                       ///< Changes only as units stream in or out.
     };
 

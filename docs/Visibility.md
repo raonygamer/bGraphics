@@ -127,7 +127,9 @@ The indirect history stores mean RGB, sample count and the second moment of lumi
 
 ### Camera motion at Vratska Dockyard
 
-The sky disc has a world position. Its direction from the camera changes as the player walks, and even a turn can change the last bits of the reconstructed eye position. The surface and air passes compare the disc centre and radiance when validating history. They still trace with the current direction. Selecting another disc, losing the billboard or changing the radiance invalidates history. Reprojection checks each receiver independently.
+The active gameplay unit selects a fixed sun or moon direction where the [lighting study](lighting/README.md) supplies an estimate. Preloading a neighbouring unit leaves that direction unchanged. When gameplay crosses the boundary, the renderer updates the light even if both meshes remain resident. The surface and air passes invalidate history when the direction or radiance changes.
+
+Where there is no estimate, the renderer uses the nearest loaded sky disc. The direction to a disc can change as the camera moves, so history follows its world centre and radiance. If no disc is available, a fixed outdoor direction applies. Reprojection checks each receiver independently.
 
 In unit 1, face the pipe and crates from (47.6, 4.55, 162) at heading −1.43 radians and zero pitch. In a diagnostic sweep the former exact direction comparison discarded history on all 187 frames with lateral motion and on 29 of 69 frames with rotation alone. The other history checks passed on all 256 frames.
 

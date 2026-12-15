@@ -172,5 +172,29 @@ int main()
     moved.Depth[1] *= 2;
     if (sample.SampleShift(moved, Lens, Lens) != Camera::Vector{})
         return 30;
+    // A preloaded moon cannot steer a fitted source. Switch with the
+    // gameplay unit, even if the resident mesh revision has not changed.
+    geometry.LevelID = 1;
+    geometry.Unit = 1;
+    const auto first = Lighting::Resolve(*camera, &geometry);
+    const auto secondView = Lighting::Resolve(moved, &geometry);
+    if (!first.Moon || first.Centre || first.Direction != secondView.Direction || !first.SameSource(secondView) || first.Tint != sky.Tint)
+        return 31;
+    geometry.Unit = 2;
+    if (first.SameSource(Lighting::Resolve(*camera, &geometry)))
+        return 32;
+    geometry.LevelID = 8;
+    geometry.Unit = 1;
+    const auto gulag = Lighting::Resolve(*camera, &geometry);
+    if (gulag.Moon || gulag.Centre || std::abs(gulag.Direction[0] - .206773f) > .00001f || std::abs(gulag.Direction[1] - .743145f) > .00001f || std::abs(gulag.Direction[2] - .636381f) > .00001f)
+        return 33;
+    geometry.Unit = 2;
+    if (!Lighting::Resolve(*camera, &geometry).SameSource(sky))
+        return 34;
+    geometry.Unit = 1;
+    geometry.LevelID = 9;
+    geometry.Units = {};
+    if (!Lighting::Resolve(*camera, &geometry).SameSource(Lighting::Resolve(*camera, nullptr)))
+        return 35;
     return 0;
 }

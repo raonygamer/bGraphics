@@ -42,7 +42,7 @@ namespace graphics::raster
             Vector Direction;                           ///< World direction towards the disc.
             Vector Tint;                                ///< Colour and radiance.
             bool Moon;                                  ///< Night sky.
-            std::optional<std::array<float, 3>> Centre; ///< World position of the selected disc, absent for the fallback sky.
+            std::optional<std::array<float, 3>> Centre; ///< World position for a finite emitter, absent for directional light.
 
             /// @param previous Sky emitter before the camera moved.
             /// @return Whether both views share the same source and radiance.
@@ -51,7 +51,7 @@ namespace graphics::raster
 
         /// @param camera Scene transform.
         /// @param geometry Units in view, when available.
-        /// @return The nearest celestial emitter, falling back to the original outdoor lighting.
+        /// @return The active unit’s fitted light, then a resident disc or the outdoor fallback.
         static Sun Resolve(const scene::Camera& camera, const scene::Geometry* geometry);
 
         /// @param camera Scene transform.
