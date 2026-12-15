@@ -7,6 +7,7 @@
 namespace graphics::rt
 {
     Submission::Submission(const RayDevice& device, Programs& programs) :
+        rayDevice(device),
         owner(device.Handle),
         stride(std::max<VkDeviceSize>(256, device.Properties.limits.minUniformBufferOffsetAlignment))
     {
@@ -16,7 +17,7 @@ namespace graphics::rt
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 * MaxSets } };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLER, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 10 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 * MaxSets } };
         const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
         gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
         std::array<VkDescriptorSetLayout, MaxSets> layouts;
@@ -61,7 +62,7 @@ namespace graphics::rt
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
         const auto set = sets.at(index + (index == wavelet ? step : iterations));
-        std::array<VkWriteDescriptorSet, 19> updates = {};
+        std::array<VkWriteDescriptorSet, 21> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
         {
@@ -126,7 +127,7 @@ namespace graphics::rt
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
         const VkDescriptorBufferInfo probes = { inputs.Probes, 0, VK_WHOLE_SIZE };
         if (inputs.Probes)
-            bind(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &probes;
+            bind(20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &probes;
         const bool surface = inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
@@ -152,20 +153,37 @@ namespace graphics::rt
                 entry.pBufferInfo = streams.data() + 2 * i;
             }
         }
+        std::array<VkDescriptorImageInfo, 3> masks = {};
+        VkDescriptorImageInfo sampler = {};
         std::array<VkDescriptorBufferInfo, 3> coverage = {};
         if (occlusion || stage == Stage::Refine || stage == Stage::RefineMasked || stage == Stage::DebugView || surface || stage == Stage::Scattering)
         {
             const auto& units = Geometry->Units;
             const auto fallback = (units[0] ? units[0] : units[1])->Indices.Handle;
+            VkImageView atlas = VK_NULL_HANDLE;
             for (unsigned i = 0; i < coverage.size(); ++i)
             {
-                VkBuffer buffer = VK_NULL_HANDLE;
+                const Foliage* leaves = nullptr;
                 if (i < units.size() && units[i])
-                    buffer = units[i]->Leaves.Data.Handle;
+                    leaves = &units[i]->Leaves;
                 else if (i == units.size() && Combined && Models)
-                    buffer = Models->GetCoverage();
-                coverage[i] = { buffer ? buffer : fallback, 0, VK_WHOLE_SIZE };
+                    leaves = &Models->GetCoverage();
+                coverage[i] = { leaves && leaves->Data.Handle ? leaves->Data.Handle : fallback, 0, VK_WHOLE_SIZE };
+                if (leaves && leaves->Atlas.GetView())
+                    atlas = masks[i].imageView = leaves->Atlas.GetView();
             }
+            // Empty slots must be valid even on devices without partially bound descriptors.
+            for (auto& info : masks)
+            {
+                if (!info.imageView)
+                    info.imageView = atlas ? atlas : resolved.imageView;
+                info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+            auto& imagesEntry = bind(18, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+            imagesEntry.descriptorCount = masks.size();
+            imagesEntry.pImageInfo = masks.data();
+            sampler.sampler = atlas ? rayDevice.Linear : rayDevice.Nearest;
+            bind(19, VK_DESCRIPTOR_TYPE_SAMPLER).pImageInfo = &sampler;
             auto& entry = bind(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
             entry.descriptorCount = coverage.size();
             entry.pBufferInfo = coverage.data();

@@ -68,6 +68,25 @@ namespace graphics::rt
             if ((supported.optimalTilingFeatures & Needed) != Needed)
                 throw std::runtime_error("Missing half-float signal storage");
         }
+        VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        gpu::Check(vkCreateSampler(Handle, &sampler, nullptr, &Nearest), "vkCreateSampler");
+        VkFormatProperties opacity = {};
+        vkGetPhysicalDeviceFormatProperties(pass.PhysicalDevice, VK_FORMAT_R8_UNORM, &opacity);
+        constexpr auto Features = VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if ((opacity.optimalTilingFeatures & Features) == Features)
+        {
+            sampler.minFilter = sampler.magFilter = VK_FILTER_LINEAR;
+            sampler.addressModeU = sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sampler.unnormalizedCoordinates = VK_TRUE;
+            if (vkCreateSampler(Handle, &sampler, nullptr, &Linear) != VK_SUCCESS)
+                Linear = VK_NULL_HANDLE;
+        }
+    }
+
+    RayDevice::~RayDevice()
+    {
+        vkDestroySampler(Handle, Linear, nullptr);
+        vkDestroySampler(Handle, Nearest, nullptr);
     }
 
     Acceleration::~Acceleration()
@@ -168,7 +187,7 @@ namespace graphics::rt
         if (Data.Size < bytes)
         {
             gpu::Buffer next;
-            next.Create(device, layout ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            next.Create(device, layout ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
             Data.Swap(next);
             uploaded = 0;
         }
@@ -177,8 +196,10 @@ namespace graphics::rt
         if (!layout || layout != uploaded)
         {
             auto* faces = static_cast<std::uint32_t*>(Data.Mapping);
-            for (const auto& patch : leaves.Draws)
+            const auto atlas = device.Linear ? Atlas.Upload(device, commands, Data.Handle, alphaOffset, leaves) : std::span<const std::uint32_t>();
+            for (std::size_t index = 0; index < leaves.Draws.size(); ++index)
             {
+                const auto& patch = leaves.Draws[index];
                 for (unsigned i = patch.First; i < patch.First + patch.Count; i += 3)
                 {
                     auto* face = faces + (i / 3) * 9;
@@ -190,7 +211,7 @@ namespace graphics::rt
                         opacity |= (vertex.Colour >> 24) << (8 * j);
                     }
                     face[6] = opacity;
-                    face[7] = alphaOffset + patch.Offset;
+                    face[7] = atlas.empty() ? alphaOffset + patch.Offset : atlas[index];
                     face[8] = patch.Width | (patch.Height << 12);
                 }
             }

@@ -10,18 +10,20 @@ namespace graphics::rt
     {
         const auto& limits = device.Properties.limits;
         SupportsProbes = limits.maxPerStageDescriptorStorageBuffers >= 9 && limits.maxDescriptorSetStorageBuffers >= 9;
-        std::array<VkDescriptorSetLayoutBinding, 19> entries = {};
+        std::array<VkDescriptorSetLayoutBinding, 21> entries = {};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
             auto& entry = entries[i];
             entry.binding = i;
-            entry.descriptorCount = i == 15 ? 3 : (i == 13 || i == 14 ? 2 : 1);
-            entry.stageFlags = i == 18 ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+            entry.descriptorCount = (i == 15 || i == 18) ? 3 : (i == 13 || i == 14 ? 2 : 1);
+            entry.stageFlags = i == 20 ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             if (i < 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             else if (i == 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-            else if (i < 11)
+            else if (i == 19)
+                entry.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+            else if (i < 11 || i == 18)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             else if (i < 13 || i == 16)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;

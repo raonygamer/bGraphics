@@ -15,8 +15,8 @@ namespace graphics::rt
         /// @param world Level acceleration shared with the static path.
         /// @param models Current world-space triangle list.
         void Build(VkCommandBuffer commands, const std::shared_ptr<World>& world, const scene::Actors& models);
-        /// @return Candidate data for the wind-displaced instance, or null when absent.
-        VkBuffer GetCoverage() const noexcept;
+        /// @return Candidate data for the wind-displaced instance.
+        const Foliage& GetCoverage() const noexcept;
 
         /// @return Current combined acceleration structure.
         VkAccelerationStructureKHR GetScene() const noexcept;

@@ -62,6 +62,7 @@ namespace graphics::rt
 
     private:
         static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + 4; ///< Four extra wavelet iterations.
+        const RayDevice& rayDevice;                                                                 ///< Device samplers shared by all slots.
         VkDevice owner;                                                                             ///< Renderer device.
         VkDescriptorPool pool = VK_NULL_HANDLE;                                                     ///< All sets allocated once.
         std::array<VkDescriptorSet, MaxSets> sets = {};                                             ///< One per operation.

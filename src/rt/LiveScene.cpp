@@ -52,9 +52,9 @@ namespace graphics::rt
         level = world;
     }
 
-    VkBuffer LiveScene::GetCoverage() const noexcept
+    const Foliage& LiveScene::GetCoverage() const noexcept
     {
-        return plants.Data.Handle;
+        return plants;
     }
 
     VkAccelerationStructureKHR LiveScene::GetScene() const noexcept

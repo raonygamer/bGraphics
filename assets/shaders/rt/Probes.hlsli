@@ -9,7 +9,7 @@ struct Probe
     uint rg;
     uint blueMoment;
 };
-RWStructuredBuffer<Probe> Probes : register(u7);
+RWStructuredBuffer<Probe> Probes : register(u9);
 static const uint s_Bank = 1u << 19;
 
 // Quantize the normal and the plane separately. Two sides of a thin wall
