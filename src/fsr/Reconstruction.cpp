@@ -138,15 +138,18 @@ namespace graphics::fsr
             Programs.Run(Pass, "fsr3upscaler_luma_pyramid", pyramidGroups, { { 8, h.Luma[i].View }, { 9, h.Farthest.View }, { 36, h.Counter.View }, { 37, h.Exposure.View }, { 43, h.Mips[5] }, { 44, h.FarMip.View } }, uniform, pyramid);
             Programs.Run(Pass, "fsr3upscaler_shading_change_pyramid", pyramidGroups, { { 8, h.Luma[i].View }, { 9, h.Luma[previous].View }, { 10, h.Flow[0].View }, { 11, h.Exposure.View }, { 36, h.Counter.View }, { 37, h.Mips[0] }, { 38, h.Mips[1] }, { 39, h.Mips[2] }, { 40, h.Mips[3] }, { 41, h.Mips[4] }, { 42, h.Mips[5] } }, uniform, pyramid);
             Programs.Run(Pass, "fsr3upscaler_shading_change", Groups({ input.width / 2, input.height / 2 }), { { 8, h.Pyramid.View }, { 36, h.Shading.View } }, uniform);
-            Programs.Run(Pass, "fsr3upscaler_prepare_reactivity", sourceGroups, { { 8, h.Nearest.View }, { 9, h.Flow[0].View }, { 10, h.Dilated.View }, { 11, h.Empty.View }, { 12, h.Empty.View }, { 13, h.Accumulation[previous].View }, { 14, h.Shading.View }, { 15, h.Luma[i].View }, { 16, h.Exposure.View }, { 36, h.Masks.View }, { 37, h.Locks.View }, { 38, h.Accumulation[i].View } }, uniform);
-            Programs.Run(Pass, "fsr3upscaler_luma_instability", sourceGroups, { { 8, h.Exposure.View }, { 9, h.Masks.View }, { 10, h.Flow[0].View }, { 12, h.LumaHistory[previous].View }, { 14, h.Luma[i].View }, { 36, h.LumaHistory[i].View }, { 37, h.Instability.View } }, uniform);
-            Programs.Run(Pass, sharpen ? "fsr3upscaler_accumulate" : "fsr3upscaler_accumulate_direct", outputGroups, { { 8, h.Exposure.View }, { 9, h.Masks.View }, { 10, h.Flow[0].View }, { 11, h.Colour[previous].View }, { 13, h.FarMip.View }, { 15, h.Instability.View }, { 16, Source, ReadOnly }, { 36, h.Colour[i].View }, { 37, h.Picture.View }, { 38, h.Locks.View } }, uniform);
+            Programs.Run(Pass, h.Compact ? "fsr3upscaler_prepare_reactivity_compact" : "fsr3upscaler_prepare_reactivity", sourceGroups, { { 8, h.Nearest.View }, { 9, h.Flow[0].View }, { 10, h.Dilated.View }, { 11, h.Empty.View }, { 12, h.Empty.View }, { 13, h.Accumulation[previous].View }, { 14, h.Shading.View }, { 15, h.Luma[i].View }, { 16, h.Exposure.View }, { 36, h.Masks.View }, { 37, h.Locks.View }, { 38, h.Accumulation[i].View } }, uniform);
+            Programs.Run(Pass, h.Compact ? "fsr3upscaler_luma_instability_compact" : "fsr3upscaler_luma_instability", sourceGroups, { { 8, h.Exposure.View }, { 9, h.Masks.View }, { 10, h.Flow[0].View }, { 12, h.LumaHistory[previous].View }, { 14, h.Luma[i].View }, { 36, h.LumaHistory[i].View }, { 37, h.Instability.View } }, uniform);
+            const auto accumulate = h.Compact ? "fsr3upscaler_accumulate_compact" : "fsr3upscaler_accumulate";
+            const auto direct = h.Compact ? "fsr3upscaler_accumulate_compact_direct" : "fsr3upscaler_accumulate_direct";
+            Programs.Run(Pass, sharpen ? accumulate : direct, outputGroups, { { 8, h.Exposure.View }, { 9, h.Masks.View }, { 10, h.Flow[0].View }, { 11, h.Colour[previous].View }, { 13, h.FarMip.View }, { 15, h.Instability.View }, { 16, Source, ReadOnly }, { 36, h.Colour[i].View }, { 37, h.Picture.View }, { 38, h.Locks.View } }, uniform);
         }
         if (sharpen)
         {
             const float strength = std::exp2(-2.f * (1.f - Sharpness));
             const std::uint32_t rcas[] = { std::bit_cast<std::uint32_t>(strength), 0, 0, 0 };
-            Programs.Run(Pass, h.Major == 2 ? "fsr2_rcas" : "fsr3upscaler_rcas", Groups(output, 16), { { 8, h.Exposure.View }, { 9, h.Colour[i].View }, { 36, h.Picture.View } }, uniform, Programs.Write(Bytes(rcas)));
+            const auto third = h.Compact ? "fsr3upscaler_rcas_compact" : "fsr3upscaler_rcas";
+            Programs.Run(Pass, h.Major == 2 ? "fsr2_rcas" : third, Groups(output, 16), { { 8, h.Exposure.View }, { 9, h.Colour[i].View }, { 36, h.Picture.View } }, uniform, Programs.Write(Bytes(rcas)));
         }
         Programs.Present(Pass, "Picture", h.Picture.View);
     }

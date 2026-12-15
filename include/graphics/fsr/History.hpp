@@ -15,11 +15,11 @@ namespace graphics::fsr
     {
     public:
         /// @param device Active graphics device.
-        /// @param commands Recording scope for initialization.
+        /// @param pass Device capabilities and recording scope for initialization.
         /// @param source Raster size.
         /// @param output Resolved size.
         /// @param version FidelityFX major version.
-        History(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D source, VkExtent2D output, int version);
+        History(const gpu::Device& device, const gpu::Pass& pass, VkExtent2D source, VkExtent2D output, int version);
         /// Releases the single-level views before their parent image.
         ~History();
         /// @param source Current raster dimensions.
@@ -35,6 +35,8 @@ namespace graphics::fsr
         const VkExtent2D Input;                   ///< Raster dimensions.
         const VkExtent2D Output;                  ///< Reconstructed dimensions.
         const int Major;                          ///< Provider owning the history.
+        const bool Compact;                       ///< FSR 3 uses formatless storage instructions with 16-bit images.
+        const VkFormat PictureFormat;             ///< Shared by reconstruction and frame generation.
         std::uint64_t Last = UINT64_MAX;          ///< Previous renderer frame.
         std::uint32_t Age = 0;                    ///< Frames since a cut.
         float Delta = 0;                          ///< Time used by this resolve in seconds.

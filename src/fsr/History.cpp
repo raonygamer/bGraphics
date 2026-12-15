@@ -13,6 +13,25 @@ namespace graphics::fsr
         constexpr VkFormat Pair = VK_FORMAT_R32G32_SFLOAT;                                                       ///< Two-channel storage.
         constexpr VkFormat Vector = VK_FORMAT_R32G32B32A32_SFLOAT;                                               ///< Four-channel storage.
 
+        /// @param physical Adapter whose storage features bRunner enables.
+        /// @return Whether the FSR 3 shaders can write compact history and read new locks.
+        bool SupportsCompactHistory(VkPhysicalDevice physical)
+        {
+            VkPhysicalDeviceFeatures features = {};
+            vkGetPhysicalDeviceFeatures(physical, &features);
+            if (!features.shaderStorageImageExtendedFormats || !features.shaderStorageImageReadWithoutFormat || !features.shaderStorageImageWriteWithoutFormat)
+                return false;
+            constexpr auto Required = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+            for (const auto format : { VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT })
+            {
+                VkFormatProperties properties = {};
+                vkGetPhysicalDeviceFormatProperties(physical, format, &properties);
+                if ((properties.optimalTilingFeatures & Required) != Required)
+                    return false;
+            }
+            return true;
+        }
+
         /// @param commands Open frame.
         /// @param image Allocated signal.
         /// @param value Initialization value in the format of the image.
@@ -23,12 +42,16 @@ namespace graphics::fsr
         }
     }
 
-    History::History(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D source, VkExtent2D output, int version) :
+    History::History(const gpu::Device& device, const gpu::Pass& pass, VkExtent2D source, VkExtent2D output, int version) :
         Input(source),
         Output(output),
-        Major(version)
+        Major(version),
+        Compact(Major == 3 && SupportsCompactHistory(pass.PhysicalDevice)),
+        PictureFormat(Major == 4 || Compact ? VK_FORMAT_R16G16B16A16_SFLOAT : Vector)
     {
+        const auto commands = pass.Commands;
         const bool third = Major == 3;
+        const auto signal = Compact ? VK_FORMAT_R16_SFLOAT : Scalar;
         constexpr VkExtent2D Single = { 1, 1 };
         const VkExtent2D half = { source.width / 2, source.height / 2 };
         std::array<VkImageMemoryBarrier, 32> barriers = {};
@@ -47,26 +70,25 @@ namespace graphics::fsr
         };
         make(Velocity, Input, Pair);
         make(Depth, Input, Scalar);
+        make(Picture, Output, PictureFormat);
         if (Major == 4)
         {
-            make(Picture, Output, VK_FORMAT_R16G16B16A16_SFLOAT);
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
             return;
         }
-        make(Picture, Output, Vector);
         make(Counter, Single, VK_FORMAT_R32_UINT);
         make(Pyramid, half, third ? Pair : Scalar, 6);
         make(Exposure, Single, third ? Vector : Pair);
         make(Empty, Single, Scalar);
         make(Nearest, Input, VK_FORMAT_R32_UINT);
         make(Dilated, Input, Scalar);
-        make(Masks, Input, third ? Vector : Pair);
-        make(Locks, Output, Scalar);
+        make(Masks, Input, third ? PictureFormat : Pair);
+        make(Locks, Output, signal);
         for (int index = 0; index < 2; ++index)
         {
-            make(Colour[index], Output, Vector);
-            make(Accumulation[index], third ? Input : Output, third ? Scalar : Pair);
-            make(LumaHistory[index], third ? Input : Output, Vector);
+            make(Colour[index], Output, PictureFormat);
+            make(Accumulation[index], third ? Input : Output, third ? signal : Pair);
+            make(LumaHistory[index], third ? Input : Output, PictureFormat);
             if (third || index == 0)
                 make(Luma[index], Input, Scalar);
             if (!third || index == 0)
@@ -77,7 +99,7 @@ namespace graphics::fsr
             make(Farthest, Input, Scalar);
             make(FarMip, half, Scalar);
             make(Shading, half, Scalar);
-            make(Instability, Input, Scalar);
+            make(Instability, Input, signal);
         }
         else
             make(Prepared, Input, Vector);

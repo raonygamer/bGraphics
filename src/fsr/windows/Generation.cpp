@@ -72,7 +72,7 @@ namespace graphics::fsr::windows
         const auto& h = *signals;
         VkFormat format = VK_FORMAT_UNDEFINED;
         if (!frame.HDR10)
-            format = h.Major == 4 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R32G32B32A32_SFLOAT;
+            format = h.PictureFormat;
         if (effect && hudless != format)
         {
             if (active)

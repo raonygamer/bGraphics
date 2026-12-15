@@ -55,7 +55,7 @@ namespace graphics::fsr
             return false;
         if (!history || !history->Fits(input, size, selected.Major))
         {
-            history = std::make_shared<History>(device, output->Commands, input, size, selected.Major);
+            history = std::make_shared<History>(device, *output, input, size, selected.Major);
             foundry::Logger::Info("fsr: FSR {} {}x{} to {}x{}", selected.Major, input.width, input.height, size.width, size.height);
         }
         frames.at(output->Slot) = history;

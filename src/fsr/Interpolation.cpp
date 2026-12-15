@@ -44,7 +44,7 @@ namespace graphics::fsr
         make(prior, { 2304, 1 }, VK_FORMAT_R32_SFLOAT);
         make(divergence, { 3, 1 }, VK_FORMAT_R32_UINT);
         make(change, { 3, 1 }, VK_FORMAT_R32_UINT);
-        make(previous, display, major == 4 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R32G32B32A32_SFLOAT);
+        make(previous, display, source.PictureFormat);
         make(distortion, { 1, 1 }, VK_FORMAT_R32G32_SFLOAT);
         make(depth, input, VK_FORMAT_R32_SFLOAT);
         make(velocity, input, VK_FORMAT_R32G32_SFLOAT);
