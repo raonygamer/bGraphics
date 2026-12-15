@@ -108,7 +108,7 @@
     "bgraphics/tile/help": "Splits large textures into smaller pieces for the model. Reduce the tile size if generation runs out of GPU memory.",
     "bgraphics/threads": "COMPRESSION THREADS",
     "bgraphics/threads/help": "Limits the number of CPU workers compressing generated textures. Lower values leave more CPU time for the game.",
-    "bgraphics/ray_tracing/help": "Surprisingly lightweight ray tracing implementation using BLAS, TLAS, and hardware-accelerated BVH traversal to reconstruct the game's lighting without relying on its original baked lightmaps.\nRequirements\n- Vulkan 1.1 or newer with compute and SPIR-V 1.4.\n- Ray queries and acceleration structures.\n- Buffer device addresses.\n- Extended storage image formats.",
+    "bgraphics/ray_tracing/help": "Uses BLAS, TLAS and hardware BVH traversal to light the scene without baked lightmaps.\nRequires Vulkan 1.1+ with compute, SPIR-V 1.4, ray queries, acceleration structures, buffer device addresses and extended storage image formats.",
     "bgraphics/quality/help": "Sets how closely the renderer samples surfaces and shafts. Higher presets also increase automatic AO quality and GPU cost.",
     "bgraphics/rt_ambient_occlusion": "AMBIENT OCCLUSION",
     "bgraphics/rt_ambient_occlusion/help": "Traces short rays around each surface to darken corners, seams and contact points. It can detect obstacles outside the view.",
