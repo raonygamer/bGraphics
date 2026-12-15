@@ -21,10 +21,11 @@ namespace graphics::visibility
         using foundry::GPointer;
         using foundry::game::CodeSite;
 
-        /// Queries comparing measured distances in XMM0 with mesh, object and ground thresholds.
-        /// @note The US LOD loop compares XMM0 after the LEA, so it is scaled once per search.
+        /// The mesh search sees XMM0 after recording true distance and honouring manual detail.
+        constexpr CodeSite Mesh = { 0x001C8427, "8D 4C 87 24 EB 03 8D 49 00 0F 2F 01" };
+
+        /// Queries comparing measured distances in XMM0 with object and ground thresholds.
         constexpr CodeSite Distances[] = {
-            { 0x001C8427, "8D 4C 87 24 EB 03 8D 49 00 0F 2F 01" },
             { 0x001CA677, "0F 2F 05 ? ? ? ? 76 25 8B 13 8B CB FF 52 68" },
             { 0x001D0FB1, "0F 2F 05 ? ? ? ? 76 25 8B 03 8B CB FF 50 68" },
             { 0x001CA942, "0F 2F 05 ? ? ? ? 0F 87 F7 00 00 00 8B 83" },
@@ -92,7 +93,7 @@ namespace graphics::visibility
     Visibility::Visibility(const foundry::ModContext& context) :
         hooks(context.Hooks)
     {
-        constexpr CodeSite Other[] = { Squared, Props, Character, Fade, Cover, Lists };
+        constexpr CodeSite Other[] = { Squared, Props, Mesh, Character, Fade, Cover, Lists };
         const foundry::game::CodeSearch code(*context.Runner.Machine);
         supported = Present(code, "draw distances", Distances) && Present(code, "draw limits", Limits) && Present(code, "visibility", Other);
     }
@@ -102,13 +103,30 @@ namespace graphics::visibility
         return supported;
     }
 
-    void Visibility::SetDistance(unsigned multiplier)
+    void Visibility::SetDistance(unsigned multiplier, bool fullDetail)
     {
-        if (!supported || multiplier == reach.load(std::memory_order_relaxed))
+        if (!supported)
             return;
+        if (!detailInstalled && (fullDetail || multiplier > 1))
+            InstallDetail();
+        detail.store(fullDetail ? 0.f : 1.f / float(multiplier), std::memory_order_relaxed);
         if (!installed && multiplier > 1)
             Install();
         reach.store(multiplier, std::memory_order_relaxed);
+    }
+
+    void Visibility::InstallDetail()
+    {
+        const auto select = [this](const CodeSite& site, unsigned lane)
+        {
+            hooks.HookInstruction(site.Address, [this, lane](InstructionContext& cpu)
+            {
+                cpu.GetXMM(lane).F32[0] *= detail.load(std::memory_order_relaxed);
+            });
+        };
+        select(Mesh, 0);
+        select(Character, 1);
+        detailInstalled = true;
     }
 
     void Visibility::Install()
@@ -134,7 +152,6 @@ namespace graphics::visibility
             scale(site, 0, false, true);
         scale(Squared, 0, true, false);
         scale(Props, 2, true, true);
-        scale(Character, 1, false, false);
         hooks.HookInstruction(Fade.Address, [this](InstructionContext& cpu)
         {
             if (reach.load(std::memory_order_relaxed) > 1)

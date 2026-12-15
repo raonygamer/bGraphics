@@ -93,6 +93,7 @@ namespace graphics
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
+                Row::Toggle("rt_model_lods", label("bgraphics/rt_model_lods", "MODEL LODS")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
@@ -274,6 +275,7 @@ namespace graphics
         tracing->Add(page.MakeRow(Quality), 2);
         tracing->Add(page.MakeRow(TracingMode), 3);
         tracing->Add(page.MakeRow(JitterCache), 4);
+        tracing->Add(page.MakeRow(ModelLODs), 5);
         tracing->Add(std::move(effect), 10);
         auto shadows = page.MakeRow(RayShadows);
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
@@ -400,7 +402,7 @@ namespace graphics
         filter.Configure(shaders && page.IsEnabled(SMAA), shaders && page.IsEnabled(Foreground));
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
-        visibility.SetDistance(shaders ? Distances[page.Value(Distance)] : 1);
+        visibility.SetDistance(shaders ? Distances[page.Value(Distance)] : 1, rays.Active() && effects.Available() && !page.IsEnabled(ModelLODs));
         constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
         constexpr std::uint32_t Workers[] = { 0, 1, 2, 4, 8 };
         Filtering.store(static_cast<std::uint8_t>(1u << (shaders ? page.Value(Anisotropy) : 0)), std::memory_order_relaxed);
@@ -458,6 +460,8 @@ namespace graphics
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
         if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+            return false;
+        if (row == ModelLODs && !visibility.IsSupported())
             return false;
         if (row == JitterCache && (!effects.CanReconstruct() || !page.Value(Upscaler) || page.Value(TracingMode) == int(rt::Mode::Full)))
             return false;
