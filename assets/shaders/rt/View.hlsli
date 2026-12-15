@@ -9,6 +9,7 @@ cbuffer View : register(b0)
     uint4 Options;
     float4 SampleShift; // previous minus current ray at unit depth, w set only for jitter on a fixed view
     uint2 IndexOffsets; // byte offset of each unit triangle list
+    float2 Jitter; // displacement of the projected scene in render pixels
 };
 
 // the view space step that gains one unit of view depth through a pixel

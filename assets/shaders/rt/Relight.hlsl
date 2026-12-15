@@ -15,7 +15,12 @@ float4 resolveLight(float2 pixel, float z)
 #ifndef VOLUME
     const float3 receiver = viewRay(pixel) * z;
 #endif
-    const float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+    float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+#ifndef VOLUME
+    // Visibility rays are centred on the unjittered receiver plane.
+    if (Trace.x)
+        uv -= Jitter / Grid.z;
+#endif
     const int2 base = int2(floor(uv + .5));
     const float2 f = uv - base;
     float4 sum = 0;

@@ -364,19 +364,32 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     if (traceDirect)
     {
+        // The cache lives on an unjittered lattice. Intersect the centre ray
+        // with this receiver so a refresh samples the same side of a shadow
+        // edge regardless of the current FSR phase. Keep the actual sampled
+        // depth for history rejection, bounce rays and disocclusions.
+        float3 receiver = origin;
+        if (any(Jitter))
+        {
+            const float3 centre = worldDirection(viewRay(samplePixel(cell) + Jitter));
+            const float facing = dot(normal, centre);
+            const float z = dot(normal, position - cameraPosition()) / min(facing, -.001);
+            if (facing < -.05 && abs(z - depth) < .005 + depth * .01)
+                receiver += cameraPosition() + centre * z - position;
+        }
 #ifdef MIXED
         if (!traceSun)
             visibility = Direct[cell].w;
         else
 #endif
-        if (!visible(origin, Sun.xyz, s_Horizon))
+        if (!visible(receiver, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
 #ifdef RESAMPLE
         if (!exact)
-            direct = resampled(cell, position, origin, normal) * fade;
+            direct = resampled(cell, position, receiver, normal) * fade;
         else
 #endif
-            direct = nearby(origin, normal) * fade;
+            direct = nearby(receiver, normal) * fade;
     }
     ageScale = 1;
     if (traceBounce)
