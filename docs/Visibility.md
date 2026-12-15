@@ -12,7 +12,7 @@ Open **Ray Tracing → Debug View** with Ambient Occlusion on. The views instrum
 | AO Alpha Tests | Cutout candidates tested, on the same logarithmic scale. |
 | AO Cache Hit | Fraction of the estimate reused. Red means all new rays, green means full reuse, including a settled screen sample. An accumulating world cell shows the previous sample count divided by the updated count. |
 | AO Rejection | Blue means settled and green means reprojected, brighter with stronger support. Grey marks reset, magenta outside the previous view, red depth mismatch, yellow normal mismatch and cyan missing or incompatible motion history. When multiple taps fail the colour shows the furthest test reached. |
-| AO Rays | Actual query count after reuse and adaptive budgets. Black, blue, green, yellow and red denote zero through four or more rays. |
+| AO Rays | Actual query count after reuse and adaptive budgets, including short queries to recover surface normals. Black, blue, green, yellow and red denote zero through four or more rays. |
 
 Cache and rejection views require the AO denoiser. Compare Full with Cached at the same camera angle. A turn or a unit change can expose new surfaces immediately.
 
@@ -280,6 +280,7 @@ The two 16-byte records per receiver cost 15.8 MiB at 960×540. Unavailable buff
 
 ### Regression routes
 
+* In Naszran Town, put the free camera at (−13, 2.794, −142) with zero pitch and a heading of 0.262 radians. Use FSR 3 Quality and High AO. Watch the pale ground between the grass and the churchyard stones with the camera still, then pan to 0.418 radians. Check for dark specks that repeat with the jitter pattern. Compare the Occlusion view with the final picture and repeat on Medium to exercise full-resolution refinement.
 * In Vratska Dockyard, switch through Level, Full and Cached at the first railing. Change Ultra to Low, switch SVGF off and back on, and toggle each effect. In unit 2 start at (67.39, 5.07, 31.73) facing 3.06 radians. The nearby pipe and floor are useful for checking the near plane.
 * In Naszran Foundry, compare the reflected image to the world at (200.8, 20.2, −8.43), then enter unit 2. At (−54, −5.3, 219), rotate and translate separately to test the transition between reuse and direct tracing. The camera crosses a railing on the wider translation.
 * In Spetriniv Gulag, use the gate in unit 1 and the stairs in unit 2. Turn in front of the bars, check the reflections diagnostic, then compare Low and Ultra with 2× MSAA.

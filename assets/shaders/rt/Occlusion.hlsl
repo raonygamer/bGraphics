@@ -101,30 +101,32 @@ void main(uint3 id : SV_DispatchThreadID)
     Metrics[id.xy] = -1;
 #endif
     const float2 pixel = texelPixel(id.xy);
-    const float stored = storedDepth(int2(pixel), 0);
-    if (isSky(stored))
+    float depth;
+    if (!occlusionDepth(pixel, depth))
     {
         Guides[id.xy] = 0;
         Signal[id.xy] = float2(1, -2);
         return;
     }
-    const float depth = viewDepth(stored);
     float trust;
-    const float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
+    float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
+    const float3 position = worldPosition(pixel, depth);
+    bool recovered = false;
+    [branch]
+    if (trust < 1)
+    {
+        recovered = recoverNormal(position, depth, receiver);
+        if (recovered)
+            trust = 1;
+    }
     // Match the guide read by the temporal filter without an intervening dispatch.
     const float4 guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
     Guides[id.xy] = guide;
     const float3 normal = s_Share ? receiver : normalize(guide.xyz);
     uint rays = uint(Settings.z);
-    const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
     bool live = false, moving = false, refresh = false;
 #ifdef STATIC_CACHE
-    if (Stencil.Load(int3(int2(pixel), 0)) & 0xa0u)
-    {
-        Signal[id.xy] = float2(1, -2);
-        return;
-    }
     const float3 origin = rayOrigin(position, normal, depth);
     live = nearModel(origin, 0);
     moving = nearModel(origin, 1024);
@@ -138,7 +140,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (!moving && !refresh && settled(id.xy, position, depth, guide, source, travel))
     {
 #ifdef METRICS
-        Metrics[id.xy] = float2(0, Options.x == 7 ? 1 : 0);
+        Metrics[id.xy] = float2(queries, Options.x == 7 ? 1 : 0);
 #endif
         Signal[id.xy] = float2(Filtered.Load(int3(source, 0)).x, (any(source != int2(id.xy)) ? 2 : 1) + travel);
         return;
@@ -148,7 +150,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // full-budget check through the workgroups to catch changes promptly.
     if (Options.y && Settings.w && rays > 1 && !moving && !refresh && ((phase + Sequence.x) & 7u))
         rays = budget(position, guide, rays);
-    const float sharedRay = diffuseVisibility(id.xy);
+    const float sharedRay = recovered ? -1 : diffuseVisibility(id.xy);
     float open;
     if (live)
         open = openShare(position, normal, depth, id.xy, first, rays, sharedRay);
@@ -157,8 +159,6 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif
-    // For a thin silhouette the hemisphere faces the camera. Its visible
-    // surroundings still occlude it even if neither tangent was recovered.
 #ifdef METRICS
     Metrics[id.xy] = float2(queries, Options.x == 7 ? reuse : float(candidates));
 #endif

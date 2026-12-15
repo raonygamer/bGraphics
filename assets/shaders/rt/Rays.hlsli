@@ -3,6 +3,7 @@
 #include "Effect.hlsli"
 
 #include "Coverage.hlsli"
+#include "Mesh.hlsli"
 
 RaytracingAccelerationStructure Scene : register(t0);
 
@@ -11,6 +12,30 @@ RaytracingAccelerationStructure Scene : register(t0);
 static uint queries, candidates;
 static float reuse;
 #endif
+
+// When adjacent samples see different surfaces, a camera-facing hemisphere
+// can point into the very floor that produced the depth sample. Intersect
+// only a short segment around that sample. Alpha cards and moving instances
+// have no corresponding triangle in the opaque unit streams.
+bool recoverNormal(float3 position, float depth, inout float3 normal)
+{
+    const float3 direction = normalize(position - cameraPosition());
+    const float span = .002 + .0005 * depth;
+    RayDesc ray = { position - span * direction, 0, direction, 2 * span };
+    static RayQuery<RAY_FLAG_CULL_NON_OPAQUE> query;
+#ifdef METRICS
+    ++queries;
+#endif
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
+    while (query.Proceed()) {}
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return false;
+    const uint unit = query.CommittedInstanceID();
+    if (unit >= 2)
+        return false;
+    normal = faceNormal(unit, query.CommittedPrimitiveIndex(), direction);
+    return true;
+}
 
 uint hash(uint value)
 {

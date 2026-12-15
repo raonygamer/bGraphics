@@ -146,20 +146,18 @@ namespace graphics::rt
             entry.descriptorCount = 2;
             entry.pBufferInfo = streams.data();
         }
-        else if (stage == Stage::DebugView || surface)
+        if (stage == Stage::DebugView || surface || occlusion || stage == Stage::Refine || stage == Stage::RefineMasked)
         {
+            // The AO cache already uses binding 13. A single stream per unit
+            // keeps the same geometry accessible to every tracing mode.
             for (unsigned i = 0; i < 2; ++i)
             {
                 const auto& unit = Geometry->Units[i] ? Geometry->Units[i] : Geometry->Units[i ^ 1];
-                streams[i] = { unit->Positions.Handle, 0, VK_WHOLE_SIZE };
-                streams[i + 2] = { unit->Indices.Handle, 0, VK_WHOLE_SIZE };
+                streams[i + 2] = { unit->Data.Handle, 0, VK_WHOLE_SIZE };
             }
-            for (unsigned i = 0; i < 2; ++i)
-            {
-                auto& entry = bind(13 + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-                entry.descriptorCount = 2;
-                entry.pBufferInfo = streams.data() + 2 * i;
-            }
+            auto& entry = bind(14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            entry.descriptorCount = 2;
+            entry.pBufferInfo = streams.data() + 2;
         }
         std::array<VkDescriptorImageInfo, 3> masks = {};
         VkDescriptorImageInfo sampler = {};
@@ -167,7 +165,7 @@ namespace graphics::rt
         if (occlusion || stage == Stage::Refine || stage == Stage::RefineMasked || stage == Stage::DebugView || surface || stage == Stage::Scattering)
         {
             const auto& units = Geometry->Units;
-            const auto fallback = (units[0] ? units[0] : units[1])->Indices.Handle;
+            const auto fallback = (units[0] ? units[0] : units[1])->Data.Handle;
             VkImageView atlas = VK_NULL_HANDLE;
             for (unsigned i = 0; i < coverage.size(); ++i)
             {
@@ -199,7 +197,7 @@ namespace graphics::rt
         VkDescriptorBufferInfo lights = {};
         if (surface || stage == Stage::Scattering)
         {
-            lights = { Lights->Get() ? Lights->Get() : (Geometry->Units[0] ? Geometry->Units[0] : Geometry->Units[1])->Indices.Handle, 0, VK_WHOLE_SIZE };
+            lights = { Lights->Get() ? Lights->Get() : (Geometry->Units[0] ? Geometry->Units[0] : Geometry->Units[1])->Data.Handle, 0, VK_WHOLE_SIZE };
             bind(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &lights;
         }
         vkUpdateDescriptorSets(owner, count, updates.data(), 0, nullptr);

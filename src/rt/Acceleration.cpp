@@ -36,14 +36,22 @@ namespace graphics::rt
 
         /// @param device Current device.
         /// @param output Storage shared by tracing and geometry visualization.
-        /// @param suffix Optional one-word-per-triangle material stream after the index list.
         /// @param bytes Data uploaded once at unit entry.
-        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> suffix = {})
+        /// @param indices Optional triangle list following the vertices.
+        /// @param colours Optional material stream following the indices.
+        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, std::span<const std::byte> colours = {})
         {
-            output.Create(device, bytes.size() + suffix.size(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
-            std::memcpy(output.Mapping, bytes.data(), bytes.size());
-            if (!suffix.empty())
-                std::memcpy(static_cast<std::byte*>(output.Mapping) + bytes.size(), suffix.data(), suffix.size());
+            const auto size = bytes.size() + indices.size() + colours.size();
+            if (size > device.Properties.limits.maxStorageBufferRange)
+                throw std::runtime_error("Geometry stream exceeds storage buffer range");
+            output.Create(device, size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            auto* next = static_cast<std::byte*>(output.Mapping);
+            for (auto stream : { bytes, indices, colours })
+                if (!stream.empty())
+                {
+                    std::memcpy(next, stream.data(), stream.size());
+                    next += stream.size();
+                }
         }
     }
 
@@ -269,9 +277,10 @@ namespace graphics::rt
                 Units[i] = std::make_shared<Unit>(device);
                 auto& unit = *Units[i];
                 unit.Source = mesh;
-                Upload(device, unit.Positions, std::as_bytes(std::span(mesh->Positions)));
-                Upload(device, unit.Indices, std::as_bytes(std::span(mesh->Indices)), std::as_bytes(std::span(mesh->Reflectance)));
-                unit.Triangles.BuildTriangles(commands, unit.Positions.Address, std::uint32_t(mesh->Positions.size()), unit.Indices.Address, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
+                const auto positions = std::as_bytes(std::span(mesh->Positions));
+                Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), std::as_bytes(std::span(mesh->Reflectance)));
+                unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
+                unit.Triangles.BuildTriangles(commands, unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
                 if (!mesh->Cutouts.Indices.empty())
                     unit.Leaves.Build(device, commands, mesh->Cutouts, scratch.emplace_back());
             }

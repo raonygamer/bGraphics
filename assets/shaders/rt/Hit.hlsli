@@ -119,15 +119,11 @@ void material(uint unit, uint primitive, float3 direction, out float3 normal, ou
     albedo = .38;
     if (unit < 2)
     {
-        const uint first = primitive * 3;
-        const float3 a = vertexAt(unit, first);
-        normal = normalize(cross(vertexAt(unit, first + 1) - a, vertexAt(unit, first + 2) - a));
-        if (dot(normal, direction) > 0)
-            normal = -normal;
+        normal = faceNormal(unit, primitive, direction);
         const uint offset = unit == 0 ? Counts.z : Counts.w;
         if (offset > 0)
         {
-            const uint colour = unit == 0 ? Indices[0][offset + primitive] : Indices[1][offset + primitive];
+            const uint colour = meshWord(unit, offset + primitive);
             albedo = float3(colour >> 16, (colour >> 8) & 255, colour & 255) / 255;
         }
     }

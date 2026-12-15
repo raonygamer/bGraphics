@@ -31,10 +31,10 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     Refined[id.xy] = 0;
     const float2 pixel = Viewport.xy + id.xy + 0.5;
-    const float stored = storedDepth(int2(pixel), 0);
-    if (isSky(stored))
+    float depth;
+    if (!occlusionDepth(pixel, depth))
         return;
-    Surface surface = surfaceAt(pixel, viewDepth(stored));
+    Surface surface = surfaceAt(pixel, depth);
     float support;
     const float value = upsampled(surface, pixel, 0, support);
     if (support >= s_FullSupport)
@@ -42,6 +42,8 @@ void main(uint3 id : SV_DispatchThreadID)
         Refined[id.xy] = float4(value, surface.Depth, 0, 1);
         return;
     }
+    if (surface.Trust < 1)
+        recoverNormal(surface.Position, surface.Depth, surface.Normal);
     const float2 history = earlier(surface.Position);
     const uint rays = history.y > 0 ? s_Rays : s_FirstRays;
     const float open = openShare(surface.Position, surface.Normal, surface.Depth, id.xy, (Sequence.x % 1024) * s_FirstRays, rays);

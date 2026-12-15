@@ -5,8 +5,6 @@
 // where texels stand for several pixels: each pixel's openness, view depth, frames traced and 1
 Texture2D<float4> Refined : register(t6);
 
-static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which the effect leaves the haze alone
-
 float openness(float2 pixel, uint index, float depth)
 {
 #ifndef MULTISAMPLED

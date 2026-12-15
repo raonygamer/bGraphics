@@ -11,6 +11,7 @@ static const float s_FullSupport = 0.05; // the weight of matching texels from w
 struct Surface
 {
     float3 Position, Normal; // world space
+    float Trust;             // confidence in the normal derived from depth
     float Depth;             // view depth
 };
 
@@ -105,5 +106,6 @@ float upsampled(inout Surface surface, float2 pixel, uint index, out float suppo
         return blend;
     float trust;
     surface.Normal = receiverNormal(pixel, index, viewRay(pixel) * surface.Depth, trust);
+    surface.Trust = trust;
     return gather(surface, pixel, support);
 }

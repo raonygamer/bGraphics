@@ -107,8 +107,8 @@ namespace graphics::rt
         }
 
         std::weak_ptr<const scene::Mesh> Source; ///< Identity used for sharing unchanged units.
-        gpu::Buffer Positions;                   ///< Packed static vertex positions.
-        gpu::Buffer Indices;                     ///< Expanded triangle list.
+        gpu::Buffer Data;                        ///< XYZ positions, triangle indices and per-face reflectance.
+        std::uint32_t IndexOffset = 0;           ///< First index in bytes from the start of Data.
         Acceleration Triangles;                  ///< Opaque triangle acceleration.
         Foliage Leaves;                          ///< Material cutouts.
     };

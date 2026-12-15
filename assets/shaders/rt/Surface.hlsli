@@ -68,6 +68,20 @@ float3 surfaceNormal(float2 pixel, uint index, float3 centre, out float trust)
 Texture2D<uint> Stencil : register(t4);
 #endif
 
+static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which the effect leaves the haze alone
+
+// No AO signal or refinement is needed where the composite has zero weight.
+bool occlusionDepth(float2 pixel, out float depth)
+{
+    const float stored = storedDepth(int2(pixel), 0);
+    depth = isSky(stored) ? 0 : viewDepth(stored);
+#ifdef WORLD_MASK
+    if (Stencil.Load(int3(pixel, 0)) & 0xa0u)
+        return false;
+#endif
+    return depth > 0 && depth < s_FadeEnd;
+}
+
 float3 receiverNormal(float2 pixel, uint index, float3 centre, out float trust)
 {
 #ifdef WORLD_MASK

@@ -21,13 +21,7 @@ float4 shadeGeometry(RayDesc ray, uint unit, uint primitive)
         return float4(1, .5, .24, 1);
     if (unit > 2)
         return float4(.3, .8, .35, 1);
-    const uint first = primitive * 3;
-    const float3 a = vertexAt(unit, first);
-    const float3 b = vertexAt(unit, first + 1);
-    const float3 c = vertexAt(unit, first + 2);
-    float3 normal = normalize(cross(b - a, c - a));
-    if (dot(normal, ray.Direction) > 0)
-        normal = -normal;
+    const float3 normal = faceNormal(unit, primitive, ray.Direction);
     const float light = 0.7 + 0.3 * dot(normal, normalize(float3(0.4, 0.8, 0.3))); // no face is left black
     const float3 tint = unit ? float3(1, 0.85, 0.65) : float3(0.65, 0.85, 1); // by streaming slot
     return float4((normal * 0.25 + 0.75) * tint * light, 1);
