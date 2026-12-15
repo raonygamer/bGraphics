@@ -200,22 +200,44 @@ float3 stripLight(Emitter strip, float3 start, float3 direction, float distance)
     const float3 up = abs(axis.y) < .95 ? float3(0, 1, 0) : float3(1, 0, 0);
     const float3 vertical = normalize(up - dot(up, axis) * axis);
     const float3 horizontal = cross(vertical, axis);
-    float energy = 0;
-    for (uint i = 0; i < samples; ++i)
+
+    // Integrate the smooth profile first. A uniform subdivision can
+    // assign most of a beam to a single binary visibility test.
+    const uint steps = samples == 1 ? 1 : 5;
+    float3 moments = 0;
+    for (uint k = 0; k < steps; ++k)
     {
-        const float t = interval.x + span * ((i + .5) / samples);
+        const float x = (k + .5) / steps;
+        const float t = interval.x + span * x;
         const float depth = height + t * slope;
         const float fraction = saturate(depth / length);
         const float width = lerp(radii.x, radii.y, fraction);
         const float3 across = radial + tangent * t;
         const float edge = saturate(1 - dot(across, across) / (width * width));
+        const float weight = edge * edge * (1 - fraction) * saturate(span / (2 * width)) * exp(-.012 * t);
+        moments += weight * float3(1, x, x * x);
+    }
+    if (moments.x <= 0)
+        return 0;
+
+    // Three equally weighted positions centred on the mean have variance
+    // 2 * spread^2 / 3. With one sample the spread is zero at the midpoint.
+    const float mean = moments.y / moments.x;
+    const float spread = sqrt(1.5 * max(0, moments.z / moments.x - mean * mean));
+    float energy = 0;
+    for (uint i = 0; i < samples; ++i)
+    {
+        const float t = interval.x + span * saturate(mean + (float(i) - 1) * spread);
+        const float depth = height + t * slope;
+        const float width = lerp(radii.x, radii.y, saturate(depth / length));
+        const float3 across = radial + tangent * t;
         const float3 lens = samples == 1 ? 0 : strip.shape.z * ((float(i) - 1) * .68 * vertical + (i == 1 ? .7 : -.35) * horizontal);
         const float3 delta = axis * (depth - .12) + across * (1 - min(1, radii.x / width)) - lens;
         const float reach = sqrt(dot(delta, delta));
         if (depth <= .16 || visible(start + direction * t - delta, delta / max(.001, reach), max(.003, reach - .02)))
-            energy += edge * edge * (1 - fraction) * saturate(span / (2 * width)) * exp(-.012 * t);
+            energy += moments.x;
     }
-    return strip.colour.rgb * (energy / samples);
+    return strip.colour.rgb * (energy / (samples * steps));
 }
 
 float3 scattering(float3 start, float3 end)
