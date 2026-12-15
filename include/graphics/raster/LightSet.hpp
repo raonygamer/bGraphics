@@ -22,13 +22,13 @@ namespace graphics::raster
         /// @param point World position and range.
         /// @param tint Normalized RGB and strength.
         void Add(const Vector& point, const Vector& tint);
-        /// Lights one burst directly from its simulation age, including outside the camera.
-        /// @param origin World position of the effect.
-        /// @param name Fixed-width template name, without trailing padding.
-        /// @param age Seconds since playback began.
-        /// @note The level dictionaries also use EX_ for dust, glass and shrapnel.
-        /// Only fireball templates produce this light.
-        void AddExplosion(Vector origin, std::string_view name, float age);
+        /// Collects the same emitters from transient, attached and placed effects.
+        /// @param origin World pivot of the effect.
+        /// @param name Fixed-width template name, possibly padded after a null.
+        /// @param start Scheduled playback time in seconds.
+        /// @param time Current simulation time in seconds.
+        /// @return Whether the effect is lighting its surroundings.
+        bool AddEffect(Vector origin, std::string_view name, float start, float time);
         /// @param origin Base of a live flame effect.
         /// @param small Whether the template represents a small fire.
         /// @param time Simulation time in seconds, frozen with the game.

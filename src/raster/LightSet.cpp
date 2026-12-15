@@ -56,11 +56,23 @@ namespace graphics::raster
         Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } });
     }
 
-    void LightSet::AddExplosion(Vector origin, std::string_view name, float age)
+    bool LightSet::AddEffect(Vector origin, std::string_view name, float start, float time)
     {
-        if (!(age >= 0 && age < 1.5f) || !name.starts_with("EX_"))
-            return;
+        // The title registers the fireball, debris and follow-up fire
+        // together, each with its own scheduled start.
+        const float age = time - start;
+        if (!(age >= 0))
+            return false;
+        if (name.starts_with("FL_W_"))
+        {
+            AddFire(origin, name.starts_with("FL_W_FIR_S"), time);
+            return true;
+        }
+        if (age >= 1.5f || !name.starts_with("EX_"))
+            return false;
 
+        // EX_ also covers non-emissive debris such as glass and tyres.
+        name = name.substr(0, name.find('\0'));
         float scale = 1;
         if (name == "EX_G_HUGE" || name == "EX_G_HUGE3" || name == "EX_G_GASLRG" || name == "EX_G_BUILD03" || name == "EX_G_SMELT")
             scale = 1.5f;
@@ -68,8 +80,8 @@ namespace graphics::raster
             scale = 1.25f;
         else if (name == "EX_G_SMALL" || name == "EX_AMO_SMALL")
             scale = .7f;
-        else if (name != "EX_G_GRD" && name != "EX_G_GRF" && name != "EX_G_RPG" && name != "EX_G_MINE" && name != "EX_G_BARREL" && name != "EX_G_OXY")
-            return;
+        else if (name != "EX_G_GRD" && name != "EX_G_GRF" && name != "EX_G_RPG" && name != "EX_G_MINE" && name != "EX_G_BARREL" && name != "EX_G_BMETAL" && name != "EX_G_OXY")
+            return false;
 
         // Use the same clock that advances the effect. The range stays fixed
         // during decay so the shadow of a stationary object stays put.
@@ -87,6 +99,7 @@ namespace graphics::raster
         burst.Colour = { power, power * (.4f + .24f * fade), power * (.1f + .2f * fade), .52f * scale };
         burst.Cone[3] = scene::Emitter::Explosion;
         Insert(burst);
+        return true;
     }
 
     void LightSet::AddFire(Vector origin, bool small, float time)

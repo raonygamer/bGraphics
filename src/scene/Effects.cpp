@@ -66,19 +66,15 @@ namespace graphics::scene
             Foreground ///< Screen-relative geometry.
         };
 
-        /// @param effect Active effect owned by a loaded unit or an attachment.
+        /// @param effect Effect in any of the three live lists.
         /// @param lights Destination shared by raster and ray lighting.
         /// @param time Simulation clock shared by all emitters.
-        /// @return Whether the effect is a live fire.
-        bool CaptureFire(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
+        /// @return Whether the effect lights its parent object.
+        bool CaptureEffect(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
         {
             if (!effect.Definition)
                 return false;
-            const std::string_view name(effect.Definition.Get(), 12);
-            if (!name.starts_with("FL_W_"))
-                return false;
-            lights.AddFire(effect.Position, name.starts_with("FL_W_FIR_S"), time);
-            return true;
+            return lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time);
         }
 
         /// Collect world emitters before the title clips or rotates their individual sprites.
@@ -94,24 +90,21 @@ namespace graphics::scene
                     const auto slot = system.Playing[i];
                     if (slot >= system.Capacity)
                         continue;
-                    const auto& effect = system.Transient[slot];
-                    if (effect.Definition)
-                    {
-                        const std::string_view name(effect.Definition.Get(), 12);
-                        lights.AddExplosion(effect.Position, name.substr(0, name.find('\0')), time - effect.Start);
-                    }
+                    CaptureEffect(system.Transient[slot], lights, time);
                 }
+            // Vehicles and tanks keep their fireball on the object. Their
+            // transient entries can contain only debris and tyre effects.
             if (system.Active && system.Count <= system.Attached.size())
                 for (unsigned i = 0; i < system.Count; ++i)
                 {
                     const auto slot = system.Active[i];
-                    if (slot < system.Attached.size() && CaptureFire(system.Attached[slot], lights, time))
+                    if (slot < system.Attached.size() && CaptureEffect(system.Attached[slot], lights, time))
                         attachments.push_back(system.Attached[slot].Position);
                 }
             for (const auto& unit : system.Units)
                 if (unit.Instances)
                     for (unsigned i = 0; i < unit.Count; ++i)
-                        CaptureFire(unit.Instances[i].Effect, lights, time);
+                        CaptureEffect(unit.Instances[i].Effect, lights, time);
         }
     }
 

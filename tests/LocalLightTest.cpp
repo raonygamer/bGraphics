@@ -120,17 +120,17 @@ int main()
     // how many frames the camera saw. Ignore debris and inactive slots.
     lights.Sources.clear();
     const LightSet::Vector pivot = { 0, 0, 0, 1 };
-    lights.AddExplosion(pivot, "EX_G_GRD", -.01f);
-    lights.AddExplosion(pivot, "EX_G_GRD", 1.5f);
-    lights.AddExplosion(pivot, "EX_G_GRD", NAN);
-    lights.AddExplosion(pivot, "EX_G_SHRAPN2", .05f);
-    lights.AddExplosion(pivot, "EX_G_PAPER", .05f);
+    lights.AddEffect(pivot, "EX_G_GRD", 0, -.01f);
+    lights.AddEffect(pivot, "EX_G_GRD", 0, 1.5f);
+    lights.AddEffect(pivot, "EX_G_GRD", 0, NAN);
+    lights.AddEffect(pivot, "EX_G_SHRAPN2", 0, .05f);
+    lights.AddEffect(pivot, "EX_G_PAPER", 0, .05f);
     if (!lights.Sources.empty())
         return 43;
     const auto sample = [&](float age)
     {
         lights.Sources.clear();
-        lights.AddExplosion(pivot, "EX_G_GRD", age);
+        lights.AddEffect(pivot, "EX_G_GRD", 0, age);
         return lights.Sources.empty() ? graphics::scene::Emitter{} : first();
     };
     const auto flash = sample(0), expanded = sample(.075f), fading = sample(.345f);
@@ -146,11 +146,25 @@ int main()
     tracker.Reset();
     lights.Sources.clear();
     lights.AddFire(pivot, false, 0);
-    lights.AddExplosion(pivot, "EX_G_CAR", .075f);
+    lights.AddEffect(pivot, "EX_G_CAR", 0, .075f);
     lights.Add(pivot, { 1, .5f, .2f, 4 });
-    lights.AddExplosion({ 10, 0, 0, 1 }, "EX_G_BARREL", .075f);
+    lights.AddEffect({ 10, 0, 0, 1 }, "EX_G_BARREL", 0, .075f);
     if (lights.Sources.size() != 3 || lights.Sources[1].Cone[3] != graphics::scene::Emitter::Explosion || lights.Sources[2].Position[0] != 10)
         return 47;
+    lights.Sources.clear();
+
+    // Treneska queues the tank flash and fire at the same time, a second apart.
+    const std::string_view tank("EX_G_GAS\0xyz", 12);
+    if (!lights.AddEffect(pivot, tank, 18.7f, 18.75f) || lights.AddEffect(pivot, "FL_W_FIR_M10", 19.7f, 18.75f) || lights.AddEffect(pivot, "EX_G_TYRE", 18.7f, 18.75f))
+        return 48;
+    if (lights.Sources.size() != 1 || first().Cone[3] != graphics::scene::Emitter::Explosion || !lights.AddEffect(pivot, "FL_W_FIR_M10", 19.7f, 19.7f))
+        return 49;
+    for (const auto name : { "EX_G_VCLEVO5", "EX_G_CAR03", "EX_G_BMETAL" })
+    {
+        lights.Sources.clear();
+        if (!lights.AddEffect(pivot, name, 1, 1.075f) || lights.Sources.size() != 1 || first().Cone[3] != graphics::scene::Emitter::Explosion)
+            return 50;
+    }
     lights.Sources.clear();
 
     using graphics::scene::Fixture;
