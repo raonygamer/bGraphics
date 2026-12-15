@@ -122,6 +122,7 @@ namespace graphics::scene
         scene::Poses poses;                                   ///< Pose data retained across the two renderer queues.
         std::atomic<bool> actorsRequested = { false };        ///< Capture opaque models for ray queries.
         std::atomic<bool> motionRequested = { false };        ///< Capture animated draws for temporal reconstruction.
+        std::atomic<bool> reflections = { false };            ///< Tag glossy level surfaces during ray-traced reflections.
         std::atomic<bool> classify = { false };               ///< Collect stencil and fog for screen-space effects.
         struct Marker;
         /// Classifies depth-writing scene geometry on the GPU thread.

@@ -183,7 +183,7 @@ namespace graphics::rt
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
         if (options.Tracing != Mode::Cached)
             cacheFailed = false;
-        bool cached = mask && options.DenoiseAO() && options.View != Debug::Geometry && options.View != Debug::Alignment && options.Tracing == Mode::Cached && !cacheFailed;
+        bool cached = mask && options.View != Debug::Reflections && options.DenoiseAO() && options.View != Debug::Geometry && options.View != Debug::Alignment && options.Tracing == Mode::Cached && !cacheFailed;
         if (options.NeedsActors())
         {
             auto original = camera;
@@ -247,7 +247,17 @@ namespace graphics::rt
             return;
         }
         if (options.Lighting())
-            Illuminate(pass, info, frame, camera, options, data, lights, mask);
+        {
+            auto lighting = options;
+            if (options.View == Debug::Reflections)
+                lighting.Shadows = lighting.Indirect = lighting.Shafts = lighting.Volume = false;
+            Illuminate(pass, info, frame, camera, lighting, data, lights, mask);
+            if (options.View == Debug::Reflections)
+            {
+                targets.reset();
+                return;
+            }
+        }
         if (!options.Occlusion)
         {
             targets.reset();

@@ -50,7 +50,7 @@ namespace graphics::rt
         std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
         std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
         static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
-        static constexpr std::uint32_t LightingBytes = 272;   ///< Space for emitters and dynamic bounds.
+        static constexpr std::uint32_t LightingBytes = 288;   ///< Space for emitters and dynamic bounds.
         std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.

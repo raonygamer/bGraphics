@@ -6,10 +6,11 @@ namespace graphics::rt
     /// Destination of the full-screen composite.
     enum class Debug : std::uint32_t
     {
-        Off,       ///< Darken the original picture.
-        Geometry,  ///< Trace the static scene with one tint per unit.
-        Alignment, ///< Compare raster depth against the closest ray hit.
-        Occlusion  ///< Show the filtered visibility.
+        Off,        ///< Darken the original picture.
+        Geometry,   ///< Trace the static scene with one tint per unit.
+        Alignment,  ///< Compare raster depth against the closest ray hit.
+        Occlusion,  ///< Show the filtered visibility.
+        Reflections ///< Show reflected radiance on traced surfaces.
     };
 
     /// Reuse policy for world lighting and ambient visibility.
@@ -32,10 +33,13 @@ namespace graphics::rt
 
         Mode Tracing = Mode::Static; ///< World and actor sampling policy.
 
-        bool Shadows = false;  ///< Trace visibility to directional and nearby lights.
-        bool Indirect = false; ///< Gather light bounced off nearby surfaces.
-        bool Shafts = false;   ///< Trace directional beams.
-        bool Volume = false;   ///< Integrate scattering through lit air.
+        bool Shadows = false;            ///< Trace visibility to directional and nearby lights.
+        bool Reflections = false;        ///< Trace opaque reflective materials.
+        float ReflectionStrength = 1.f;  ///< Specular gain.
+        float ReflectionDistance = 60.f; ///< Maximum specular path in metres.
+        bool Indirect = false;           ///< Gather light bounced off nearby surfaces.
+        bool Shafts = false;             ///< Trace directional beams.
+        bool Volume = false;             ///< Integrate scattering through lit air.
 
         std::uint32_t Rays = 0;           ///< Hemisphere samples per receiver, zero for the preset.
         float Reach = 8.f;                ///< Maximum distance to a diffuse bounce in metres.
@@ -46,6 +50,12 @@ namespace graphics::rt
         std::uint32_t AOHistory = 32;     ///< Maximum effective age of an occlusion sample.
         std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
         std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
+
+        /// @return Whether the scene snapshot and specular rays are needed.
+        bool Reflects() const noexcept
+        {
+            return Enabled && Reflections && (View == Debug::Off || View == Debug::Reflections);
+        }
 
         /// @return Whether visibility needs temporal and spatial passes.
         bool DenoiseAO() const noexcept
@@ -62,7 +72,7 @@ namespace graphics::rt
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept
         {
-            return Enabled && View == Debug::Off && (Shadows || Indirect || Volume || Shafts);
+            return Reflects() || (Enabled && View == Debug::Off && (Shadows || Indirect || Volume || Shafts));
         }
 
         /// @return Whether drawn models are needed for visibility queries.
@@ -71,7 +81,7 @@ namespace graphics::rt
             if (!Enabled)
                 return false;
             if (View == Debug::Alignment || View == Debug::Geometry)
-                return Shadows || Indirect || Volume || Shafts || (Occlusion && Tracing != Mode::Static);
+                return Shadows || Indirect || Reflections || Volume || Shafts || (Occlusion && Tracing != Mode::Static);
             return Lighting() || (Occlusion && Tracing != Mode::Static);
         }
 

@@ -73,7 +73,7 @@ float3 receiverNormal(float2 pixel, uint index, float3 centre, out float trust)
 #ifdef WORLD_MASK
     // The crossed cards of a grass clump carry colour and wind weights only.
     // Gather sky visibility above its roots, independent of the visible card.
-    if (Stencil.Load(int3(pixel, 0)) & 0x10u)
+    if ((Stencil.Load(int3(pixel, 0)) & 0x50u) == 0x10u)
     {
         trust = 1;
         return float3(0, 1, 0);

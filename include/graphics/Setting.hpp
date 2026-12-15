@@ -50,6 +50,9 @@ namespace graphics
         Radius,                  ///< Search radius in metres.
         TracingMode,             ///< Geometry and reuse policy.
         RayShadows,              ///< Direct light visibility.
+        RayReflections,          ///< Reflect opaque environment-mapped surfaces.
+        ReflectionStrength,      ///< Weight of the traced specular response.
+        ReflectionDistance,      ///< Maximum specular path in metres.
         Indirect,                ///< Diffuse interreflection.
         RayShafts,               ///< Directional scattering through visibility rays.
         Volumetric,              ///< Single scattering through the world.

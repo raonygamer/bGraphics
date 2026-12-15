@@ -9,12 +9,21 @@ namespace graphics::scene
 {
     namespace
     {
-        constexpr std::uint8_t Grass = 0x10;       ///< Wind-driven clumps with no authored surface normals.
-        constexpr std::uint8_t FirstPerson = 0x20; ///< Visible pixels from the viewmodel list.
-        constexpr std::uint8_t Transparent = 0x80; ///< Exclude translucent depth from occlusion.
-        constexpr std::uint8_t Reflective = 0x40;  ///< Environment-mapped surface.
-        constexpr std::uint32_t Linear = 0x2601;   ///< Kelvin linear fog function.
-        constexpr std::size_t FogLimit = 18;       ///< Xbox vertex program constant c18.z.
+        constexpr std::uint8_t Grass = 0x10;                ///< Wind-driven clumps with no authored surface normals.
+        constexpr std::uint8_t FirstPerson = 0x20;          ///< Visible pixels from the viewmodel list.
+        constexpr std::uint8_t Transparent = 0x80;          ///< Exclude translucent depth from occlusion.
+        constexpr std::uint8_t Reflective = 0x40;           ///< Environment-mapped surface.
+        constexpr std::uint8_t Glossy = Reflective | Grass; ///< Rough environment map on a static surface. Grass never reflects.
+        constexpr std::uint32_t Linear = 0x2601;            ///< Kelvin linear fog function.
+        constexpr std::size_t FogLimit = 18;                ///< Xbox vertex program constant c18.z.
+
+        /// @param fragment Resolved material program.
+        /// @return Whether the draw uses the class 8 lightmapped environment combiner.
+        /// @note Both Vratska unit 1 cobbles and plate floors use this third-stage reflection on a 36-byte stream.
+        bool IsGlossy(const runner::shader::nv2a::FragmentShaderKey& fragment)
+        {
+            return fragment.StageProgram == 0x421 && fragment.CombinerControl == 0x11104 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 && fragment.ColorInputs[0] == 0xC820C940 && fragment.ColorInputs[1] == 0xCCD90000 && fragment.ColorInputs[2] == 0xCAD40000;
+        }
 
         /// @param fragment Resolved material program.
         /// @return Whether the surface uses a cube or BLACK's second-stage spherical environment map.
@@ -124,6 +133,7 @@ namespace graphics::scene
             return;
         std::uint8_t reference = 0;
         bool layered = false;
+        const bool glossy = reflections.load(std::memory_order_relaxed) && stride == 36 && IsGlossy(fragment);
         if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
         {
             const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
@@ -134,6 +144,8 @@ namespace graphics::scene
         }
         if (!layered && !(actors && cutout) && (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill))
             reference = Transparent;
+        else if (glossy)
+            reference = Glossy;
         else if (materials && Reflects(fragment))
             reference = Reflective;
         if (foreground)

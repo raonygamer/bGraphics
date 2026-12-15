@@ -33,6 +33,7 @@ namespace graphics::rt
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
             UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
             Vector Filter;                      ///< Diffuse age limits, bounce reach and reuse switch.
+            Vector Specular;                    ///< Specular strength, maximum path and diagnostic switch.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
         };
 
@@ -104,6 +105,7 @@ namespace graphics::rt
             std::copy_n(actors.Maximum.begin(), 3, current.Maximum.begin());
             current.Minimum[3] = 1;
         }
+        parameters.Specular = { options.ReflectionStrength, options.ReflectionDistance, float(options.View == Debug::Reflections), 0 };
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
         parameters.Air = { options.Volume, options.Shafts, actors.Wind, 0 };
         const bool cache = options.Tracing != Mode::Full;
@@ -242,6 +244,8 @@ namespace graphics::rt
         };
         if (surface)
             integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance);
+        if (options.Reflects() && mask && pass.Colour.View)
+            pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));
         if (air)
             integrate(*air, Stage::Scattering);
     }

@@ -196,7 +196,7 @@ int main()
         if (options.NeedsActors() || options.Active())
             return 7;
     }
-    for (const auto feature : { &graphics::rt::Options::Shadows, &graphics::rt::Options::Indirect, &graphics::rt::Options::Volume })
+    for (const auto feature : { &graphics::rt::Options::Shadows, &graphics::rt::Options::Indirect, &graphics::rt::Options::Reflections, &graphics::rt::Options::Volume })
     {
         options = {};
         options.Occlusion = false;
@@ -210,6 +210,15 @@ int main()
         if (!options.NeedsActors() || !options.Active() || options.Lighting())
             return 11;
     }
+    options = { .Enabled = true, .Occlusion = false, .Reflections = true };
+    if (!options.Reflects() || !options.Active() || !options.NeedsActors())
+        return 36;
+    options.View = graphics::rt::Debug::Reflections;
+    if (!options.Reflects() || !options.Lighting())
+        return 37;
+    options.View = graphics::rt::Debug::Geometry;
+    if (options.Reflects() || options.Lighting())
+        return 38;
     options = { .Enabled = true, .Tracing = graphics::rt::Mode::Cached, .Indirect = true };
     if (!options.DenoiseAO() || !options.DenoiseGI())
         return 26;

@@ -89,11 +89,14 @@ namespace graphics
                 Row::Toggle("rt_enabled", label("bgraphics/ray_tracing", "RAY TRACING")),
                 Row::Choice("rt_quality", label("bgraphics/quality", "QUALITY"), { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
                 Row::Toggle("rt_ambient_occlusion", label("bgraphics/rt_ambient_occlusion", "AMBIENT OCCLUSION"), true),
-                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
+                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS" }),
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
+                Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS")),
+                Row::Range("rt_reflection_strength", label("bgraphics/rt_reflection_strength", "STRENGTH"), 100, 10, 150, 10, "%"),
+                Row::Range("rt_reflection_distance", label("bgraphics/rt_reflection_distance", "DISTANCE"), 60, 10, 120, 10, " M"),
                 Row::Toggle("rt_global_illumination", label("bgraphics/rt_global_illumination", "GLOBAL ILLUMINATION")),
                 Row::Toggle("rt_light_shafts", label("bgraphics/rt_light_shafts", "LIGHT SHAFTS")),
                 Row::Toggle("rt_volumetric_lighting", label("bgraphics/rt_volumetric_lighting", "VOLUMETRIC LIGHTING")),
@@ -172,6 +175,8 @@ namespace graphics
         page(context, Definitions(messages.get(), samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
         if (index == Occlusion && !page.IsEnabled(Occlusion) && page.Value(DebugView) == static_cast<int>(rt::Debug::Occlusion))
+            page.Set(DebugView, 0);
+        if (index == RayReflections && !page.IsEnabled(RayReflections) && page.Value(DebugView) == static_cast<int>(rt::Debug::Reflections))
             page.Set(DebugView, 0);
         if (index == Preset && (page.Value(Preset) == 1 || page.Value(Preset) == 2))
         {
@@ -269,6 +274,13 @@ namespace graphics
         bounce->Add(page.MakeRow(BounceDistance), 0);
         indirect.SetDetails(std::move(bounce));
         tracing->Add(std::move(indirect), 30);
+        auto reflections = page.MakeRow(RayReflections);
+        auto specular = std::make_shared<foundry::ui::options::OptionPage>();
+        specular->Title = reflections.GetLabel();
+        specular->Add(page.MakeRow(ReflectionStrength), 0);
+        specular->Add(page.MakeRow(ReflectionDistance), 1);
+        reflections.SetDetails(std::move(specular));
+        tracing->Add(std::move(reflections), 35);
         tracing->Add(page.MakeRow(Volumetric), 40);
         tracing->Add(page.MakeRow(RayShafts), 50);
         auto svgf = page.MakeRow(SVGF);
@@ -280,8 +292,11 @@ namespace graphics
         tracing->Add(std::move(svgf), 60);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
-            const int count = page.IsEnabled(Occlusion) ? 4 : 3;
-            return (current + count + direction) % count;
+            constexpr int Count = static_cast<int>(rt::Debug::Reflections) + 1;
+            do
+                current = (current + Count + direction) % Count;
+            while ((current == static_cast<int>(rt::Debug::Occlusion) && !page.IsEnabled(Occlusion)) || (current == static_cast<int>(rt::Debug::Reflections) && !page.IsEnabled(RayReflections)));
+            return current;
         }),
                      90);
         auto enabled = page.MakeRow(RayTracing);
@@ -325,6 +340,9 @@ namespace graphics
             .Radius = Radii[page.Value(Radius)],
             .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
             .Shadows = page.IsEnabled(RayShadows),
+            .Reflections = page.IsEnabled(RayReflections),
+            .ReflectionStrength = .01f * page.Value(ReflectionStrength),
+            .ReflectionDistance = static_cast<float>(page.Value(ReflectionDistance)),
             .Indirect = page.IsEnabled(Indirect),
             .Shafts = page.IsEnabled(RayShafts),
             .Volume = page.IsEnabled(Volumetric),
@@ -342,6 +360,7 @@ namespace graphics
         if (rays.Lighting() && effects.Available())
         {
             raster.TraceLights = true;
+            raster.TraceReflections = rays.Reflects();
             if (rays.Shadows)
                 raster.Shadows = raster.Lights = 0;
             if (rays.Indirect)
@@ -413,6 +432,8 @@ namespace graphics
         if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
             return false;
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
+            return false;
+        if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
             return false;
         if (row == BounceDistance && !page.IsEnabled(Indirect))
             return false;

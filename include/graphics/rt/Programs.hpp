@@ -33,6 +33,7 @@ namespace graphics::rt
         RelightMasked, ///< Apply lighting outside the foreground.
         Haze,          ///< Add single scattering.
         HazeMasked,    ///< Add scattering outside the foreground.
+        Specular,      ///< Trace image reflections on glossy receivers.
         Fullscreen     ///< Full-screen triangle.
     };
 

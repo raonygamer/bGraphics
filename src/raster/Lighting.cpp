@@ -45,7 +45,7 @@ namespace graphics::raster
         Controls = { options.Saturation, options.Strength, 1, 0 };
         if (!options.Enhanced)
             return;
-        Strength = { options.Shadows, options.Reflections, options.Bounce, options.HasShafts() ? options.Shafts : 0.f };
+        Strength = { options.Shadows, options.TraceReflections ? 0.f : options.Reflections, options.Bounce, options.HasShafts() ? options.Shafts : 0.f };
         Tuning = { options.Softness, options.Steps, options.Extent, float(options.Smooth) };
         Quality = { options.March, options.Reach, options.Samples, options.Spread };
         Local = { 0, options.Lights, options.Fog, 1.f / 255.f };

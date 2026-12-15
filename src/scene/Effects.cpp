@@ -266,7 +266,8 @@ namespace graphics::scene
         const bool wasCapturing = actorsRequested.load(std::memory_order_relaxed) || motionRequested.load(std::memory_order_relaxed);
         actorsRequested.store(actors, std::memory_order_relaxed);
         motionRequested.store(motion, std::memory_order_relaxed);
-        classify.store(masks, std::memory_order_relaxed);
+        reflections.store(actors && requested.Reflects(), std::memory_order_relaxed);
+        classify.store(masks || (actors && requested.Reflects()), std::memory_order_relaxed);
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
@@ -330,7 +331,7 @@ namespace graphics::scene
     {
         const bool rays = requested.Active() && Available();
         const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
-        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && requested.Indirect, shading.CollectLights(), hideBeams, fires);
+        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, fires);
     }
 
     void Effects::Capture(bool actorsReady)
@@ -430,7 +431,7 @@ namespace graphics::scene
         const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
         if (!first && !trace)
             return;
-        const auto recording = runner::render::vulkan::Pass::Open(backend, pass);
+        const auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects());
         if (!recording)
             return;
         drawn = pass.Frame;

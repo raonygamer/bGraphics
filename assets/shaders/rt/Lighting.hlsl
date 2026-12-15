@@ -1,8 +1,4 @@
-#include "Lighting.hlsli"
-#include "../Emitters.hlsli"
-#include "Rays.hlsli"
-#include "Surface.hlsli"
-#include "Mesh.hlsli"
+#include "Hit.hlsli"
 
 Texture2D<float4> Previous : register(t4);
 Texture2D<float4> History : register(t6);
@@ -13,111 +9,6 @@ Texture2D<float4> History : register(t6);
 // Keep the deterministic local term out of the diffuse history.
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
 #endif
-
-static const float s_Horizon = 180;
-
-bool visible(float3 origin, float3 direction, float distance)
-{
-    RayDesc ray = { origin, .002, direction, distance };
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
-    while (query.Proceed())
-    {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
-            query.CommitNonOpaqueTriangleHit();
-    }
-    return query.CommittedStatus() == COMMITTED_NOTHING;
-}
-
-// Direct point or spot irradiance, limited to the visible part of the emitter's range.
-float falloff(float3 origin, Emitter source, out float3 direction, out float distance)
-{
-    const float3 offset = source.position.xyz - origin;
-    const float squared = dot(offset, offset);
-    direction = 0;
-    distance = 0;
-    if (squared >= source.position.w * source.position.w || squared < .0001)
-        return 0;
-    distance = sqrt(squared);
-    direction = offset / distance;
-    float weight = 1;
-    if (source.cone.w > -1)
-    {
-        float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
-        weight *= pow(alignment, source.colour.w);
-    }
-    weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
-    weight /= max(.1, dot(source.shape.xyz, float3(1, distance, squared)));
-    return weight;
-}
-
-// Symmetric samples on the projected source disk. Keep them fixed in the world
-// so neither camera motion nor the temporal integration sequence moves an edge.
-float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius)
-{
-    if (radius < .04)
-        return visible(origin, direction, max(.003, distance - .04)) ? 1 : 0;
-    float3 tangent = normalize(cross(direction, abs(direction.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
-    float3 bitangent = cross(direction, tangent);
-    static const float2 offsets[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
-    uint pairs = Trace.z + 1;
-    float light = 0;
-    for (uint i = 0; i < pairs; ++i)
-    {
-        float3 shift = (offsets[i].x * tangent + offsets[i].y * bitangent) * min(radius, distance);
-        for (uint side = 0; side < 2; ++side)
-        {
-            float3 delta = direction * distance + (side ? shift : -shift);
-            float lengthToSample = length(delta);
-            float3 ray = delta / lengthToSample;
-            if (dot(normal, ray) > 0 && visible(origin, ray, max(.003, lengthToSample - .04)))
-                light += 1;
-        }
-    }
-    return light / (2 * pairs);
-}
-
-// The fluorescent mesh is behind its grille. The gap is smaller than the
-// endpoint bias for ordinary projectors. Sample both tubes in world space.
-float tubes(float3 origin, Emitter source)
-{
-    const float3 span = source.tubes.xyz;
-    const float3 side = normalize(cross(source.cone.xyz, span)) * source.tubes.w;
-    const float3 sample = side + .5 * span;
-    float light = 0;
-    for (uint j = 0; j < 2; ++j)
-    {
-        const float3 delta = source.position.xyz - origin + (j ? -sample : sample);
-        const float distance = max(.005, length(delta));
-        if (visible(origin, delta / distance, distance - .002))
-            light += .5;
-    }
-    return light;
-}
-
-float3 local(float3 origin, float3 normal, Emitter source)
-{
-    float3 direction;
-    float distance;
-    float weight = falloff(origin, source, direction, distance);
-    weight *= saturate(dot(normal, direction));
-    if (weight < .001)
-        return 0;
-    if (source.tubes.w > 0)
-        return source.colour.rgb * (weight * tubes(origin, source));
-    float radius = source.cone.w <= -1 ? source.colour.w : 0;
-    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, radius));
-}
-
-float3 nearby(float3 origin, float3 normal)
-{
-    float3 sum = 0;
-    uint cursor = Air.w;
-    Emitter source;
-    while (nextEmitter(cursor, Counts.x, origin, origin, source))
-        sum += local(origin, normal, source);
-    return sum;
-}
 
 // A diffuse hit scatters coherent eye rays across many different light lists.
 // Select one visibility ray in proportion to the unoccluded irradiance. Weight
@@ -172,22 +63,8 @@ float3 bounce(float3 origin, float3 direction, uint seed)
         return 0;
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
-    float3 normal = -direction;
-    float3 albedo = .38;
-    if (unit < 2)
-    {
-        const uint first = primitive * 3;
-        const float3 a = vertexAt(unit, first);
-        normal = normalize(cross(vertexAt(unit, first + 1) - a, vertexAt(unit, first + 2) - a));
-        if (dot(normal, direction) > 0)
-            normal = -normal;
-        const uint offset = unit == 0 ? Counts.z : Counts.w;
-        if (offset > 0)
-        {
-            const uint colour = unit == 0 ? Indices[0][offset + primitive] : Indices[1][offset + primitive];
-            albedo = float3(colour >> 16, (colour >> 8) & 255, colour & 255) / 255;
-        }
-    }
+    float3 normal, albedo;
+    material(unit, primitive, direction, normal, albedo);
     const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
     float3 incident = indirectLights(hit, normal, seed);
     const float cosine = saturate(dot(normal, Sun.xyz));

@@ -81,7 +81,8 @@ namespace graphics::raster
             return Enhanced && Lights > 0;
         }
 
-        bool TraceLights = false; ///< Particle and title lights feed the ray queries.
+        bool TraceReflections = false; ///< Reserve opaque reflections for the ray pass, retaining pane shading.
+        bool TraceLights = false;      ///< Particle and title lights feed the ray queries.
 
         /// @return Whether either lighting path needs the scene emitters.
         bool CollectLights() const noexcept

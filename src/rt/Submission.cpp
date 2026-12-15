@@ -112,7 +112,10 @@ namespace graphics::rt
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         if (inputs.Mask)
             bind(stage == Stage::Cached ? 8 : 7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
-        const bool surface = stage == Stage::Irradiance || stage == Stage::Mixed;
+        const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        if (stage == Stage::Specular)
+            bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
+        const bool surface = stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::Specular;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
         {
