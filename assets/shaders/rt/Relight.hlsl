@@ -105,7 +105,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint exclude = 0x20u;
 #else
     albedo = (material & 0x08u) != 0;
-    const uint exclude = albedo ? 0x80u : 0xa0u;
+    const uint exclude = albedo ? 0u : 0xa0u;
 #endif
     if (material & exclude)
         discard;

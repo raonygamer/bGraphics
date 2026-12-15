@@ -116,9 +116,9 @@ namespace graphics::scene
             return;
         if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, level, poses))
         {
-            // The tint is already blended. The depth behind the pane must not
-            // darken it with the room’s albedo lighting or contact shadows.
-            state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = Transparent | Reflective, .WriteMask = Transparent | Reflective | FirstPerson | Grass | Albedo | ReflectionMask };
+            // Keep the albedo bit. The transmitted surface still needs its own
+            // lighting before the reflection is composited at the pane depth.
+            state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = Transparent | Reflective, .WriteMask = Transparent | Reflective | FirstPerson | Grass | ReflectionMask };
             atmosphere.Reflective = true;
             atmosphere.Classified = true;
             return;
@@ -160,7 +160,7 @@ namespace graphics::scene
         {
             const auto receiver = surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
             if (receiver.Albedo)
-                reference |= Albedo;
+                reference = (reference & ~Transparent) | Albedo;
             if (receiver.Mask)
                 reference |= ReflectionMask;
         }

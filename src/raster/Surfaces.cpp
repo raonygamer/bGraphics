@@ -148,11 +148,16 @@ namespace graphics::raster
             Bind(draw, foliage);
             return { true, false };
         }
-        if (draw.Pipeline.Blend.Enable || key.AlphaKill || key.AlphaTest)
+        if (key.AlphaKill || key.AlphaTest)
             return {};
         const bool atlas = glossy || (stride == 28 && key.StageProgram == 0x21 && key.CombinerControl == 0x11102 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x2080 && key.ColorInputs[0] == 0xC820C940 && key.ColorInputs[1] == 0xCCD90000);
         const bool plain = key.StageProgram == 1 && key.CombinerControl == 0x11101 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8301010;
         if (!atlas && (!(sphere || plain) || (stride != 24 && stride != 36)))
+            return {};
+        // Tivliz's class 2 floor grime writes depth over the pillar tiles.
+        // Blend both albedos before shading, preserving the texture's opacity.
+        const auto& blend = draw.Pipeline.Blend;
+        if (blend.Enable && !(plain && settings.Relight && stride == 24 && blend.SourceColor == BlendFactor::SourceAlpha && blend.DestinationColor == BlendFactor::InverseSourceAlpha))
             return {};
         const bool relight = atlas ? settings.Unbaked : settings.Relight;
         const bool mapped = sphere || glossy;
@@ -260,6 +265,10 @@ namespace graphics::raster
                 return false;
             if (!key.AlphaTest)
                 uniforms.Smoke[2] = 0;
+            // Premultiplied transmittance times the scene plus its clear fraction.
+            draw.Pipeline.Blend.SourceColor = BlendFactor::DestinationColor;
+            if (draw.Fallback.FragmentShader)
+                draw.Fallback.Blend.SourceColor = BlendFactor::DestinationColor;
         }
         Bind(draw, replacement);
         return replacement == tint;

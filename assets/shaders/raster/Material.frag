@@ -36,7 +36,10 @@ void main()
                        textureLod(original, vec2(.75,.25), 8.).rgb +
                        textureLod(original, vec2(.25,.75), 8.).rgb +
                        textureLod(original, vec2(.75,.75), 8.).rgb);
-    result = vec4(mix(diffuse.rgb, vec3(1), tint), diffuse.a);
+    // Filter transmitted light without adding the luminance of the old map.
+    vec3 hue = tint / max(max(tint.r, tint.g), max(tint.b, .001));
+    vec3 transmission = mix(diffuse.rgb, vec3(1), tint) * hue;
+    result = vec4(transmission * diffuse.a, diffuse.a);
 }
 #elif defined(CUTOUT)
 layout(location=8) in vec4 haze;
