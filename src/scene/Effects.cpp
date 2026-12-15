@@ -69,27 +69,31 @@ namespace graphics::scene
         /// @param effect Active effect owned by a loaded unit or an attachment.
         /// @param lights Destination shared by raster and ray lighting.
         /// @param time Simulation clock shared by all emitters.
-        void CaptureFire(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
+        /// @return Whether the effect is a live fire.
+        bool CaptureFire(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
         {
             if (!effect.Definition)
-                return;
+                return false;
             const std::string_view name(effect.Definition.Get(), 12);
-            if (name.starts_with("FL_W_"))
-                lights.AddFire(effect.Position, name.starts_with("FL_W_FIR_S"), time);
+            if (!name.starts_with("FL_W_"))
+                return false;
+            lights.AddFire(effect.Position, name.starts_with("FL_W_FIR_S"), time);
+            return true;
         }
 
         /// Collect fires before the title clips or rotates their individual sprites.
         /// @param system Current title effect pools.
         /// @param lights Destination for the frame, with no borrowed effect data.
         /// @param time Simulation clock shared by all emitters.
-        void CaptureFires(const black::ParticleSystem& system, raster::LightSet& lights, float time)
+        /// @param attachments World pivots before applying the light height.
+        void CaptureFires(const black::ParticleSystem& system, raster::LightSet& lights, float time, std::vector<Camera::Vector>& attachments)
         {
             if (system.Active && system.Count <= system.Attached.size())
                 for (unsigned i = 0; i < system.Count; ++i)
                 {
                     const auto slot = system.Active[i];
-                    if (slot < system.Attached.size())
-                        CaptureFire(system.Attached[slot], lights, time);
+                    if (slot < system.Attached.size() && CaptureFire(system.Attached[slot], lights, time))
+                        attachments.push_back(system.Attached[slot].Position);
                 }
             for (const auto& unit : system.Units)
                 if (unit.Instances)
@@ -162,9 +166,10 @@ namespace graphics::scene
                     if (shading.CollectLights())
                     {
                         enabled.Sources.clear();
+                        attachments.clear();
                         collecting = true;
                         if (particles && *particles)
-                            CaptureFires(**particles, enabled, world->Timer.Time);
+                            CaptureFires(**particles, enabled, world->Timer.Time, attachments);
                     }
                     const raster::View data = { *view, shading, world->Timer.Time };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
@@ -320,7 +325,8 @@ namespace graphics::scene
     std::uint64_t Effects::CaptureLevel()
     {
         const bool rays = requested.Active() && Available();
-        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && requested.Indirect, shading.CollectLights(), hideBeams);
+        const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
+        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && requested.Indirect, shading.CollectLights(), hideBeams, fires);
     }
 
     void Effects::Capture(bool actorsReady)

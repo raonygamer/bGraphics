@@ -5,7 +5,7 @@
 
 namespace graphics::scene
 {
-    /// Triangles visible to the world camera and cells close enough to receive their occlusion.
+    /// Shadow casters and the cells close enough to receive their occlusion.
     struct Actors
     {
         using Point = std::array<float, 3>;              ///< World position in metres.
@@ -26,7 +26,8 @@ namespace graphics::scene
         /// @param instances World-space models submitted this frame.
         /// @param camera Unjittered camera used by the vertex programs.
         /// @param radius Trace reach for cache exclusion, or zero for uncached tracing.
-        void Assemble(std::span<const Instance> instances, const Camera& camera, float radius);
+        /// @param parts Live opaque parts that can cast shadows outside the view.
+        void Assemble(std::span<const Instance> instances, const Camera& camera, float radius, std::span<const RigidPart> parts = {});
 
     private:
         /// Visibility and transform of a model on the preceding frame.
@@ -56,7 +57,8 @@ namespace graphics::scene
         /// @param camera Unjittered world transform.
         /// @param radius Radius of influence for cached visibility.
         /// @param masked Assemble the coverage-tested batch.
-        void AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked);
+        /// @param parts Authoritative world transforms for the opaque batch.
+        void AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked, std::span<const RigidPart> parts = {});
 
         /// @param instance Opaque model or character.
         /// @param rows Model to world affine transform.

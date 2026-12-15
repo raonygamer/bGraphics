@@ -4,6 +4,13 @@
 #include <foundry/debug/CollisionScene.hpp>
 #include <graphics/scene/Emitter.hpp>
 #include <graphics/scene/Mesh.hpp>
+#include <graphics/scene/Poses.hpp>
+#include <unordered_map>
+
+namespace black
+{
+    struct UnitSlot;
+}
 
 namespace graphics::scene
 {
@@ -12,6 +19,7 @@ namespace graphics::scene
     {
         std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
         std::vector<Emitter> Lights;                      ///< Static light tree shared by shader passes.
+        std::vector<RigidPart> Casters;                   ///< Active parts of burning props, including those outside the camera.
         std::uint64_t Revision = 0;                       ///< Changes only as units stream in or out.
     };
 
@@ -30,8 +38,9 @@ namespace graphics::scene
         /// @param shadows Include the cutout batches used by directional lighting.
         /// @param indirect Include material colours for indirect light.
         /// @param beams Classify original beam streams even without enhanced lighting.
+        /// @param fires Live attachment pivots in world space.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams);
+        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, std::span<const Camera::Vector> fires);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -47,6 +56,10 @@ namespace graphics::scene
         void Clear();
 
     private:
+        /// @param slot Resident compound object pool.
+        /// @param fires World origins of burning attachments.
+        void CaptureCasters(const black::UnitSlot& slot, std::span<const Camera::Vector> fires);
+
         /// The game reuses a unit's memory for the next part of a level.
         struct Identity
         {
@@ -62,11 +75,13 @@ namespace graphics::scene
             bool operator==(const Identity& other) const noexcept = default;
         };
 
-        const bjit::guest::Machine& machine;                         ///< Source of checked reads.
-        std::array<Identity, 2> resident = {};                       ///< Last guest state copied from both slots.
-        std::vector<foundry::debug::BoxState> boxes;                 ///< Solid fixtures read on the title thread.
-        std::array<std::vector<foundry::debug::BoxState>, 2> shapes; ///< Fixed and movable snapshots.
-        Geometry current;                                            ///< Cached snapshot on the title thread.
-        std::atomic<std::shared_ptr<const Geometry>> published;      ///< Last fully captured geometry.
+        const bjit::guest::Machine& machine;                                   ///< Source of checked reads.
+        std::array<Identity, 2> resident = {};                                 ///< Last guest state copied from both slots.
+        std::unordered_map<std::uint32_t, std::shared_ptr<const Skin>> strips; ///< Immutable strips keyed by resident model batch.
+        std::vector<RigidPart> casters;                                        ///< Working set of active world transforms.
+        std::vector<foundry::debug::BoxState> boxes;                           ///< Solid fixtures read on the title thread.
+        std::array<std::vector<foundry::debug::BoxState>, 2> shapes;           ///< Fixed and movable snapshots.
+        Geometry current;                                                      ///< Cached snapshot on the title thread.
+        std::atomic<std::shared_ptr<const Geometry>> published;                ///< Last fully captured geometry.
     };
 }

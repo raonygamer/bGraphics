@@ -1,6 +1,9 @@
 #include <graphics/scene/Level.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <bjit/guest/Machine.hpp>
+#include <cmath>
 #include <foundry/Logger.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
@@ -59,9 +62,90 @@ namespace graphics::scene
         {
             return a.Position == b.Position && a.Orientation == b.Orientation && a.Half == b.Half && a.Floor == b.Floor;
         }
+
+        /// @param machine Owner of the mapped vertex and index streams.
+        /// @param address Resident rigid batch.
+        /// @return Owned strip for the same rigid vertex layout accepted by Poses.
+        std::shared_ptr<const Skin> ReadStrip(const bjit::guest::Machine& machine, foundry::GPointer<black::ModelBatch> address)
+        {
+            const auto& batch = *address;
+            if (batch.Count != 1 || !batch.Draws || !batch.Physical || batch.Stride != sizeof(Skin::Item))
+                return {};
+            const auto& draw = *batch.Draws;
+            const unsigned count = draw.Count & 0xffff;
+            if (count < 3 || draw.Primitive != black::UnitDraw::Strip || !draw.Indices)
+                return {};
+            auto mesh = std::make_shared<Skin>();
+            mesh->Kind = Animation::Rigid;
+            mesh->Indices.resize(count);
+            if (!machine.ReadMemory(draw.Indices.GetAddress(), std::as_writable_bytes(std::span(mesh->Indices))))
+                return {};
+            // GPUDraw submits the referenced vertex span and rebases each index to its start.
+            const auto [first, last] = std::ranges::minmax(mesh->Indices);
+            mesh->Vertices.resize((1u + last - first) * sizeof(Skin::Item));
+            const auto data = (batch.Physical & 0x0fffffffu) | (address.GetAddress() & 0xf0000000u);
+            if (!machine.ReadMemory(data + first * batch.Stride, mesh->Vertices))
+                return {};
+            for (auto& index : mesh->Indices)
+                index -= first;
+            return mesh;
+        }
     }
 
-    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams)
+    void Level::CaptureCasters(const black::UnitSlot& slot, std::span<const Camera::Vector> fires)
+    {
+        if (fires.empty() || slot.State != black::UnitSlot::Ready || !slot.Compound || !slot.Active)
+            return;
+        for (int i = 0; i < slot.CompoundCount; ++i)
+        {
+            const auto& object = slot.Compound[i].Object;
+            if (!object.Active || !object.Model)
+                continue;
+            const auto& live = *(slot.Compound + i).As<const black::CompoundModel>();
+            const auto& pivot = live.Root[3];
+            // The attachment and the rigid model share the object's world pivot.
+            if (!live.Components || !std::ranges::any_of(fires, [&](const auto& origin)
+            {
+                return std::abs(origin[0] - pivot[0]) < .01f && std::abs(origin[1] - pivot[1]) < .01f && std::abs(origin[2] - pivot[2]) < .01f;
+            }))
+                continue;
+            const auto& model = *object.Model.As<const black::UnitModel>();
+            if (!model.Parts || !model.Batches || !model.Materials || !model.States)
+                continue;
+            std::uint64_t parts = 0;
+            for (unsigned component = 0; component < live.Count; ++component)
+            {
+                const auto state = live.Components[component].State;
+                if (state >= 0)
+                    parts |= model.States[state].Parts;
+            }
+            const auto& root = live.UseBody ? live.Body : live.Root;
+            for (auto mask = parts; mask; mask &= mask - 1)
+            {
+                const auto index = static_cast<unsigned>(std::countr_zero(mask));
+                if (index >= model.Count)
+                    break;
+                const auto& part = model.Parts[index];
+                if (part.Material < 0 || unsigned(part.Material) >= model.MaterialBytes || model.Materials[part.Material] != std::byte{ 2 })
+                    continue;
+                if (part.Frame != 255 && (!live.Transforms || part.Frame >= model.FrameCount))
+                    continue;
+                const auto batch = model.Batches + index;
+                const auto [it, inserted] = strips.try_emplace(batch.GetAddress());
+                if (inserted)
+                    it->second = ReadStrip(machine, batch);
+                if (!it->second)
+                    continue;
+                const auto& transform = part.Frame == 255 ? root : live.Transforms[part.Frame];
+                auto& caster = casters.emplace_back(it->second, Camera::Matrix{});
+                for (int axis = 0; axis < 3; ++axis)
+                    for (int j = 0; j < 4; ++j)
+                        caster.Rows[axis][j] = transform[j][axis];
+            }
+        }
+    }
+
+    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, std::span<const Camera::Vector> fires)
     {
         const auto* world = black::World::Get();
         if (!world)
@@ -112,7 +196,7 @@ namespace graphics::scene
         if (changed)
         {
             ++current.Revision;
-            auto snapshot = std::make_shared<Geometry>(current);
+            current.Lights.clear();
             if (lights)
             {
                 std::vector<Fixture> fixtures;
@@ -120,11 +204,21 @@ namespace graphics::scene
                     if (unit)
                         for (const auto& fixture : unit->Fixtures)
                             fixture.Add(fixtures);
-                snapshot->Lights.reserve(fixtures.size() * 2);
-                Emitter::Build(fixtures, snapshot->Lights);
+                current.Lights.reserve(fixtures.size() * 2);
+                Emitter::Build(fixtures, current.Lights);
             }
-            published.store(std::move(snapshot));
         }
+        if (!strips.empty() && (changed || fires.empty()))
+            strips.clear();
+        casters.clear();
+        for (const auto& slot : world->Slots)
+            CaptureCasters(slot, fires);
+        if (changed || casters != current.Casters)
+        {
+            current.Casters.swap(casters);
+            published.store(std::make_shared<Geometry>(current));
+        }
+        casters.clear();
         return current.Revision;
     }
 
@@ -141,6 +235,9 @@ namespace graphics::scene
         resident = {};
         shapes = {};
         current.Units = {};
+        current.Casters.clear();
+        current.Lights.clear();
+        strips.clear();
         published.store(nullptr);
     }
 }

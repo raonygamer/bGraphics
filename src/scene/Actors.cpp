@@ -28,6 +28,18 @@ namespace graphics::scene
             return rows;
         }
 
+        /// @param a Captured model-to-world transform.
+        /// @param b Transform obtained independently of the current projection.
+        /// @return Whether they agree within camera inversion roundoff.
+        bool SamePose(const Camera::Matrix& a, const Camera::Matrix& b)
+        {
+            for (unsigned i = 0; i < 3; ++i)
+                for (unsigned j = 0; j < 4; ++j)
+                    if (!(std::abs(a[i][j] - b[i][j]) < .0001f))
+                        return false;
+            return true;
+        }
+
         /// @param row Affine row from a bone or model transform.
         /// @param p Model-space position.
         /// @return One transformed component.
@@ -213,32 +225,46 @@ namespace graphics::scene
     {
         if (Shape != instance.Geometry || Shape->Kind != Animation::Rigid || Count != instance.Count || Mask != instance.Mask || Cutoff != instance.Cutoff)
             return false;
-        // Inverting the camera projection introduces roundoff even for an immobile object.
-        for (unsigned i = 0; i < 3; ++i)
-            for (unsigned j = 0; j < 4; ++j)
-                if (!(std::abs(rows[i][j] - Rows[i][j]) < .0001f))
-                    return false;
-        return true;
+        return SamePose(Rows, rows);
     }
 
-    void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked)
+    void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked, std::span<const RigidPart> parts)
     {
         auto& previous = masked ? leaves : opaque;
-        const auto belongs = [masked](const Instance& instance)
+        // Keep one stable order even if only a subset of the parts was drawn.
+        const auto visit = [&](auto&& accept)
         {
-            return !instance.Foreground && (masked ? bool(instance.Mask) : !instance.Mask && instance.Geometry->Kind != Animation::Grass);
+            for (const auto& instance : instances)
+            {
+                if (instance.Foreground || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
+                    continue;
+                const auto rows = WorldRows(instance.Transform, camera);
+                if (instance.Geometry->Kind == Animation::Rigid && std::ranges::any_of(parts, [&](const RigidPart& part)
+                {
+                    return instance.Count == part.Shape->Indices.size() && SamePose(rows, part.Rows) && instance.Geometry->Indices == part.Shape->Indices && instance.Geometry->Vertices == part.Shape->Vertices;
+                }))
+                    continue;
+                if (!accept(instance, rows))
+                    return false;
+            }
+            if (!parts.empty())
+            {
+                Instance rigid = {};
+                for (const auto& part : parts)
+                {
+                    rigid.Geometry = part.Shape;
+                    rigid.Count = static_cast<std::uint32_t>(part.Shape->Indices.size());
+                    if (!accept(rigid, part.Rows))
+                        return false;
+                }
+            }
+            return true;
         };
         std::size_t index = 0;
-        bool reuse = !masked || !Wind;
-        for (const auto& instance : instances)
+        const bool reuse = (!masked || !Wind) && visit([&](const Instance& instance, const Camera::Matrix& rows)
         {
-            if (!reuse)
-                break;
-            if (!belongs(instance))
-                continue;
-            reuse = index < previous.size() && previous[index].Matches(instance, WorldRows(instance.Transform, camera));
-            ++index;
-        }
+            return index < previous.size() && previous[index++].Matches(instance, rows);
+        });
         if (reuse && index == previous.size())
         {
             if (radius > 0)
@@ -270,16 +296,13 @@ namespace graphics::scene
             if (radius > 0)
                 Exclude(Moving, low, high, radius);
         };
-        for (const auto& instance : instances)
+        visit([&](const Instance& instance, const Camera::Matrix& rows)
         {
-            if (!belongs(instance))
-                continue;
-            const auto rows = WorldRows(instance.Transform, camera);
             Point low, high;
             low.fill(std::numeric_limits<float>::max());
             high.fill(std::numeric_limits<float>::lowest());
             if (!(masked ? AppendPlants(instance, rows, low, high) : AppendModel(instance, rows, low, high)))
-                continue;
+                return true;
             if (radius > 0)
                 Exclude(Nearby, low, high, radius);
 
@@ -293,7 +316,7 @@ namespace graphics::scene
                 Wind = true;
                 if (radius > 0)
                     Exclude(Sway, low, high, radius);
-                continue;
+                return true;
             }
             const auto match = instance.Geometry->Kind == Animation::Rigid ? std::ranges::find_if(previous, [&](const Solid& old)
             {
@@ -305,7 +328,8 @@ namespace graphics::scene
             else
                 match->Shape.reset();
             current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff });
-        }
+            return true;
+        });
         for (const auto& old : previous)
             if (old.Shape)
                 invalidate(old.Low, old.High);
@@ -316,7 +340,7 @@ namespace graphics::scene
         offsets.clear();
     }
 
-    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius)
+    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius, std::span<const RigidPart> parts)
     {
         Changed = false;
         if (radius > 0)
@@ -324,7 +348,7 @@ namespace graphics::scene
             Nearby.fill(0);
             Moving.fill(0);
         }
-        AssembleBatch(instances, camera, radius, false);
+        AssembleBatch(instances, camera, radius, false, parts);
         if (radius > 0)
         {
             const auto last = Sway;

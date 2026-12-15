@@ -59,6 +59,17 @@ namespace graphics::scene
         std::vector<std::uint16_t> Indices; ///< Triangle strip.
     };
 
+    /// A live rigid caster whose pose is known independently of draw visibility.
+    struct RigidPart
+    {
+        std::shared_ptr<const Skin> Shape; ///< Immutable strip from the unit model.
+        Camera::Matrix Rows;               ///< Three model-to-world dot products.
+
+        /// @param other Part in another snapshot.
+        /// @return Whether the mesh and world pose are unchanged.
+        bool operator==(const RigidPart& other) const = default;
+    };
+
     /// Matrices consumed by the skinned vertex program.
     struct Pose
     {

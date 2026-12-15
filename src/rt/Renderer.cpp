@@ -184,7 +184,7 @@ namespace graphics::rt
             auto original = camera;
             original.Projection = lens;
             poses.CopyActors(info.Frame, instances);
-            actors.Assemble(instances, original, cached ? options.Radius : 0);
+            actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);
             instances.clear();
             if (!actors.Indices.empty() || !actors.Plants.Indices.empty())
             {

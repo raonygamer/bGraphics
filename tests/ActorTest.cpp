@@ -84,6 +84,22 @@ int main()
     if (!actors.Changed || !actors.Indices.empty())
         return 14;
 
+    const Camera::Matrix rows = { { { 0, 0, 1, -4 }, { 0, -1, 0, 2 }, { 1, 0, 0, 1 }, {} } };
+    const std::array parts = { RigidPart{ std::make_shared<Skin>(*mesh), rows } };
+    actors.Assemble(props, camera, 1.5f, parts);
+    if (actors.Positions.size() != vertices.size() || actors.Indices.size() != 6)
+        return 31;
+    const auto offscreen = actors.Revision;
+    actors.Assemble({}, camera, 1.5f, parts);
+    if (actors.Changed || actors.Revision != offscreen || !actors.Nearby[0])
+        return 32;
+    actors.Assemble(props, camera, 1.5f, parts);
+    if (actors.Changed || actors.Revision != offscreen)
+        return 33;
+    actors.Assemble({}, camera, 1.5f);
+    if (!actors.Changed || actors.Revision == offscreen || !actors.Indices.empty())
+        return 34;
+
     auto grass = std::make_shared<Skin>();
     grass->Kind = Animation::Grass;
     grass->Indices = { 0, 1, 2, 3 };

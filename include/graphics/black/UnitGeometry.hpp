@@ -92,6 +92,15 @@ namespace black
         Padding<1> Flags;        ///< Part flags.
     };
 
+    /// Geometry selected by a destructible component before frustum clipping.
+    /// @note USA 0x1D103F selects the record and 0x1D1102 reads its LOD mask.
+    struct ModelState
+    {
+        Padding<0x68> Unknown0;         ///< Behaviour and physics data.
+        std::uint64_t Parts;            ///< Highest detail part mask.
+        Padding<0xD0 - 0x70> Unknown70; ///< Other detail levels and bounds.
+    };
+
     /// @note Bind transforms are composed through the parent table at 0x1CBCA8.
     struct UnitModel
     {
@@ -105,11 +114,41 @@ namespace black
         std::uint32_t MaterialBytes;                    ///< Size in bytes.
         GPointer<std::byte> Parameters;                 ///< Shader data.
         std::uint32_t ParameterBytes;                   ///< Size in bytes.
-        Padding<12> Textures;                           ///< Texture dictionary references.
+        GPointer<const ModelState> States;              ///< Component states shared by instances.
+        Padding<8> Unknown4C;                           ///< Other resources.
         GPointer<Matrix> Frames;                        ///< Bind poses.
         GPointer<std::int32_t> Parents;                 ///< Parent indices, with -1 at a root.
         std::uint32_t FrameCount;                       ///< Number of joint matrices.
     };
+
+    /// @note USA 0x1D1020 reads the live component before testing its bounds.
+    struct PropComponent
+    {
+        Padding<4> Unknown0; ///< Component data.
+        std::int32_t State;  ///< Index into the model state table, or -1 when absent.
+        Padding<4> Unknown8; ///< State flags.
+    };
+
+    /// Live render state within a resident compound prop.
+    /// @note USA 0x1D106A selects a joint or the alternate root at +0x140.
+    ///        The draw mask at +0x180 excludes individual offscreen parts.
+    struct CompoundModel
+    {
+        Padding<0x70> Unknown0;                       ///< Spatial registration.
+        UnitModel::Matrix Root;                       ///< Current world transform.
+        Padding<0x140 - 0xB0> UnknownB0;              ///< Physics and model bindings.
+        UnitModel::Matrix Body;                       ///< Alternate transform for physical bodies.
+        Padding<0x19C - 0x180> Unknown180;            ///< Draw mask and local pose.
+        GPointer<const UnitModel::Matrix> Transforms; ///< World pose of each joint.
+        GPointer<const PropComponent> Components;     ///< Current damage states.
+        Padding<0x1F0 - 0x1A4> Unknown1A4;            ///< Simulation data.
+        std::uint32_t UseBody;                        ///< Selects the alternate root.
+        Padding<1> Unknown1F4;                        ///< Model flags.
+        std::uint8_t Count;                           ///< Number of live component records.
+    };
+
+    static_assert(sizeof(ModelState) == 0xD0 && offsetof(UnitModel, States) == 0x48 && sizeof(PropComponent) == 12);
+    static_assert(offsetof(CompoundModel, Transforms) == 0x19C && offsetof(CompoundModel, Count) == 0x1F5);
 
     /// Relocated model bundle in a unit.
     struct UnitModels
