@@ -358,7 +358,7 @@ namespace graphics::scene
     {
         const bool rays = requested.Active() && Available();
         const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
-        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, fires);
+        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires);
     }
 
     void Effects::Capture(bool actorsReady)

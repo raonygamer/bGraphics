@@ -131,7 +131,7 @@ void material(uint unit, uint primitive, float3 direction, out float3 normal, ou
         if (offset > 0)
         {
             const uint colour = meshWord(unit, offset + primitive);
-            albedo = float3(colour >> 16, (colour >> 8) & 255, colour & 255) / 255;
+            albedo = float3((colour >> 16) & 255, (colour >> 8) & 255, colour & 255) / 255;
         }
     }
 }

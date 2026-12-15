@@ -38,15 +38,41 @@ namespace graphics::rt
         /// @param output Storage shared by tracing and geometry visualization.
         /// @param bytes Data uploaded once at unit entry.
         /// @param indices Optional triangle list following the vertices.
-        /// @param colours Optional material stream following the indices.
-        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, std::span<const std::byte> colours = {})
+        /// @param materials Optional diffuse colours, UVs and mip data after the indices.
+        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, const scene::Mesh* materials = nullptr)
         {
-            const auto size = bytes.size() + indices.size() + colours.size();
+            auto size = bytes.size() + indices.size();
+            std::span<const std::uint32_t> colours;
+            std::span<const std::byte> uv, textures;
+            if (materials)
+            {
+                colours = materials->Reflectance;
+                size += colours.size_bytes();
+                if (!materials->Diffuse.empty())
+                {
+                    const auto coords = std::as_bytes(std::span(materials->Coordinates));
+                    const auto maps = std::as_bytes(std::span(materials->Diffuse));
+                    if (size + coords.size() + maps.size() <= device.Properties.limits.maxStorageBufferRange)
+                    {
+                        uv = coords;
+                        textures = maps;
+                        size += uv.size() + textures.size();
+                    }
+                }
+            }
             if (size > device.Properties.limits.maxStorageBufferRange)
                 throw std::runtime_error("Geometry stream exceeds storage buffer range");
             output.Create(device, size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
             auto* next = static_cast<std::byte*>(output.Mapping);
-            for (auto stream : { bytes, indices, colours })
+            if (textures.empty() && materials && !materials->Diffuse.empty())
+            {
+                // A very large unit can fit its visibility mesh but not the optional maps.
+                auto* outputColours = reinterpret_cast<std::uint32_t*>(next + bytes.size() + indices.size());
+                for (auto colour : colours)
+                    *outputColours++ = colour & 0xffffffu;
+                colours = {};
+            }
+            for (auto stream : { bytes, indices, std::as_bytes(colours), uv, textures })
                 if (!stream.empty())
                 {
                     std::memcpy(next, stream.data(), stream.size());
@@ -283,7 +309,7 @@ namespace graphics::rt
                 auto& unit = *Units[i];
                 unit.Source = mesh;
                 const auto positions = std::as_bytes(std::span(mesh->Positions));
-                Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), std::as_bytes(std::span(mesh->Reflectance)));
+                Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
                 unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
                 unit.Triangles.BuildTriangles(commands, unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
                 if (!mesh->Cutouts.Indices.empty())

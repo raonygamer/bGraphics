@@ -19,16 +19,18 @@ namespace graphics::scene
         class Reader
         {
         public:
+            /// @param reflections Include textures at reflection resolution.
             /// @param indirect Read surface colours for diffuse lighting.
             /// @param lights Extract local emitters and shafts.
             /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights) :
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights, bool reflections) :
                 surfaces(opaque),
                 coverage(shadows),
                 lighting(lights),
-                colours(indirect),
+                colours(indirect || reflections),
+                textured(reflections),
                 machine(source)
             {
             }
@@ -338,15 +340,36 @@ namespace graphics::scene
                     return;
                 }
                 const auto base = static_cast<std::uint32_t>(mesh.Positions.size());
-                if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + 12, bytes, 65536 * 256))
+                // The first UV pair precedes the atlas coordinates. Class 8
+                // also packs a normal and the environment weight after XYZ.
+                unsigned uv = 0;
+                if (textured)
+                {
+                    if (material.Class == 1 && batch.Stride == 28)
+                        uv = 12;
+                    else if (material.Class == 8 && batch.Stride == 36)
+                        uv = 20;
+                    else if ((material.Class == 0 || material.Class == 2) && batch.Stride == 24)
+                        uv = 16;
+                }
+                if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + (uv ? uv + 8 : 12), bytes, 65536 * 256))
                     return;
                 mesh.Positions.resize(base + vertices);
+                if (textured)
+                    mesh.Coordinates.resize(base + vertices);
                 for (std::uint32_t i = 0; i < vertices; ++i)
                 {
                     auto& position = mesh.Positions[base + i];
                     std::memcpy(position.data(), bytes.data() + i * batch.Stride, sizeof(position));
                     if (!std::isfinite(position[0]) || !std::isfinite(position[1]) || !std::isfinite(position[2]))
                         position = {};
+                    if (uv)
+                    {
+                        auto& st = mesh.Coordinates[base + i];
+                        std::memcpy(st.data(), bytes.data() + i * batch.Stride + uv, sizeof(st));
+                        if (!std::isfinite(st[0]) || !std::isfinite(st[1]))
+                            st = {};
+                    }
                 }
                 for (auto index : triangles)
                     mesh.Indices.push_back(base + index);
@@ -356,12 +379,12 @@ namespace graphics::scene
                     const auto [it, inserted] = samples.try_emplace(diffuse.GetAddress(), 0);
                     if (inserted)
                         it->second = Reflectance(diffuse);
-                    mesh.Reflectance.insert(mesh.Reflectance.end(), triangles.size() / 3, it->second);
+                    mesh.Reflectance.insert(mesh.Reflectance.end(), triangles.size() / 3, uv ? it->second : it->second & 0xffffffu);
                 }
             }
 
             /// @param address The unlit diffuse texture, independent of the baked lighting atlas.
-            /// @return Packed RGB averaged over a small mip, or neutral grey for unknown materials.
+            /// @return Average RGB for GI and an optional texture index for reflections.
             std::uint32_t Reflectance(GPointer<black::UnitTexture> address)
             {
                 using namespace runner::nv2a;
@@ -375,7 +398,8 @@ namespace graphics::scene
                     return Neutral;
                 const auto levels = (texture.Format >> 16) & 15;
                 auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address.GetAddress() & 0xF0000000u));
-                for (unsigned mip = 1; mip < levels && width * height > 64; ++mip)
+                const unsigned limit = textured && maps < 255 ? 4096 : 64;
+                for (unsigned mip = 1; mip < levels && width * height > limit; ++mip)
                 {
                     data = data + LevelBytes(*format, width, height, 1);
                     width = std::max(1u, width >> 1);
@@ -394,6 +418,16 @@ namespace graphics::scene
                     for (const auto pixel : pixels)
                         total += (pixel >> shift) & 255;
                     rgb |= (total / std::uint32_t(pixels.size())) << shift;
+                }
+                if (textured && maps < 255 && pixels.size() == width * height)
+                {
+                    // One word per entry. A 24-bit texel offset and two log2
+                    // dimensions cover every power-of-two mip accepted above.
+                    if (mesh.Diffuse.empty())
+                        mesh.Diffuse.resize(256);
+                    mesh.Diffuse[++maps] = std::uint32_t(mesh.Diffuse.size()) | (std::bit_width(width / 2u) << 24) | (std::bit_width(height / 2u) << 28);
+                    mesh.Diffuse.append_range(pixels);
+                    rgb |= maps << 24;
                 }
                 return rgb;
             }
@@ -442,6 +476,8 @@ namespace graphics::scene
             std::vector<black::ModelPart> parts;                      ///< Part table of the current model.
             std::vector<black::ModelBatch> streams;                   ///< Vertex buffers of the current model.
             bool colours;                                             ///< Read one diffuse sample per material.
+            bool textured;                                            ///< Store diffuse mips for world-space shading.
+            std::uint32_t maps = 0;                                   ///< Reserved zero means no valid texture.
             std::unordered_map<std::uint32_t, std::uint32_t> samples; ///< Colours by dictionary entry for this unit.
             const bjit::guest::Machine& machine;                      ///< Title memory owner.
             Mesh mesh;                                                ///< Accumulated triangles.
@@ -454,8 +490,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections)
     {
-        return Reader(machine, triangles, shadows, indirect, lights).Extract(root);
+        return Reader(machine, triangles, shadows, indirect, lights, reflections).Extract(root);
     }
 }

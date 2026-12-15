@@ -51,7 +51,9 @@ namespace graphics::scene
         std::vector<std::array<float, 3>> Positions; ///< XYZ triples without material attributes.
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.
 
-        std::vector<std::uint32_t> Reflectance;        ///< Diffuse RGB per opaque triangle when gathering indirect light.
+        std::vector<std::uint32_t> Reflectance;        ///< Low 24 bits are diffuse RGB. The high byte selects a reflection map, or zero.
+        std::vector<std::array<float, 2>> Coordinates; ///< Repeating diffuse UVs indexed by the same vertices as Positions.
+        std::vector<std::uint32_t> Diffuse;            ///< Up to 255 mip descriptors followed by their BGRA texels.
         std::vector<std::uint32_t> LayeredStreams;     ///< Solid baked surfaces drawn with source alpha blending.
         std::vector<std::uint32_t> MaskedStreams;      ///< Already captured cutouts in physical memory.
         Canopy Cutouts;                                ///< Only populated when a shadow pass requests coverage.
@@ -63,12 +65,13 @@ namespace graphics::scene
         std::vector<std::uint32_t> Illumination;       ///< Physical streams simulating local light on surfaces.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.
+        /// @param reflections Include the material maps used by specular hits.
         /// @param indirect Cache surface albedo for bounce rays.
         /// @param lights Extract fixture and beam data.
         /// @param shadows Include material opacity.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections);
     };
 }

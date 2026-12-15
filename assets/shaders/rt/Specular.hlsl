@@ -2,36 +2,58 @@
 
 Texture2D<float4> SceneColour : register(t5);
 
-// A hit visible from the camera can use the rendered material. Check every
-// bilinear tap against the hit so silhouettes and the view model cannot bleed.
-float4 projected(float3 hit, uint index)
+// World-space shading uses the same triangle and diffuse mip whether or not
+// the hit is on screen. Reconstruct UVs from the ray and triangle plane so
+// the reduced-precision distance in a cached record cannot slide the texture.
+float2 uvAt(uint unit, uint base, uint vertex)
 {
-    const float3 v = mul((float3x3)ViewToWorld, hit - cameraPosition());
-    if (v.z <= .01)
-        return 0;
-    const float2 ndc = v.xy / v.z * ProjectionXY.xy + ProjectionXY.zw;
-    const float2 p = (ndc * float2(.5, -.5) + .5) * Viewport.zw - .5;
-    if (any(p < 0) || any(p >= Viewport.zw - 1))
-        return 0;
-    float4 result = 0;
-    [unroll]
-    for (uint i = 0; i < 4; ++i)
-    {
-        const int2 offset = int2(i & 1, i >> 1);
-        const int2 tap = int2(p) + offset;
-        const float2 w = 1 - abs(frac(p) - offset);
-        const float z = storedDepth(tap, index);
-        if (!isSky(z) && !(Stencil.Load(int3(tap, 0)) & 0xa0u))
-        {
-            const float error = abs(v.z - viewDepth(z)) / (.025 + .006 * v.z);
-            result += float4(SceneColour.Load(int3(tap, 0)).rgb, 1) * (w.x * w.y * saturate(2 - error));
-        }
-    }
-    return result * saturate(20 * (1 - max(abs(ndc.x), abs(ndc.y))));
+    uint address = IndexOffsets[unit] + 4 * (base + 2 * vertex);
+    return asfloat(unit == 0 ? Meshes[0].Load2(address) : Meshes[1].Load2(address));
+}
+
+float3 unpackRGB(uint packed)
+{
+    return float3((packed >> 16) & 255, (packed >> 8) & 255, packed & 255) / 255;
+}
+
+float3 diffuseAt(uint unit, uint primitive, float3 origin, float3 direction, out float3 normal)
+{
+    const uint first = 3 * primitive;
+    const float3 a = vertexAt(unit, first);
+    const float3 ab = vertexAt(unit, first + 1) - a;
+    const float3 ac = vertexAt(unit, first + 2) - a;
+    const float3 face = cross(ab, ac);
+    const float determinant = dot(face, direction);
+    normal = normalize(determinant > 0 ? -face : face);
+    const uint offset = unit == 0 ? Counts.z : Counts.w;
+    if (!offset)
+        return .38;
+    const uint material = meshWord(unit, offset + primitive);
+    const uint map = material >> 24;
+    if (!map || abs(determinant) < 1.e-8)
+        return unpackRGB(material);
+    const float3 axis = cross(origin - a, direction) / determinant;
+    float2 weights = saturate(float2(-dot(axis, ac), dot(axis, ab)));
+    weights /= max(1., weights.x + weights.y);
+    const uint coords = offset + offset / 3;
+    const float2 st = uvAt(unit, coords, meshWord(unit, first)) * (1 - weights.x - weights.y) +
+                      uvAt(unit, coords, meshWord(unit, first + 1)) * weights.x +
+                      uvAt(unit, coords, meshWord(unit, first + 2)) * weights.y;
+    const uint table = coords + 2 * (IndexOffsets[unit] / 12);
+    const uint descriptor = meshWord(unit, table + map);
+    const uint2 size = 1u << (uint2(descriptor >> 24, descriptor >> 28) & 15);
+    const uint base = table + (descriptor & 0xffffffu);
+    const float2 p = frac(st) * size - .5;
+    const uint2 low = uint2(int2(floor(p))) & (size - 1);
+    const uint2 high = (low + 1) & (size - 1);
+    const uint2 rows = base + uint2(low.y, high.y) * size.x;
+    const float2 f = frac(p);
+    return lerp(lerp(unpackRGB(meshWord(unit, rows.x + low.x)), unpackRGB(meshWord(unit, rows.x + high.x)), f.x),
+                lerp(unpackRGB(meshWord(unit, rows.y + low.x)), unpackRGB(meshWord(unit, rows.y + high.x)), f.x), f.y);
 }
 
 // Store the intersection independently of its radiance. Even an unchanged
-// mirror ray must see this frame's moving image and emitter intensities.
+// mirror ray must see this frame's emitter intensities.
 uint2 intersection(float3 origin, float3 direction)
 {
     RayDesc ray = { origin, .002, direction, Specular.y };
@@ -47,7 +69,7 @@ uint2 intersection(float3 origin, float3 direction)
     return uint2(asuint(query.CommittedRayT()), (query.CommittedInstanceID() << 29) | query.CommittedPrimitiveIndex());
 }
 
-float3 radiance(float3 origin, float3 direction, uint index, uint2 sample)
+float3 radiance(float3 origin, float3 direction, uint2 sample)
 {
     const float3 sky = Tint.rgb * Tint.w * (.15 + .45 * saturate(direction.y));
     if (sample.x == 0)
@@ -55,19 +77,18 @@ float3 radiance(float3 origin, float3 direction, uint index, uint2 sample)
 
     const float distance = asfloat(sample.x);
     const float3 hit = origin + direction * distance;
-    const float4 screen = projected(hit, index);
-    float3 colour = screen.rgb;
-    if (screen.a < .999)
-    {
-        float3 normal, albedo;
-        material(sample.y >> 29, sample.y & 0x1fffffffu, direction, normal, albedo);
-        const float3 start = hit + .012 * normal;
-        float3 light = .1 + nearby(start, normal);
-        const float cosine = saturate(dot(normal, Sun.xyz));
-        if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
-            light += Tint.rgb * (cosine * Tint.w);
-        colour += (1 - screen.a) * saturate(albedo * light);
-    }
+    const uint unit = sample.y >> 29;
+    const uint primitive = sample.y & 0x1fffffffu;
+    float3 normal = -direction;
+    float3 albedo = .38;
+    if (unit < 2)
+        albedo = diffuseAt(unit, primitive, origin, direction, normal);
+    const float3 start = hit + .012 * normal;
+    float3 light = .19 + nearby(start, normal);
+    const float cosine = saturate(dot(normal, Sun.xyz));
+    if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
+        light += Tint.rgb * (cosine * Tint.w);
+    const float3 colour = saturate(albedo * light);
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
 
@@ -152,7 +173,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
     const float3 direction = reflect(normalize(offset), normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(depth * .0008, .008, .04);
-    return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
+    return float4(radiance(origin, direction, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
 }
 #else
 ByteAddressBuffer Panes : register(t10);
@@ -194,8 +215,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     const int2 p = int2(position.xy);
     const uint mask = Stencil.Load(int3(p, 0));
-    // The viewmodel shares the world depth range. It can receive a
-    // reflection, but it must never appear as scenery in projected().
+    // The viewmodel can receive the world reflection but is absent from the TLAS.
     const bool glass = (mask & 0xc0u) == 0xc0u;
     if (!(mask & 0x40u))
         return 0;
@@ -244,7 +264,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
 #ifdef ROUGH
     const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
-    const float3 colour = radiance(origin, direction, index, hit);
+    const float3 colour = radiance(origin, direction, hit);
     // BLACK has gloss classes and coverage, not a microfacet texture.
     // Project the lobe at the virtual hit. Reflections tighten near contact.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
@@ -259,7 +279,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #elif defined(ROUGH)
     return 0;
 #else
-    return float4(radiance(origin, direction, index, sample), weight);
+    return float4(radiance(origin, direction, sample), weight);
 #endif
 }
 

@@ -145,7 +145,7 @@ namespace graphics::scene
         }
     }
 
-    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, std::span<const Camera::Vector> fires)
+    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires)
     {
         const auto* world = black::World::Get();
         if (!world)
@@ -162,7 +162,7 @@ namespace graphics::scene
         for (std::size_t i = 0; i < resident.size(); ++i)
         {
             const auto& slot = world->Slots[i];
-            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows } : Identity{};
+            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows, reflections } : Identity{};
             if (solid)
             {
                 auto active = boxes | std::views::filter([i](const Box& box)
@@ -187,7 +187,7 @@ namespace graphics::scene
             if (now == resident[i] && shapes[i].empty())
                 continue;
             shapes[i].clear();
-            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams) : nullptr;
+            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections) : nullptr;
             if (now.Address)
                 foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);

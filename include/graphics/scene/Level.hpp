@@ -40,9 +40,10 @@ namespace graphics::scene
         /// @param shadows Include the cutout batches used by directional lighting.
         /// @param indirect Include material colours for indirect light.
         /// @param beams Classify original beam streams even without enhanced lighting.
+        /// @param reflections Retain diffuse texels for specular hits.
         /// @param fires Live attachment pivots in world space.
         /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, std::span<const Camera::Vector> fires);
+        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires);
 
         /// @return Most recent complete snapshot or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -75,6 +76,7 @@ namespace graphics::scene
             bool Lights = false;                            ///< Extract authored emitters.
             bool Beams = false;                             ///< Classify additive streams without building a light tree.
             bool Shadows = false;                           ///< Whether opacity planes were requested.
+            bool Reflections = false;                       ///< Store UVs and diffuse maps with the unit.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.
             bool operator==(const Identity& other) const noexcept = default;

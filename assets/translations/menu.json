@@ -131,7 +131,7 @@
     "bgraphics/rt_resample_lights/help": "Reuses samples from overlapping dim lights in motion. Can reduce ray cost or add grain. Requires Cached and GI filtering if GI is on.",
     "bgraphics/rt_shadows/help": "Tests visibility toward the sky light and local sources. Objects between a surface and a light block that light's contribution.",
     "bgraphics/rt_reflections": "REFLECTIONS",
-    "bgraphics/rt_reflections/help": "Traces glossy surfaces beyond the screen edges. A longer trace can reveal more scenery and costs more on complex surfaces.",
+    "bgraphics/rt_reflections/help": "Traces scenery in glass, polished surfaces and glossy floors. Reflected scenery keeps its texture when you turn away. Longer rays can reveal more distant objects.",
     "bgraphics/rt_reflection_strength": "STRENGTH",
     "bgraphics/rt_reflection_strength/help": "Adjusts how much reflected light mixes with the original surface. Reduce it if floors look polished or wet.",
     "bgraphics/rt_reflection_roughness": "ROUGHNESS",
