@@ -356,6 +356,14 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
     guide = 0;
     if (!Grid.w)
         return 0;
+#ifdef VOLUME
+    // A translating eye changes the whole integration segment. Reject it
+    // before loading any history when it has exceeded the origin tolerance.
+    const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
+    const float offset = length(travel);
+    if (offset > .001)
+        return 0;
+#endif
     const float3 old = mul(float4(position, 1), OldView).xyz;
     if (old.z <= 0)
         return 0;
@@ -410,16 +418,19 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
     if (dot(unpackNormal(guide.xy), normal) < .94)
         return 0;
 #endif
+#ifdef VOLUME
+    // The air lattice is at least four pixels apart. Bound total movement
+    // since the last integration so a slow pan cannot drag a shaft along.
+    const float drift = length(screen - samplePixel(cell));
+    guide.x += drift > .001 ? drift : 0;
+    guide.y += offset > .0001 ? offset : 0;
+    stationary = guide.x < .75 && guide.y < .001;
+#else
     stationary = all(abs(screen - samplePixel(cell)) < .12);
 #ifdef MIXED
     // The direct term is retained in place only for the same lattice cell.
     stationary = stationary && all(uint2(cell) == target);
 #endif
-#ifdef VOLUME
-    const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
-    if (dot(travel, travel) > .04)
-        return 0;
-    stationary = stationary && dot(travel, travel) < .000001;
 #endif
     return History.Load(int3(cell, 0));
 }

@@ -196,3 +196,9 @@ The AO interval during the forest sweep changed from 6.58 to 6.42 ms. On the hil
 A change in pose still updates vertex positions and rebuilds the moving cutout structure. A separate layout generation tracks the ordered mesh and opacity identities, strip lengths and cutoffs. Each retired submission slot can keep its packed face data, indices and opacity planes until that generation changes. A new allocation always requires a full upload. An unchanged bottom-level handle retains its device address.
 
 A three-unit Treneska run hit that path on 1,360 of 1,554 live uploads, skipping 972 MiB of mapped writes over the run. A test build compared the resident indices and opacity planes byte for byte against the freshly assembled inputs. This saves host work. The forest acceleration interval on the GPU stayed near 0.22 ms.
+
+### Air along a camera ray
+
+The volume guide keeps track of the eye displacement and screen drift since the last integration. At a stride of four pixels or more, a projected sample can move less than 0.75 render pixels in total. A one-millimetre translation, a depth discontinuity, a changed emitter or an intersecting moving caster forces another integration. A moving camera that already exceeds the origin tolerance skips the history lookup.
+
+To isolate scattering, the test kept AO active and disabled surface illumination and reflections. During a slow pan in the first Treneska unit, the median scattering interval changed from 1.12 to 0.84 ms. A fixed view took about 0.69 ms in both builds. Under translation both took about 1.12 ms.
