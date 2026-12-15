@@ -51,7 +51,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
-    bool live = false, moving = false;
+    bool live = false, moving = false, refresh = false;
 #ifdef STATIC_CACHE
     if (Stencil.Load(int3(int2(pixel), 0)) & 0xa0u)
     {
@@ -61,9 +61,13 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 origin = rayOrigin(position, normal, depth);
     live = nearModel(origin, 0);
     moving = nearModel(origin, 1024);
+    // Keep testing the depth and normal every frame. Only stagger the live
+    // hemisphere queries for settled receivers in reach of swaying plants.
+    const uint phase = hash(id.x / 8 + (id.y / 8) * Size.x);
+    refresh = nearModel(origin, 2048) && ((phase + Sequence.x) & 7u) == 0;
 #endif
     float travel;
-    if (!moving && settled(id.xy, position, guide, travel))
+    if (!moving && !refresh && settled(id.xy, position, guide, travel))
     {
         Signal[id.xy] = float2(Filtered.Load(int3(id.xy, 0)).x, 1 + travel);
         return;

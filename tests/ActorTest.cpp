@@ -114,9 +114,34 @@ int main()
         return 15;
     if (actors.Plants.Vertices[0].Position[2] != 5 || actors.Plants.Vertices[1].Position[2] != 4 || actors.Plants.Draws.back().Offset != 0 || actors.Plants.Draws.back().Cutoff != 32)
         return 16;
-    actors.Assemble({}, camera, 0);
+    const auto blowing = actors.PlantRevision;
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantRevision == blowing || actors.Sway == Actors::Grid{} || actors.Moving != Actors::Grid{} || actors.Changed)
+        return 22;
+    actors.Assemble({}, camera, 1.5f);
+    if (!actors.Changed || actors.Moving == Actors::Grid{} || actors.Sway != Actors::Grid{})
+        return 23;
     if (actors.Wind || !actors.Plants.Indices.empty() || !actors.Plants.Draws.empty())
         return 17;
+    auto canopy = item;
+    canopy.Mask = mask;
+    canopy.Cutoff = 129;
+    const auto tree = std::span(&canopy, 1);
+    actors.Assemble(tree, camera, 1.5f);
+    const auto still = actors.PlantRevision;
+    if (!actors.Changed || actors.Moving == Actors::Grid{} || actors.Plants.Indices.empty())
+        return 24;
+    actors.Assemble(tree, camera, 1.5f);
+    if (actors.PlantRevision != still || actors.Changed || actors.Moving != Actors::Grid{} || actors.Nearby == Actors::Grid{})
+        return 25;
+    canopy.Cutoff = 127;
+    actors.Assemble(tree, camera, 1.5f);
+    if (actors.PlantRevision == still || !actors.Changed || actors.Plants.Draws.front().Cutoff != 127)
+        return 26;
+    actors.Assemble({}, camera, 1.5f);
+    if (!actors.Changed || actors.Moving == Actors::Grid{} || !actors.Plants.Draws.empty())
+        return 27;
+
     black::UnitMaterial material = {};
     material.Flags = 2;
     for (unsigned family : { 0u, 1u, 2u, 8u, 10u })

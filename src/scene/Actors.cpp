@@ -165,138 +165,175 @@ namespace graphics::scene
         Changed = true;
     }
 
-    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius)
+    bool Actors::AppendModel(const Instance& instance, const Camera::Matrix& rows, Point& low, Point& high)
     {
-        Wind = false;
-        Changed = false;
-        current.clear();
-        const auto same = [](const Solid& old, const Instance& instance, const Camera::Matrix& rows)
+        const auto& mesh = *instance.Geometry;
+        const auto base = static_cast<std::uint32_t>(Positions.size());
+        const bool rigid = mesh.Kind == Animation::Rigid;
+        const std::size_t stride = rigid ? sizeof(Skin::Item) : sizeof(Skin::Vertex);
+        bool valid = true;
+        for (std::size_t offset = 0; offset + stride <= mesh.Vertices.size(); offset += stride)
         {
-            if (old.Shape != instance.Geometry || old.Shape->Kind != Animation::Rigid)
-                return false;
-            // Inverting the camera projection introduces roundoff even for an immobile object.
-            for (unsigned i = 0; i < 3; ++i)
-                for (unsigned j = 0; j < 4; ++j)
-                    if (!(std::abs(rows[i][j] - old.Rows[i][j]) < .0001f))
-                        return false;
-            return true;
+            Point local;
+            if (rigid)
+                std::memcpy(&local, mesh.Vertices.data() + offset, sizeof(local));
+            else
+            {
+                Skin::Vertex vertex;
+                std::memcpy(&vertex, mesh.Vertices.data() + offset, sizeof(vertex));
+                local = Blend(instance.Transform, vertex);
+            }
+            auto& p = Positions.emplace_back();
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                p[axis] = Project(rows[axis], local);
+                valid &= std::abs(p[axis]) < 1e8f;
+                low[axis] = std::min(low[axis], p[axis]);
+                high[axis] = std::max(high[axis], p[axis]);
+            }
+        }
+        if (!valid || Positions.size() == base)
+        {
+            Positions.resize(base);
+            return false;
+        }
+        for (std::uint32_t j = 2; j < instance.Count; ++j)
+        {
+            const auto a = mesh.Indices[j - 2], b = mesh.Indices[j - 1], c = mesh.Indices[j];
+            if (a == b || a == c || b == c)
+                continue;
+            Indices.push_back(base + a);
+            Indices.push_back(base + b);
+            Indices.push_back(base + c);
+        }
+        return true;
+    }
+
+    bool Actors::Solid::Matches(const Instance& instance, const Camera::Matrix& rows) const noexcept
+    {
+        if (Shape != instance.Geometry || Shape->Kind != Animation::Rigid || Count != instance.Count || Mask != instance.Mask || Cutoff != instance.Cutoff)
+            return false;
+        // Inverting the camera projection introduces roundoff even for an immobile object.
+        for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j < 4; ++j)
+                if (!(std::abs(rows[i][j] - Rows[i][j]) < .0001f))
+                    return false;
+        return true;
+    }
+
+    void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked)
+    {
+        auto& previous = masked ? leaves : opaque;
+        const auto belongs = [masked](const Instance& instance)
+        {
+            return !instance.Foreground && (masked ? bool(instance.Mask) : !instance.Mask && instance.Geometry->Kind != Animation::Grass);
         };
-        std::size_t solid = 0;
-        bool reuse = true;
+        std::size_t index = 0;
+        bool reuse = !masked || !Wind;
         for (const auto& instance : instances)
         {
-            if (instance.Foreground || instance.Mask || instance.Geometry->Kind == Animation::Grass)
-                continue;
-            if (solid >= previous.size() || !same(previous[solid], instance, WorldRows(instance.Transform, camera)))
-            {
-                reuse = false;
+            if (!reuse)
                 break;
-            }
-            ++solid;
+            if (!belongs(instance))
+                continue;
+            reuse = index < previous.size() && previous[index].Matches(instance, WorldRows(instance.Transform, camera));
+            ++index;
         }
-        reuse &= solid == previous.size();
-        if (!reuse)
+        if (reuse && index == previous.size())
+        {
+            if (radius > 0)
+                for (const auto& object : previous)
+                    Exclude(Nearby, object.Low, object.High, radius);
+            return;
+        }
+
+        const auto lastLow = windLow, lastHigh = windHigh;
+        const bool hadWind = Wind;
+        if (masked)
+        {
+            ++PlantRevision;
+            Wind = false;
+            Plants.Vertices.clear();
+            Plants.Indices.clear();
+            Plants.Draws.clear();
+            Plants.Alpha.clear();
+        }
+        else
         {
             ++Revision;
             Positions.clear();
             Indices.clear();
         }
-        Plants.Vertices.clear();
-        Plants.Indices.clear();
-        Plants.Draws.clear();
-        Plants.Alpha.clear();
+        const auto invalidate = [&](const Point& low, const Point& high)
+        {
+            Include(low, high);
+            if (radius > 0)
+                Exclude(Moving, low, high, radius);
+        };
+        for (const auto& instance : instances)
+        {
+            if (!belongs(instance))
+                continue;
+            const auto rows = WorldRows(instance.Transform, camera);
+            Point low, high;
+            low.fill(std::numeric_limits<float>::max());
+            high.fill(std::numeric_limits<float>::lowest());
+            if (!(masked ? AppendPlants(instance, rows, low, high) : AppendModel(instance, rows, low, high)))
+                continue;
+            if (radius > 0)
+                Exclude(Nearby, low, high, radius);
+
+            if (instance.Geometry->Kind == Animation::Grass)
+            {
+                for (unsigned axis = 0; axis < 3; ++axis)
+                {
+                    windLow[axis] = Wind ? std::min(windLow[axis], low[axis]) : low[axis];
+                    windHigh[axis] = Wind ? std::max(windHigh[axis], high[axis]) : high[axis];
+                }
+                Wind = true;
+                if (radius > 0)
+                    Exclude(Sway, low, high, radius);
+                continue;
+            }
+            const auto match = instance.Geometry->Kind == Animation::Rigid ? std::ranges::find_if(previous, [&](const Solid& old)
+            {
+                return old.Matches(instance, rows);
+            })
+                                                                           : previous.end();
+            if (match == previous.end())
+                invalidate(low, high);
+            else
+                match->Shape.reset();
+            current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff });
+        }
+        for (const auto& old : previous)
+            if (old.Shape)
+                invalidate(old.Low, old.High);
+        if (masked && hadWind && !Wind)
+            invalidate(lastLow, lastHigh);
+        previous.swap(current);
+        current.clear();
         offsets.clear();
+    }
+
+    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius)
+    {
+        Changed = false;
         if (radius > 0)
         {
             Nearby.fill(0);
             Moving.fill(0);
-            if (reuse)
-                for (const auto& object : previous)
-                    Exclude(Nearby, object.Low, object.High, radius);
         }
-        for (const auto& instance : instances)
+        AssembleBatch(instances, camera, radius, false);
+        if (radius > 0)
         {
-            const auto& mesh = *instance.Geometry;
-            if (instance.Foreground || (!instance.Mask && (reuse || mesh.Kind == Animation::Grass)))
-                continue;
-            const auto rows = WorldRows(instance.Transform, camera);
-            const auto base = static_cast<std::uint32_t>(Positions.size());
-            const bool rigid = mesh.Kind == Animation::Rigid;
-            const std::size_t stride = rigid ? sizeof(Skin::Item) : sizeof(Skin::Vertex);
-            Point low, high;
-            low.fill(std::numeric_limits<float>::max());
-            high.fill(std::numeric_limits<float>::lowest());
-            if (instance.Mask)
-            {
-                if (AppendPlants(instance, rows, low, high))
-                {
-                    Wind |= mesh.Kind == Animation::Grass;
-                    if (radius > 0)
-                    {
-                        Exclude(Nearby, low, high, radius);
-                        Exclude(Moving, low, high, radius);
-                    }
-                }
-                continue;
-            }
-            bool valid = true;
-            for (std::size_t offset = 0; offset + stride <= mesh.Vertices.size(); offset += stride)
-            {
-                Point local;
-                if (rigid)
-                    std::memcpy(&local, mesh.Vertices.data() + offset, sizeof(local));
-                else
-                {
-                    Skin::Vertex vertex;
-                    std::memcpy(&vertex, mesh.Vertices.data() + offset, sizeof(vertex));
-                    local = Blend(instance.Transform, vertex);
-                }
-                auto& p = Positions.emplace_back();
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    p[axis] = Project(rows[axis], local);
-                    valid &= std::abs(p[axis]) < 1e8f;
-                    low[axis] = std::min(low[axis], p[axis]);
-                    high[axis] = std::max(high[axis], p[axis]);
-                }
-            }
-            if (!valid || Positions.size() == base)
-            {
-                Positions.resize(base);
-                continue;
-            }
-            for (std::uint32_t j = 2; j < instance.Count; ++j)
-            {
-                const auto a = mesh.Indices[j - 2], b = mesh.Indices[j - 1], c = mesh.Indices[j];
-                if (a == b || a == c || b == c)
-                    continue;
-                Indices.push_back(base + a);
-                Indices.push_back(base + b);
-                Indices.push_back(base + c);
-            }
-            const auto match = rigid ? std::ranges::find_if(previous, [&](const Solid& old)
-            {
-                return same(old, instance, rows);
-            })
-                                     : previous.end();
-            if (match == previous.end())
-                Include(low, high);
-            else
-                match->Shape.reset();
-            current.push_back({ instance.Geometry, rows, low, high });
-            if (radius > 0)
-                Exclude(Nearby, low, high, radius);
+            const auto last = Sway;
+            Sway.fill(0);
+            AssembleBatch(instances, camera, radius, true);
+            for (std::size_t i = 0; i < Moving.size(); ++i)
+                Moving[i] |= last[i] ^ Sway[i];
         }
-        if (!reuse)
-        {
-            for (const auto& old : previous)
-                if (old.Shape)
-                    Include(old.Low, old.High);
-            previous.swap(current);
-            current.clear();
-        }
-        if (radius > 0 && Changed)
-            Exclude(Moving, Minimum, Maximum, radius);
-        offsets.clear();
+        else
+            AssembleBatch(instances, camera, radius, true);
     }
 }

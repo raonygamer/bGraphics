@@ -138,7 +138,7 @@ namespace graphics::rt
         if (!frame.Nearby)
         {
             frame.Nearby = std::make_unique<gpu::Buffer>();
-            frame.Nearby->Create(device, sizeof(actors.Nearby) + sizeof(actors.Moving), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+            frame.Nearby->Create(device, 3 * sizeof(scene::Actors::Grid), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         }
         if (!visibility || reach != options.Radius || revision != world->Revision)
         {
@@ -151,8 +151,13 @@ namespace graphics::rt
             revision = world->Revision;
         }
         frame.Visibility = visibility;
-        std::memcpy(frame.Nearby->Mapping, actors.Nearby.data(), sizeof(actors.Nearby));
-        std::memcpy(static_cast<std::byte*>(frame.Nearby->Mapping) + sizeof(actors.Nearby), actors.Moving.data(), sizeof(actors.Moving));
+        auto* target = static_cast<std::byte*>(frame.Nearby->Mapping);
+        // The three visibility grids are contiguous in the shader storage buffer.
+        for (const auto* grid : { &actors.Nearby, &actors.Moving, &actors.Sway })
+        {
+            std::memcpy(target, grid->data(), sizeof(*grid));
+            target += sizeof(*grid);
+        }
     }
 
     void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
@@ -185,7 +190,7 @@ namespace graphics::rt
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
-                frame.Models->Build(pass.Commands, *world, actors);
+                frame.Models->Build(pass.Commands, world, actors);
                 frame.Combined = frame.Models->GetScene();
             }
         }
@@ -195,8 +200,10 @@ namespace graphics::rt
             if (actors.Positions.capacity() || instances.capacity())
             {
                 const auto modelRevision = actors.Revision;
+                const auto plantRevision = actors.PlantRevision;
                 actors = {};
                 actors.Revision = modelRevision;
+                actors.PlantRevision = plantRevision;
                 std::vector<scene::Instance>().swap(instances);
             }
         }

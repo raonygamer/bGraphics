@@ -8,13 +8,13 @@ The cache holds a local estimate of the fraction of the hemisphere open to a fin
 
 Each of 4,194,304 slots uses a single atomic word. A fingerprint checks the quantized world-space ray origin and normal. Two six-bit counters accumulate unblocked rays and the total ray count. A cell stops tracing at 60 samples. Competing writers can drop a sample or evict another cell. A tangent-plane offset varies the cell choice within a pixel's sampling sequence to reduce fixed grid edges. The table occupies 16 MiB on the device. It can briefly overlap a previous generation until the last frame using it retires.
 
-The two streamed level structures remain shared. Each frame slot reuses an additional structure for animated triangles and a top-level structure referencing those and the level. The current draw's bone palette and projection place the triangles in world space. A 4 KiB bit grid per frame slot marks every two-metre cell touching an expanded actor bounding box. Wrapping the grid can mark extra cells for live tracing. A ray within reach of any actor tests the combined scene. Its result never enters the cache. This counts a direction blocked by both a wall and an actor once.
+The two streamed level structures remain shared. Each frame slot reuses an additional structure for animated triangles and a top-level structure referencing those and the level. The current draw's bone palette and projection place the triangles in world space. Three 4 KiB bit grids per frame slot mark two-metre cells near live geometry, changes to solids and cutouts, and swaying grass. Each moving actor invalidates its previous and current bounds individually. Wrapping the grid can mark extra cells for live tracing. A ray within reach of any actor tests the combined scene. Its result never enters the cache. This counts a direction blocked by both a wall and an actor once.
 
 The level supplies static cutouts, including tree silhouettes, bushes and wire fences. Non-opaque ray candidates interpolate UVs and coverage, then test the bilinear opacity of the original texture. Visible near trees and grass use the current draw's alpha reference. Clump translations, root weights and wind follow the same vertex math as motion reconstruction. The strip prefix limits the ray mesh to the current level of detail.
 
 The first-person model and translucent particle draws stay outside the actor geometry. A model culled by the game can no longer cast a shadow unless it belongs to the streamed mesh. Thin surfaces in the half-resolution refinement pass still use live queries. With lighting, Full or Cached active, the geometry and alignment views include live geometry. Orange marks solid models and green marks cutouts in the geometry view.
 
-## Measurements
+## Measurements before live foliage
 
 These are GPU timestamp medians on an RX 7600 in a headless Linux session. The output was 1920×1080, the scene 1440×1080, with native sampling, Ultra, 1.5 m reach, the Occlusion debug view and a 90 FPS cap. Each pair alternated modes in one session and included a camera turn. The first 30 samples per mode were excluded. The whole pass includes acceleration builds, guide generation, denoising and composition. It excludes other rendering work.
 
@@ -29,9 +29,20 @@ For regression checks, switch between the three modes near a character, move the
 
 ## Reusing filtered visibility
 
-Level and Cached reuse the final filtered signal after 16 frames of history. Each pixel checks its view depth, world normal and accumulated motion. A half pixel of travel or a surface change restarts sampling. The previous result is read before the variance pass reuses that work image. The history also distinguishes receivers in reach of animated instances. Cached keeps tracing those receivers live and rejects their history as soon as they leave the moving region. Full remains the reference. All modes invalidate history on a discontinuity, a unit change or a change to quality, depth mapping, sample count, radius or tracing mode.
+Level and Cached reuse the final filtered signal after 16 frames of history. Each pixel checks its view depth, world normal and accumulated motion. A half pixel of travel or a surface change restarts sampling. The previous result is read before the variance pass reuses that work image. The history also distinguishes receivers in reach of animated instances. Cached keeps tracing moving actors live and rejects their history as soon as they leave the moving region. Receivers in reach of grass test their depth and normal each frame. After convergence, one eighth of those workgroups refresh their rays each frame. Newly exposed surfaces and moving models still update immediately. Full remains the reference. All modes invalidate history on a discontinuity, a unit change or a change to quality, depth mapping, sample count, radius or tracing mode.
 
 On the same RX 7600 at Treneska spawn, with a 90 FPS cap, the 1440×1080 Ultra pass measured 2.69 ms before and 1.18 ms after in Level. Cached took 3.37 ms before and 1.21 ms after. The Cached run included a switch to 2× MSAA. These runs held two camera angles with a turn between them. Continuous camera motion, incoming geometry and subpixel jitter can require more updates. At half resolution unsupported thin surfaces still use per-pixel refinement.
+
+## Visibility with live foliage
+
+On an RX 7600 at Treneska spawn, the game submitted 7,850 live solid triangles and 24,980 live cutout triangles in addition to the streamed geometry. With Ultra, 1.5 m reach, native 1440×1080 scene sampling and 1920×1080 output, the complete AO pass gave these GPU timestamp medians. Each run held the same camera at a 90 FPS cap and switched from Level to Full, Cached, Full and Level. The first 35 frames after each switch were excluded. Other ray lighting was off.
+
+| Sampling near foliage | First Full | Cached | Second Full |
+| --- | ---: | ---: | ---: |
+| All nearby receivers every frame | 6.69 ms | 6.87 ms | 6.70 ms |
+| Staggered after convergence in Cached | 6.69 ms | 2.05 ms | 6.61 ms |
+
+These are stationary-camera measurements. A camera move or disocclusion can require the full live query cost. The wind schedule does not change the Full reference.
 
 ## Shadows and indirect lighting
 
@@ -41,4 +52,4 @@ When direct shadows and indirect lighting run together, the surface history hold
 
 Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
 
-A matching opaque batch can reuse its previous acceleration structure in each completed submission slot. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.
+Each completed submission slot reuses matching opaque and coverage-tested acceleration structures independently. The top-level structure stays valid while both batches and the streamed world are unchanged. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.

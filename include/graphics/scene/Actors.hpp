@@ -18,6 +18,8 @@ namespace graphics::scene
         bool Changed = false;                            ///< A solid entered, moved or left the visible set.
         bool Wind = false;                               ///< A wind-displaced strip is visible.
         std::uint64_t Revision = 0;                      ///< Geometry generation of the opaque batch.
+        std::uint64_t PlantRevision = 0;                 ///< Geometry and coverage generation of the masked batch.
+        Grid Sway = {};                                  ///< Receivers near wind-driven vegetation.
         Grid Moving = {};                                ///< Cells invalidated by moving or disappearing models.
         Grid Nearby = {};                                ///< Conservative receiver mask for the current poses.
 
@@ -30,14 +32,39 @@ namespace graphics::scene
         /// Visibility and transform of a model on the preceding frame.
         struct Solid
         {
-            std::shared_ptr<const Skin> Shape; ///< Stable stream identity.
-            Camera::Matrix Rows;               ///< Model to world transform.
-            Point Low;                         ///< Lower bound.
-            Point High;                        ///< Upper bound.
+            std::shared_ptr<const Skin> Shape;   ///< Stable stream identity.
+            Camera::Matrix Rows;                 ///< Model to world transform.
+            Point Low;                           ///< Lower bound.
+            Point High;                          ///< Upper bound.
+            std::shared_ptr<const Opacity> Mask; ///< Material on a cutout.
+            std::uint32_t Count;                 ///< Visible strip prefix.
+            std::uint8_t Cutoff;                 ///< First passing opacity.
+
+            /// @param instance Draw to compare with the saved transform.
+            /// @param rows Current world transform.
+            /// @return Whether both draws produce identical rigid geometry and coverage.
+            bool Matches(const Instance& instance, const Camera::Matrix& rows) const noexcept;
         };
 
-        std::vector<Solid> previous; ///< Retains the last positions of removed models.
-        std::vector<Solid> current;  ///< Reused storage for matching rigid instances.
+        std::vector<Solid> opaque;  ///< Previously drawn solid objects.
+        std::vector<Solid> leaves;  ///< Rigid cutouts in the previous batch.
+        Point windLow = {};         ///< Lower bound retained until the last wind patch departs.
+        Point windHigh = {};        ///< Upper bound retained until the last wind patch departs.
+        std::vector<Solid> current; ///< Reused storage for matching rigid instances.
+
+        /// @param instances Draws visible to the world camera.
+        /// @param camera Unjittered world transform.
+        /// @param radius Radius of influence for cached visibility.
+        /// @param masked Assemble the coverage-tested batch.
+        void AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked);
+
+        /// @param instance Opaque model or character.
+        /// @param rows Model to world affine transform.
+        /// @param low Minimum of referenced vertices.
+        /// @param high Maximum of referenced vertices.
+        /// @return Whether the model could be transformed.
+        bool AppendModel(const Instance& instance, const Camera::Matrix& rows, Point& low, Point& high);
+
         /// @param low Lower extent of the affected surface.
         /// @param high Upper extent of the affected surface.
         void Include(const Point& low, const Point& high);
