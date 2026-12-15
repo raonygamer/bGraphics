@@ -41,11 +41,12 @@ namespace graphics::rt
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
 
         /// @param commands Queue recording containing adjacent lighting passes.
-        void Order(VkCommandBuffer commands)
+        /// @param source Stages accessing the shared fields before this dependency.
+        /// @param destination Stages consuming their results.
+        void Order(VkCommandBuffer commands, VkPipelineStageFlags source, VkPipelineStageFlags destination)
         {
-            constexpr auto Stages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
             const VkMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
-            vkCmdPipelineBarrier(commands, Stages, Stages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            vkCmdPipelineBarrier(commands, source, destination, 0, 1, &barrier, 0, nullptr, 0, nullptr);
         }
     }
 
@@ -317,7 +318,11 @@ namespace graphics::rt
         parameters.Counts[1] = static_cast<unsigned>(changes.size());
         previousLights = lights.Sources;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
-        Order(pass.Commands);
+        // Only the first dependency must also wait on the previous frame's
+        // full-screen reads. Within the frame the signal producers are compute.
+        constexpr auto Compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        Order(pass.Commands, Compute | Fragment, Compute);
         const auto table = probes ? surface->Probes.Handle : VK_NULL_HANDLE;
         const auto integrate = [&](LightField& t, Stage trace)
         {
@@ -328,7 +333,8 @@ namespace graphics::rt
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
                 vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
-                Order(pass.Commands);
+                const bool filtered = diffuse && trace != Stage::Scattering;
+                Order(pass.Commands, Compute, filtered && stage != Stage::DenoiseWide ? Compute : Fragment);
             };
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
@@ -373,7 +379,7 @@ namespace graphics::rt
             vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ReflectionRays, pass));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, 1);
-            Order(pass.Commands);
+            Order(pass.Commands, Compute, Fragment);
             pass.Draw(programs.Get(Stage::ReflectionResolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::ReflectionResolve, { .History = result, .Mask = mask }));
             hits.Index ^= 1;
         }

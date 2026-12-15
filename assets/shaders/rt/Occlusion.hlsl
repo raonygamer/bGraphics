@@ -1,12 +1,12 @@
 // One noisy estimate of how much of the hemisphere above each surface point the level leaves open.
 #include "Rays.hlsli"
+#include "Surface.hlsli"
 #ifdef STATIC_CACHE
 #include "Visibility.hlsli"
-Texture2D<uint> Stencil : register(t5);
 #endif
 
-Texture2D<float4> Guides : register(t3);
-Texture2D<float4> PreviousGuides : register(t4);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Guides : register(u1);
+Texture2D<float4> PreviousGuides : register(t3);
 Texture2D<float2> Filtered : register(t6);
 Texture2D<float4> PreviousMoments : register(t7);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Signal : register(u0);
@@ -62,14 +62,20 @@ void main(uint3 id : SV_DispatchThreadID)
 {
     if (!inside(id.xy))
         return;
-    const float4 guide = Guides.Load(int3(id.xy, 0));
-    if (guide.w <= 0)
+    const float2 pixel = texelPixel(id.xy);
+    const float stored = storedDepth(int2(pixel), 0);
+    if (isSky(stored))
     {
+        Guides[id.xy] = 0;
         Signal[id.xy] = float2(1, -2);
         return;
     }
-    const float2 pixel = texelPixel(id.xy);
-    const float depth = viewDepth(storedDepth(int2(pixel), 0)); // the guide's is rounded
+    const float depth = viewDepth(stored);
+    float trust;
+    const float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
+    // Match the guide read by the temporal filter without an intervening dispatch.
+    const float4 guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
+    Guides[id.xy] = guide;
     const float3 normal = normalize(guide.xyz);
     uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);

@@ -104,6 +104,14 @@ namespace graphics::rt
             bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
+        const bool occlusion = stage == Stage::Occlusion || stage == Stage::OcclusionMasked || stage == Stage::Cached;
+        if (occlusion && !inputs.Guides)
+        {
+            // With filtering off the guide is now an output. Satisfy the
+            // unused history bindings without aliasing the storage image.
+            for (unsigned binding : { 6u, 9u, 10u })
+                bind(binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
+        }
         VkDescriptorImageInfo resolvedLight = {};
         if (inputs.Direct)
         {
@@ -112,7 +120,7 @@ namespace graphics::rt
         }
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         if (inputs.Mask)
-            bind(stage == Stage::Cached ? 8 : 7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
+            bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         if (stage == Stage::Specular || stage == Stage::ReflectionResolve)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
@@ -145,7 +153,7 @@ namespace graphics::rt
             }
         }
         std::array<VkDescriptorBufferInfo, 3> coverage = {};
-        if (stage == Stage::Occlusion || stage == Stage::Refine || stage == Stage::RefineMasked || stage == Stage::Cached || stage == Stage::DebugView || surface || stage == Stage::Scattering)
+        if (occlusion || stage == Stage::Refine || stage == Stage::RefineMasked || stage == Stage::DebugView || surface || stage == Stage::Scattering)
         {
             const auto& units = Geometry->Units;
             const auto fallback = (units[0] ? units[0] : units[1])->Indices.Handle;

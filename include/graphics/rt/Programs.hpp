@@ -12,9 +12,8 @@ namespace graphics::rt
     /// GPU entry points sharing the view and effect constants.
     enum class Stage
     {
-        Guides,            ///< Depth and normal reconstruction.
-        GuidesMasked,      ///< Visibility guides with grass coverage from the world pass.
-        Occlusion,         ///< Hemisphere queries.
+        Occlusion,         ///< Reconstruct guides and trace the hemisphere.
+        OcclusionMasked,   ///< Guides and hemisphere queries with grass coverage.
         Temporal,          ///< History reprojection and moments.
         Variance,          ///< Short-history spatial variance.
         Wavelet,           ///< Edge-stopping filtering.

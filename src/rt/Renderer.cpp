@@ -44,10 +44,12 @@ namespace graphics::rt
         constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
 
         /// @param commands Orders earlier shader accesses before the following pass reuses its inputs or outputs.
-        void Synchronize(VkCommandBuffer commands)
+        /// @param source Earlier shader stages accessing the shared targets.
+        /// @param destination Next stages consuming the writes.
+        void Synchronize(VkCommandBuffer commands, VkPipelineStageFlags source, VkPipelineStageFlags destination)
         {
             const VkMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = Access };
-            vkCmdPipelineBarrier(commands, Readers, Readers, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            vkCmdPipelineBarrier(commands, source, destination, 0, 1, &barrier, 0, nullptr, 0, nullptr);
         }
     }
 
@@ -277,8 +279,9 @@ namespace graphics::rt
         const bool half = preset.Divisor > 1;
         if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor || bool(targets->History.Handle) != filter)
             targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor, filter);
-        else
-            Synchronize(pass.Commands);
+        else if (!options.Lighting())
+            // Illuminate already ordered the preceding frame's reads before compute.
+            Synchronize(pass.Commands, Readers, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         frame.Targets = targets;
         auto& t = *targets;
         const bool valid = filter && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
@@ -294,18 +297,18 @@ namespace graphics::rt
             vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
-            Synchronize(pass.Commands);
+            const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;
+            const bool last = refined || (!half && (!filter || (stage == Stage::Wavelet && step + 1 == preset.Steps)));
+            Synchronize(pass.Commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, last ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         };
         const auto index = t.Index;
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
-        dispatch(mask ? Stage::GuidesMasked : Stage::Guides, { .Output = guides, .Mask = mask });
-        // Unfiltered draws never read history. Supply the current read-only
-        // guide for the statically declared sampled bindings in that variant.
-        const auto* prior = filter ? &t.Guides[index ^ 1] : guides;
-        const auto* statistics = filter ? &t.Moments[index ^ 1] : guides;
+        const auto trace = cached ? Stage::Cached : (mask ? Stage::OcclusionMasked : Stage::Occlusion);
+        const auto* prior = filter ? &t.Guides[index ^ 1] : nullptr;
+        const auto* statistics = filter ? &t.Moments[index ^ 1] : nullptr;
         const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
-        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Previous = prior, .History = filter ? last : guides, .Moments = statistics, .Output = &t.Noisy, .Mask = cached ? mask : VK_NULL_HANDLE });
+        dispatch(trace, { .Guides = prior, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides });
         auto* input = &t.Noisy;
         if (filter)
         {

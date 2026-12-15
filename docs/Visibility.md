@@ -216,3 +216,35 @@ Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these s
 | Scattering | 96 → 96 | 6,144 → 4,096 | 10 → 10 |
 
 From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
+
+### Dispatches and dependencies
+
+AO now reconstructs its own guide, rounds it to the half precision used by the temporal filter and writes both the guide and visibility in one dispatch. At native 1080p this removes a separate dispatch, one intervening dependency and a 15.8 MiB guide read per frame. The logical read size does not imply that all of those bytes previously came from VRAM.
+
+At frame entry, compute still waits for previous compute and fragment users of the shared fields. Each filter orders its output before the next compute pass. The final producers publish to the fragment stage. AO shares the initial dependency with lighting whenever both run. Distinct passes can overlap, so a timestamp interval between adjacent dispatches can include work from another stage.
+
+### Moving camera checks
+
+Linux, RX 7600, native 1920×1080, Ultra, Cached tracing, SVGF and all ray effects enabled. These numbers cover the GPU interval from RT scene work through the final composite. They exclude presentation, recording, colour capture and the remainder of the game. Compare the same camera paths across versions. Use the medians for typical cost and the 95th percentile for slower frames.
+
+| Camera sweep | Earlier median / p95 (ms) | 0.24.12 median / p95 (ms) |
+| --- | ---: | ---: |
+| Treneska forest | 23.40 / 24.70 | 13.88 / 14.93 |
+| Treneska tunnel | 12.92 / 13.70 | 7.93 / 8.62 |
+| Treneska hillside | 9.83 / 11.52 | 6.38 / 7.40 |
+| Naszran Foundry sewer | 6.88 / 7.14 | 6.72 / 7.05 |
+
+The Treneska baseline is the first reflections build, 0.24.0. These views have no eligible reflective draws, so later versions skip the empty reflections pass. The sewer comparison isolates the last change against 0.24.11 with reflective receivers active. The initial sewer recording ran an encoder alongside the game, so it is excluded. These are short runs. Small differences can come from the timing of effects and other GPU activity.
+
+### Further experiments
+
+* The indirect estimator already chooses one local light at a bounce by weighted reservoir sampling and tests its visibility. Sharing a selected light between pixels or frames with ReSTIR would require a stable light identity across tree rebuilds, weights at the receiving point and a fresh occlusion test there. A minimal pair of 16-byte reservoir records per 960×540 sample would take 15.8 MiB before storing secondary hit data. The forest has few fixtures and expensive foliage traversal. Compare an isolated direct-light reservoir in the fixture-heavy Dockyard before adding this cost to all scenes.
+* The current path schedules staggered refreshes in 8×8 tiles and excludes nonreflective draws. A compact list of active tiles would also need a classification pass, storage, dispatch dependencies and enough empty tiles to recover their cost. The forest still exceeds the 8.2 ms upper target. Its AO traversal and filtering remain the largest opportunities.
+
+### Regression routes
+
+* In Vratska Dockyard, switch through Level, Full and Cached at the first railing. Change Ultra to Low, switch SVGF off and back on, and toggle each effect. In unit 2 start at (67.39, 5.07, 31.73) facing 3.06 radians. The nearby pipe and floor are useful for checking the near plane.
+* In Naszran Foundry, compare the reflected image to the world at (200.8, 20.2, −8.43), then enter unit 2. At (−54, −5.3, 219), rotate and translate separately to test the transition between reuse and direct tracing. The camera crosses a railing on the wider translation.
+* In Spetriniv Gulag, use the gate in unit 1 and the stairs in unit 2. Turn in front of the bars, check the reflections diagnostic, then compare Low and Ultra with 2× MSAA.
+
+The Linux checks used isolated headless displays. The native Dockyard mode switches and Spetriniv MSAA run loaded the Khronos validation layer with synchronization validation enabled. Neither logged a validation error. Motion checks also covered FSR 3 Quality in both Dockyard units, with the 1280×720 scene upscaled to 1920×1080. Separate captures used the headless display’s PipeWire stream and VAAPI encoding.

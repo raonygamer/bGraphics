@@ -54,7 +54,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "GuidesMasked", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "ReflectionResolve", "Fullscreen" };
+        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "ReflectionResolve", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;
