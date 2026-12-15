@@ -124,7 +124,7 @@ int main()
     plant.Transform.Wind[0] = 1;
     plant.Transform.Bend = { 1, 0, 0, 1 };
     plant.Count = 3;
-    const std::array plants = { plant, plant };
+    std::array plants = { plant, plant };
     actors.Assemble(plants, camera, 1.5f);
     if (!actors.Wind || actors.Plants.Vertices.size() != 6 || actors.Plants.Indices.size() != 6 || actors.Plants.Draws.size() != 2 || actors.Plants.Alpha.size() != 4)
         return 15;
@@ -134,6 +134,25 @@ int main()
     actors.Assemble(plants, camera, 1.5f);
     if (actors.PlantRevision == blowing || actors.Sway == Actors::Grid{} || actors.Moving != Actors::Grid{} || actors.Changed)
         return 22;
+    plants[1].Transform.Bend[0] = .75f;
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != blowing || actors.Plants.Vertices[0].Position == actors.Plants.Vertices[3].Position)
+        return 39;
+    plants[0].Count = 4;
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != actors.PlantRevision)
+        return 40;
+    plants[1].Mask = std::make_shared<Opacity>(*mask);
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != actors.PlantRevision || actors.Plants.Draws.back().Offset != 4)
+        return 41;
+    ++plants[1].Cutoff;
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != actors.PlantRevision)
+        return 42;
+    actors.Assemble(std::span(plants).first(1), camera, 1.5f);
+    if (actors.PlantLayout != actors.PlantRevision || actors.Plants.Alpha.size() != 4)
+        return 43;
     actors.Assemble({}, camera, 1.5f);
     if (!actors.Changed || actors.Moving == Actors::Grid{} || actors.Sway != Actors::Grid{})
         return 23;

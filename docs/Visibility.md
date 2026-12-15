@@ -190,3 +190,9 @@ In the moving Treneska forest, tunnel and hillside sweeps the AO filter interval
 When tracing three AO rays, each lane visits the sample with the highest sphere coordinate first. This aligns the traversal order within a wave. The loop still visits all three sample indices exactly once. Reordering the lanes of a GI workgroup by diffuse stratum also looked promising, but did not consistently help in the tunnel or on the hillside, so GI keeps the original pixel order.
 
 The AO interval during the forest sweep changed from 6.58 to 6.42 ms. On the hillside it changed from 2.55 to 2.51 ms, though the median for the whole RT interval rose from 8.42 to 8.66 ms on that run. The tunnel AO interval stayed near 1.82 ms.
+
+### Wind and acceleration inputs
+
+A change in pose still updates vertex positions and rebuilds the moving cutout structure. A separate layout generation tracks the ordered mesh and opacity identities, strip lengths and cutoffs. Each retired submission slot can keep its packed face data, indices and opacity planes until that generation changes. A new allocation always requires a full upload. An unchanged bottom-level handle retains its device address.
+
+A three-unit Treneska run hit that path on 1,360 of 1,554 live uploads, skipping 972 MiB of mapped writes over the run. A test build compared the resident indices and opacity planes byte for byte against the freshly assembled inputs. This saves host work. The forest acceleration interval on the GPU stayed near 0.22 ms.

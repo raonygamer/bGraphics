@@ -42,7 +42,7 @@ namespace graphics::rt
             triangles.BuildTriangles(commands, positions.Address, static_cast<std::uint32_t>(models.Positions.size()), indices.Address, static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
         }
         if (masked && plantRevision != models.PlantRevision)
-            plants.Build(owner, commands, models.Plants, plantScratch, true);
+            plants.Build(owner, commands, models.Plants, plantScratch, models.PlantLayout);
         World::Entries entries;
         const auto count = world->Instances(entries, opaque ? triangles.Address : 0, masked ? plants.Triangles.Address : 0);
         Stream(owner, instances, std::as_bytes(std::span(entries).first(count)));

@@ -19,6 +19,7 @@ namespace graphics::scene
         bool Wind = false;                               ///< A wind-displaced strip is visible.
         std::uint64_t Revision = 0;                      ///< Geometry generation of the opaque batch.
         std::uint64_t PlantRevision = 0;                 ///< Geometry and coverage generation of the masked batch.
+        std::uint64_t PlantLayout = 0;                   ///< Last generation that changed cutout topology or coverage.
         Grid Sway = {};                                  ///< Receivers near wind-driven vegetation.
         Grid Moving = {};                                ///< Cells invalidated by moving or disappearing models.
         Grid Nearby = {};                                ///< Conservative receiver mask for the current poses.
@@ -47,6 +48,16 @@ namespace graphics::scene
             bool Matches(const Instance& instance, const Camera::Matrix& rows) const noexcept;
         };
 
+        /// Immutable part of an accepted cutout strip, in acceleration input order.
+        struct Strip
+        {
+            std::shared_ptr<const Skin> Shape;   ///< Vertex attributes and topology.
+            std::shared_ptr<const Opacity> Mask; ///< Source of the opacity plane.
+            std::uint32_t Count;                 ///< Strip prefix after distance culling.
+            std::uint8_t Cutoff;                 ///< First passing opacity.
+        };
+
+        std::vector<Strip> strips;  ///< Inputs shared across wind poses.
         std::vector<Solid> opaque;  ///< Previously drawn solid objects.
         std::vector<Solid> leaves;  ///< Rigid cutouts in the previous batch.
         Point windLow = {};         ///< Lower bound retained until the last wind patch departs.

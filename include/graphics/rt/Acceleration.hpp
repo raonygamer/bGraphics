@@ -73,10 +73,12 @@ namespace graphics::rt
         /// @param commands Scene build recording.
         /// @param leaves Masked triangle batches.
         /// @param temporary Scratch storage for this submission.
-        /// @param changing Whether the vertices follow the wind.
-        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, bool changing);
+        /// @param layout Cutout layout generation for live batches, zero for an immutable unit.
+        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout = 0);
         gpu::Buffer Data;       ///< Per-face coverage, vertices, indices and opacity planes.
         Acceleration Triangles; ///< Non-opaque acceleration.
+    private:
+        std::uint64_t uploaded = 0; ///< Coverage layout resident in this slot.
     };
 
     /// One immutable set of acceleration structures per streamed unit.

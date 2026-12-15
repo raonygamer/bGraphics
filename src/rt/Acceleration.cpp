@@ -96,6 +96,7 @@ namespace graphics::rt
             if (Handle)
                 owner.Destroy(owner.Handle, Handle, nullptr);
             Handle = VK_NULL_HANDLE;
+            Address = 0;
             storage.Swap(fresh);
             const VkAccelerationStructureCreateInfoKHR create = {
                 .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
@@ -116,7 +117,7 @@ namespace graphics::rt
         const VkAccelerationStructureBuildRangeInfoKHR range = { .primitiveCount = count };
         const auto* ranges = &range;
         owner.Build(commands, 1, &info, &ranges);
-        if (!top)
+        if (!top && !Address)
         {
             const VkAccelerationStructureDeviceAddressInfoKHR address = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, .accelerationStructure = Handle };
             Address = owner.Address(owner.Handle, &address);
@@ -151,7 +152,7 @@ namespace graphics::rt
         Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, bool changing)
+    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout)
     {
         using Vertex = scene::Canopy::Vertex;
         static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, Colour) == 12 && offsetof(Vertex, UV) == 16);
@@ -167,32 +168,37 @@ namespace graphics::rt
         if (Data.Size < bytes)
         {
             gpu::Buffer next;
-            next.Create(device, changing ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            next.Create(device, layout ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
             Data.Swap(next);
+            uploaded = 0;
         }
         auto* buffer = static_cast<std::byte*>(Data.Mapping);
-        auto* faces = static_cast<std::uint32_t*>(Data.Mapping);
-        for (const auto& patch : leaves.Draws)
-        {
-            for (unsigned i = patch.First; i < patch.First + patch.Count; i += 3)
-            {
-                auto* face = faces + (i / 3) * 9;
-                std::uint32_t opacity = std::uint32_t(patch.Cutoff) << 24;
-                for (unsigned j = 0; j < 3; ++j)
-                {
-                    const auto& vertex = leaves.Vertices[leaves.Indices[i + j]];
-                    std::memcpy(face + 2 * j, vertex.UV.data(), sizeof(vertex.UV));
-                    opacity |= (vertex.Colour >> 24) << (8 * j);
-                }
-                face[6] = opacity;
-                face[7] = alphaOffset + patch.Offset;
-                face[8] = patch.Width | (patch.Height << 12);
-            }
-        }
         std::memcpy(buffer + vertexOffset, leaves.Vertices.data(), indexOffset - vertexOffset);
-        std::memcpy(buffer + indexOffset, leaves.Indices.data(), alphaOffset - indexOffset);
-        std::memcpy(buffer + alphaOffset, leaves.Alpha.data(), leaves.Alpha.size());
-        Triangles.BuildTriangles(commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, changing, true);
+        if (!layout || layout != uploaded)
+        {
+            auto* faces = static_cast<std::uint32_t*>(Data.Mapping);
+            for (const auto& patch : leaves.Draws)
+            {
+                for (unsigned i = patch.First; i < patch.First + patch.Count; i += 3)
+                {
+                    auto* face = faces + (i / 3) * 9;
+                    std::uint32_t opacity = std::uint32_t(patch.Cutoff) << 24;
+                    for (unsigned j = 0; j < 3; ++j)
+                    {
+                        const auto& vertex = leaves.Vertices[leaves.Indices[i + j]];
+                        std::memcpy(face + 2 * j, vertex.UV.data(), sizeof(vertex.UV));
+                        opacity |= (vertex.Colour >> 24) << (8 * j);
+                    }
+                    face[6] = opacity;
+                    face[7] = alphaOffset + patch.Offset;
+                    face[8] = patch.Width | (patch.Height << 12);
+                }
+            }
+            std::memcpy(buffer + indexOffset, leaves.Indices.data(), alphaOffset - indexOffset);
+            std::memcpy(buffer + alphaOffset, leaves.Alpha.data(), leaves.Alpha.size());
+            uploaded = layout;
+        }
+        Triangles.BuildTriangles(commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
     }
 
     std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass) const
@@ -237,7 +243,7 @@ namespace graphics::rt
                 Upload(device, unit.Indices, std::as_bytes(std::span(mesh->Indices)), std::as_bytes(std::span(mesh->Reflectance)));
                 unit.Triangles.BuildTriangles(commands, unit.Positions.Address, std::uint32_t(mesh->Positions.size()), unit.Indices.Address, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
                 if (!mesh->Cutouts.Indices.empty())
-                    unit.Leaves.Build(device, commands, mesh->Cutouts, scratch.emplace_back(), false);
+                    unit.Leaves.Build(device, commands, mesh->Cutouts, scratch.emplace_back());
             }
         }
         Entries instances;

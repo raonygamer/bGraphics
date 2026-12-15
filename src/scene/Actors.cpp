@@ -104,17 +104,8 @@ namespace graphics::scene
         {
             return item.first == &mask;
         });
-        std::uint32_t offset;
-        if (plane != offsets.end())
-            offset = plane->second;
-        else
-        {
-            if (Plants.Alpha.size() + mask.Pixels.size() > 16u << 20)
-                return false;
-            offset = std::uint32_t(Plants.Alpha.size());
-            Plants.Alpha.append_range(mask.Pixels);
-            offsets.emplace_back(&mask, offset);
-        }
+        if (plane == offsets.end() && Plants.Alpha.size() + mask.Pixels.size() > 16u << 20)
+            return false;
         for (unsigned i = 0; i < count; ++i)
         {
             auto& vertex = Plants.Vertices.emplace_back();
@@ -162,6 +153,22 @@ namespace graphics::scene
         {
             Plants.Vertices.resize(base);
             return false;
+        }
+        // Only accepted strips participate in the plane offsets and the layout stamp.
+        const auto offset = plane == offsets.end() ? std::uint32_t(Plants.Alpha.size()) : plane->second;
+        if (plane == offsets.end())
+        {
+            Plants.Alpha.append_range(mask.Pixels);
+            offsets.emplace_back(&mask, offset);
+        }
+        const auto index = Plants.Draws.size();
+        if (index == strips.size())
+            strips.emplace_back();
+        auto& strip = strips[index];
+        if (strip.Shape != instance.Geometry || strip.Mask != instance.Mask || strip.Count != instance.Count || strip.Cutoff != instance.Cutoff)
+        {
+            strip = { instance.Geometry, instance.Mask, instance.Count, instance.Cutoff };
+            PlantLayout = PlantRevision;
         }
         Plants.Draws.push_back({ first, std::uint32_t(Plants.Indices.size()) - first, offset, mask.Width, mask.Height, instance.Cutoff });
         return true;
@@ -333,6 +340,11 @@ namespace graphics::scene
         for (const auto& old : previous)
             if (old.Shape)
                 invalidate(old.Low, old.High);
+        if (masked && strips.size() != Plants.Draws.size())
+        {
+            strips.resize(Plants.Draws.size());
+            PlantLayout = PlantRevision;
+        }
         if (masked && hadWind && !Wind)
             invalidate(lastLow, lastHigh);
         previous.swap(current);
