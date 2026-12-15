@@ -132,21 +132,23 @@ float4 Surface(float4 pos : SV_Position) : SV_Target {
             value+=original.rgb*local_color[light].rgb*(local_settings.y*diffuse*falloff*visibility*LocalCone(light,p));
         }
         float3 origin=p+n*.025;
-        // Short screen-space contact shadows. Off-screen occluders are unknown.
-        if (fxstrength.x>0 && fxlight.w>0 && dot(n,fxlight.xyz)>0) {
+        // The title has already shaded the surface. Apply the light's visibility
+        // independently of the face normal reconstructed from the depth buffer.
+        if (fxstrength.x>0 && fxlight.w>0) {
             float blocked = 0;
 #ifdef CASCADES
             if (shadowconfig.x>0) blocked = 1-ShadowVisibility(origin,true,near_slope,far_slope);
 #endif
-            if (shadowconfig.x==0) {
-            [loop] for(uint i=1;i<=12;++i) {
-                float3 q=origin+fxlight.xyz*(i*.18);
-                float2 at;
-                if(!ScreenPoint(q,at)) break;
-                float z=SceneZ(int2(at));
-                float gap=q.z-z;
-                if(SceneDepth(int2(at))<fxsettings.z-1e-6 && gap>.025 && gap<.18) {blocked=1;break;}
-            }
+            // The screen-space fallback can only march above the visible surface.
+            if (shadowconfig.x==0 && dot(n,fxlight.xyz)>0) {
+                [loop] for(uint i=1;i<=12;++i) {
+                    float3 q=origin+fxlight.xyz*(i*.18);
+                    float2 at;
+                    if(!ScreenPoint(q,at)) break;
+                    float z=SceneZ(int2(at));
+                    float gap=q.z-z;
+                    if(SceneDepth(int2(at))<fxsettings.z-1e-6 && gap>.025 && gap<.18) {blocked=saturate(dot(n,fxlight.xyz));break;}
+                }
             }
             value *= 1-blocked*.35*fxstrength.x*fxcolor.rgb;
         }
