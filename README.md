@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.22.3.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.22.4.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -82,7 +82,7 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
-Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Place a recursive bRunner checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 8fbe4d5](https://github.com/raonygamer/bRunner/commit/8fbe4d5) or newer for the late world draw list. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
 ```sh
 git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan

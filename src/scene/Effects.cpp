@@ -36,10 +36,6 @@ namespace graphics::scene
 
     namespace
     {
-        /// @note Display submits list 5 before or after the alpha world list, depending on game state.
-        /// List 2 is the final blended world group in the USA sorted draw path at 0x176F60.
-        constexpr std::size_t AlphaWorld = 2;
-
         /// Ordered boundaries of the first-person list on the recording thread.
         enum class Layer : std::uint8_t
         {
@@ -105,7 +101,7 @@ namespace graphics::scene
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
                 }
             }
-            const bool alpha = display && list.Get() == &display->SceneLists[AlphaWorld];
+            const bool lateWorld = display && list.Get() == &display->LateWorld;
             const bool viewmodel = display && list.Get() == &display->Viewmodel;
             const bool mark = viewmodel && observing;
             const auto select = [&](Layer layer)
@@ -121,7 +117,7 @@ namespace graphics::scene
                 lightCamera.reset();
             if (mark)
                 select(Layer::World);
-            if (alpha)
+            if (lateWorld)
                 Capture(true);
         });
 #ifdef _WIN32
