@@ -30,7 +30,9 @@ float4 projected(float3 hit, uint index)
     return result * saturate(20 * (1 - max(abs(ndc.x), abs(ndc.y))));
 }
 
-float3 radiance(float3 origin, float3 direction, uint index)
+// Store the intersection independently of its radiance. Even an unchanged
+// mirror ray must see this frame's moving image and emitter intensities.
+uint2 intersection(float3 origin, float3 direction)
 {
     RayDesc ray = { origin, .002, direction, Specular.y };
     RayQuery<RAY_FLAG_NONE> query;
@@ -40,18 +42,25 @@ float3 radiance(float3 origin, float3 direction, uint index)
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             query.CommitNonOpaqueTriangleHit();
     }
-    const float3 sky = Tint.rgb * Tint.w * (.15 + .45 * saturate(direction.y));
     if (query.CommittedStatus() == COMMITTED_NOTHING)
+        return uint2(0, 0);
+    return uint2(asuint(query.CommittedRayT()), (query.CommittedInstanceID() << 29) | query.CommittedPrimitiveIndex());
+}
+
+float3 radiance(float3 origin, float3 direction, uint index, uint2 sample)
+{
+    const float3 sky = Tint.rgb * Tint.w * (.15 + .45 * saturate(direction.y));
+    if (sample.x == 0)
         return sky;
 
-    const float distance = query.CommittedRayT();
+    const float distance = asfloat(sample.x);
     const float3 hit = origin + direction * distance;
     const float4 screen = projected(hit, index);
     float3 colour = screen.rgb;
     if (screen.a < .999)
     {
         float3 normal, albedo;
-        material(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), direction, normal, albedo);
+        material(sample.y >> 29, sample.y & 0x1fffffffu, direction, normal, albedo);
         const float3 start = hit + .012 * normal;
         float3 light = .1 + nearby(start, normal);
         const float cosine = saturate(dot(normal, Sun.xyz));
@@ -62,7 +71,70 @@ float3 radiance(float3 origin, float3 direction, uint index)
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
 
-#ifdef MULTISAMPLED
+#if defined(REUSE)
+Texture2D<uint4> OldHits : register(t6);
+[[vk::image_format("rgba32ui")]] RWTexture2D<uint4> Hits : register(u0);
+
+// Reproject the receiver and validate the ray itself, not the screen colour.
+// A displaced hit may be carried once. Exact matches can persist.
+bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orientation, out uint2 sample, out bool shifted)
+{
+    sample = 0;
+    shifted = false;
+    if (!Specular.w)
+        return false;
+    const float3 v = mul(float4(receiverPoint, 1), OldView).xyz;
+    if (v.z <= .01)
+        return false;
+    const float2 ndc = v.xy / v.z * OldLens.xy + OldLens.zw;
+    const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
+    if (any(screen < 0) || any(screen >= Viewport.zw))
+        return false;
+    const uint4 prior = OldHits.Load(int3(int2(screen), 0));
+    if (!prior.x || prior.y != orientation || (prior.w >> 29) == 2 || (prior.w >> 29) == 5 ||
+        abs(f16tof32(prior.x) - v.z) > .001 + v.z * .0008)
+        return false;
+    const float2 offset = abs(frac(screen) - .5);
+    const float3 translation = mul(float4(cameraPosition(), 1), OldView).xyz;
+    const float tolerance = .5 * v.z / (Viewport.w * abs(OldLens.y));
+    if (max(offset.x, offset.y) > .32 || dot(translation, translation) > tolerance * tolerance)
+        return false;
+    shifted = max(offset.x, offset.y) > .01 || dot(translation, translation) > .00000001;
+    if (prior.z & 0x80000000u)
+        return false;
+    sample = uint2(prior.z & 0x7fffffffu, prior.w);
+    if (Low.w)
+    {
+        // Bounds include the previous and current extents of changed solids.
+        const float3 end = origin + direction * (sample.x ? asfloat(sample.x) : Specular.y);
+        if (all(max(origin, end) >= Low.xyz - .04) && all(min(origin, end) <= High.xyz + .04))
+            return false;
+    }
+    return true;
+}
+#endif
+
+#ifdef RESOLVE
+Texture2D<uint4> Hits : register(t6);
+float4 pixel(float4 position : SV_Position) : SV_Target
+{
+    const int2 p = int2(position.xy);
+    const uint4 record = Hits.Load(int3(p, 0));
+    if (!record.x)
+        return 0;
+    const float depth = viewDepth(storedDepth(p, 0));
+    const float3 offset = worldDirection(viewRay(position.xy) * depth);
+    const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
+    const float3 direction = reflect(normalize(offset), normal);
+    const float3 origin = cameraPosition() + offset + normal * clamp(depth * .0008, .008, .04);
+    return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), f16tof32(record.x >> 16));
+}
+#else
+#ifdef REUSE
+uint4 receiver(float4 position)
+{
+    const uint index = 0;
+#elif defined(MULTISAMPLED)
 float4 pixel(float4 position : SV_Position, uint index : SV_SampleIndex) : SV_Target
 {
 #else
@@ -90,5 +162,27 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const bool rough = (mask & 0x10u) != 0;
     const float response = rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
     const float weight = saturate(Specular.x * trust * response);
-    return float4(radiance(origin, direction, index), weight);
+#ifdef REUSE
+    const uint2 xy = uint2(round(saturate(.5 * packNormal(normal) + .5) * 65535));
+    const uint orientation = xy.x | (xy.y << 16);
+    uint2 sample;
+    bool shifted;
+    if (!retained(cameraPosition() + offset, origin, direction, orientation, sample, shifted))
+        sample = intersection(origin, direction);
+    else if (shifted)
+        sample.x |= 0x80000000u;
+    return uint4(f32tof16(centre.z) | (f32tof16(weight) << 16), orientation, sample);
+#else
+    return float4(radiance(origin, direction, index, intersection(origin, direction)), weight);
+#endif
 }
+
+#ifdef REUSE
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (all(id.xy < uint2(Viewport.zw)))
+        Hits[id.xy] = receiver(float4(id.xy + .5, 0, 1));
+}
+#endif
+#endif

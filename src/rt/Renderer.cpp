@@ -128,6 +128,7 @@ namespace graphics::rt
             frames[slot % frames.size()].Nearby.reset();
             visibility.reset();
             world.reset();
+            reflections.reset();
             surface.reset();
             air.reset();
             targets.reset();
@@ -237,6 +238,7 @@ namespace graphics::rt
         {
             frame.Lights.reset();
             previousLights.clear();
+            reflections.reset();
             surface.reset();
             air.reset();
         }

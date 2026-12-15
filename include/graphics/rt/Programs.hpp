@@ -12,31 +12,33 @@ namespace graphics::rt
     /// GPU entry points sharing the view and effect constants.
     enum class Stage
     {
-        Guides,        ///< Depth and normal reconstruction.
-        GuidesMasked,  ///< Visibility guides with grass coverage from the world pass.
-        Occlusion,     ///< Hemisphere queries.
-        Temporal,      ///< History reprojection and moments.
-        Variance,      ///< Short-history spatial variance.
-        Wavelet,       ///< Edge-stopping filtering.
-        Refine,        ///< Per-pixel tracing on unsupported thin surfaces.
-        RefineMasked,  ///< Thin receivers with grass coverage from the world pass.
-        Composite,     ///< Visibility applied to the world.
-        DebugView,     ///< Static geometry or depth agreement.
-        Cached,        ///< World-space reuse with live rays close to animated geometry.
-        Masked,        ///< Keep the first-person model and transparent draws out of the late composite.
-        Irradiance,    ///< Surface visibility or indirect light.
-        Mixed,         ///< Direct visibility over independently accumulated indirect light.
-        Probes,        ///< Diffuse queries with world-space irradiance samples.
-        MixedProbes,   ///< World-space samples and direct lighting.
-        Scattering,    ///< Integrated illumination in the air.
-        Denoise,       ///< Variance-guided diffuse light filter.
-        DenoiseWide,   ///< Dilated second pass and direct visibility resolve.
-        Relight,       ///< Apply opaque lighting.
-        RelightMasked, ///< Apply lighting outside the foreground.
-        Haze,          ///< Add single scattering.
-        HazeMasked,    ///< Add scattering outside the foreground.
-        Specular,      ///< Trace image reflections on glossy receivers.
-        Fullscreen     ///< Full-screen triangle.
+        Guides,            ///< Depth and normal reconstruction.
+        GuidesMasked,      ///< Visibility guides with grass coverage from the world pass.
+        Occlusion,         ///< Hemisphere queries.
+        Temporal,          ///< History reprojection and moments.
+        Variance,          ///< Short-history spatial variance.
+        Wavelet,           ///< Edge-stopping filtering.
+        Refine,            ///< Per-pixel tracing on unsupported thin surfaces.
+        RefineMasked,      ///< Thin receivers with grass coverage from the world pass.
+        Composite,         ///< Visibility applied to the world.
+        DebugView,         ///< Static geometry or depth agreement.
+        Cached,            ///< World-space reuse with live rays close to animated geometry.
+        Masked,            ///< Keep the first-person model and transparent draws out of the late composite.
+        Irradiance,        ///< Surface visibility or indirect light.
+        Mixed,             ///< Direct visibility over independently accumulated indirect light.
+        Probes,            ///< Diffuse queries with world-space irradiance samples.
+        MixedProbes,       ///< World-space samples and direct lighting.
+        Scattering,        ///< Integrated illumination in the air.
+        Denoise,           ///< Variance-guided diffuse light filter.
+        DenoiseWide,       ///< Dilated second pass and direct visibility resolve.
+        ReflectionRays,    ///< Reproject or trace single-sample intersections.
+        Relight,           ///< Apply opaque lighting.
+        RelightMasked,     ///< Apply lighting outside the foreground.
+        Haze,              ///< Add single scattering.
+        HazeMasked,        ///< Add scattering outside the foreground.
+        Specular,          ///< Trace image reflections on glossy receivers.
+        ReflectionResolve, ///< Shade the current hit with current lighting.
+        Fullscreen         ///< Full-screen triangle.
     };
 
     /// Cached observer pipelines for a single device.

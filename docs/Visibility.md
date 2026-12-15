@@ -166,3 +166,11 @@ Median AO time on the moving Treneska routes changed from 6.76 to 6.65 ms in the
 In mixed lighting the direct image keeps the sun visibility separately from the local contribution. A changing lamp no longer forces a new sky ray. A bounce-only refresh keeps both terms. When a moving object's bounds intersect the bounce neighborhood, a tighter test checks the direct shadow paths. Displaced receivers still trace fresh visibility.
 
 In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms and 8.88 to 8.49 ms. The moving tunnel sweep stayed near 12.5 ms. An earlier test reprojected direct light with an additional history image and four matching taps. It slowed the hillside sweep from 9.11 to 9.58 ms without improving the forest, so that path was dropped.
+
+### Reflection hits
+
+With single-sample native rendering, Cached tracing can reproject the previous hit into a steady view. Two RGBA32U images occupy 32 bytes per pixel in total (63.3 MiB at 1920×1080). A record packs receiver depth and response, the octahedral normal, the hit distance and the triangle with its instance ID. A clear record means no receiver. A valid record with zero distance means sky. A displaced hit expires on the next frame. The resolve always uses the current snapshot, lighting and visibility.
+
+Depth or normal disagreement, a changed streamed unit, changed cutouts, a changed distance limit, a frame gap and dynamic blockers invalidate hits. A moving eye, fast turn, projection jitter, wind, MSAA or unavailable history storage takes the original per-sample path. A world without reflective draws needs neither the colour snapshot nor reflection dispatch. The Reflections diagnostic still draws an empty mask for such a frame.
+
+On the Naszran Foundry sewer view, the median RT interval at rest changed from 3.90 to 3.38 ms. During translation it changed from 8.71 to 8.62 ms with the direct path selected. Both timings exclude video recording. The first prototype kept the cache active during translation. That added a resolve when most intersections had to be traced again.

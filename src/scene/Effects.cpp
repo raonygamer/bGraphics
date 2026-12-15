@@ -307,6 +307,8 @@ namespace graphics::scene
         Marker marker;
         std::memcpy(&marker, bytes.data(), sizeof(marker));
         marker.Atmosphere = atmosphere;
+        if (!atmosphere.Reflective && marker.Settings.View == rt::Debug::Off)
+            marker.Settings.Reflections = false;
         atmosphere = {};
         try
         {

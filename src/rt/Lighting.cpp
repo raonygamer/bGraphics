@@ -49,6 +49,34 @@ namespace graphics::rt
         }
     }
 
+    /// Primary intersections only. The colour snapshot and local light set are always current.
+    struct ReflectionField
+    {
+        std::array<gpu::Image, 2> Hits;  ///< Receiver and hit records, one reader and one writer.
+        VkExtent2D Size;                 ///< Native scene resolution.
+        scene::Camera Previous = {};     ///< Previous receiver projection.
+        std::uint64_t Last = UINT64_MAX; ///< Frame that filled the read bank.
+        std::uint64_t Revision = 0;      ///< Streamed unit generation.
+        std::uint64_t Plants = 0;        ///< Alpha-tested geometry generation.
+        float Distance = 0;              ///< Ray limit used for misses.
+        unsigned Index = 0;              ///< Next write bank.
+
+        /// @param device Storage owner.
+        /// @param commands First use of the two images.
+        /// @param size Native scene resolution.
+        ReflectionField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size) :
+            Size(size)
+        {
+            std::array<VkImageMemoryBarrier, 2> barriers = {};
+            for (unsigned i = 0; i < Hits.size(); ++i)
+            {
+                Hits[i].Create(device, size, VK_FORMAT_R32G32B32A32_UINT);
+                barriers[i] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = Hits[i].Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+            }
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
+        }
+    };
+
     /// Two generations of incident radiance with the receiving surface and view for reprojection.
     struct LightField
     {
@@ -200,6 +228,52 @@ namespace graphics::rt
             std::vector<scene::Emitter>().swap(air->Beams);
             air->BeamRevision = UINT64_MAX;
         }
+        const bool specular = options.Reflects() && mask && pass.Colour.View;
+        const bool reuse = specular && options.Tracing == Mode::Cached && pass.Samples == VK_SAMPLE_COUNT_1_BIT && !pass.DepthSamples.View && !reflectionFailure;
+        if (!reuse || (reflections && (reflections->Size.width != full.width || reflections->Size.height != full.height)))
+            reflections.reset();
+        // Translating even a few millimetres usually invalidates nearly all
+        // reflected rays. Skip both the history traffic and the resolve then.
+        const auto& eye = camera.ViewToWorld[3];
+        const auto& axis = camera.ViewToWorld[2];
+        float travel = 0, turn = 0;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            travel += (eye[i] - reflectionEye[i]) * (eye[i] - reflectionEye[i]);
+            turn += (axis[i] - reflectionAxis[i]) * (axis[i] - reflectionAxis[i]);
+        }
+        reflectionEye = eye;
+        reflectionAxis = axis;
+        const float scale = full.height * camera.Projection[1];
+        const bool stable = reuse && !actors.Wind && travel < 1.e-6f && turn * scale * scale < 4 && info.Sample.X == 0 && info.Sample.Y == 0;
+        if (stable && !reflections)
+        {
+            try
+            {
+                reflections = std::make_shared<ReflectionField>(device, pass.Commands, full);
+            }
+            catch (const std::exception& error)
+            {
+                reflectionFailure = true;
+                foundry::Logger::Warn("rt: reflection history unavailable, tracing directly, {}", error.what());
+            }
+        }
+        if (stable && reflections)
+        {
+            auto& hits = *reflections;
+            frame.Reflections = reflections;
+            if (hits.Last != UINT64_MAX && hits.Last + 1 == info.Frame && hits.Revision == data.Revision && hits.Plants == actors.PlantRevision && hits.Distance == options.ReflectionDistance && hits.Previous.Depth == camera.Depth)
+            {
+                parameters.Specular[3] = 1;
+                parameters.PreviousView = hits.Previous.WorldToView;
+                parameters.PreviousLens = hits.Previous.Projection;
+            }
+            hits.Last = info.Frame;
+            hits.Revision = data.Revision;
+            hits.Plants = actors.PlantRevision;
+            hits.Distance = options.ReflectionDistance;
+            hits.Previous = camera;
+        }
         frame.Surface = surface;
         frame.Air = air;
         if (previous)
@@ -291,7 +365,19 @@ namespace graphics::rt
             const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
             integrate(*surface, surface->Direct.Handle ? mixed : single);
         }
-        if (options.Reflects() && mask && pass.Colour.View)
+        if (frame.Reflections)
+        {
+            auto& hits = *frame.Reflections;
+            const auto* result = &hits.Hits[hits.Index];
+            const auto set = frame.Bind(pass, Stage::ReflectionRays, { .History = &hits.Hits[hits.Index ^ 1], .Output = result, .Mask = mask });
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ReflectionRays, pass));
+            vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+            vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, 1);
+            Order(pass.Commands);
+            pass.Draw(programs.Get(Stage::ReflectionResolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::ReflectionResolve, { .History = result, .Mask = mask }));
+            hits.Index ^= 1;
+        }
+        else if (specular)
             pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));
         if (air)
             integrate(*air, Stage::Scattering);

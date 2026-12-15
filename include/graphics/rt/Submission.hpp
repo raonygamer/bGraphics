@@ -9,6 +9,7 @@ namespace graphics::rt
 {
     struct Signals;
     struct LightField;
+    struct ReflectionField;
 
     /// Pass resources indexed as in the original effect shaders. Missing entries are unused by that program.
     struct Inputs
@@ -53,6 +54,7 @@ namespace graphics::rt
         static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
         static constexpr std::uint32_t LightingBytes = 288;   ///< Space for emitters and dynamic bounds.
         std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
+        std::shared_ptr<ReflectionField> Reflections;         ///< Reflection hit records referenced by pending commands.
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.

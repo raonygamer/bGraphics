@@ -19,6 +19,7 @@ namespace graphics::raster
     {
         std::array<float, 4> Fade = {};   ///< Slope, intercept and upper limit of fog.
         std::array<float, 4> Colour = {}; ///< Normalized fog colour.
+        bool Reflective = false;          ///< A world draw wrote the reflection mask.
         bool Classified = false;          ///< Material bits written by the scene.
     };
 

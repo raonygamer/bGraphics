@@ -153,6 +153,7 @@ namespace graphics::scene
         else if (actors && animated && cutout && stride == sizeof(Skin::Blade))
             reference |= Grass;
         state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass : 0)) };
+        atmosphere.Reflective |= (reference & (FirstPerson | Reflective)) == Reflective;
         atmosphere.Classified = true;
     }
 }

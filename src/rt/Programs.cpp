@@ -54,7 +54,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "GuidesMasked", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "Fullscreen" };
+        constexpr std::array Names = { "Guides", "GuidesMasked", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "ReflectionResolve", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;
@@ -87,7 +87,7 @@ namespace graphics::rt
 
     VkPipeline Programs::Composite(Stage stage, const gpu::Pass& pass, bool show)
     {
-        const bool debug = stage == Stage::DebugView || stage == Stage::Specular;
+        const bool debug = stage == Stage::DebugView || stage == Stage::Specular || stage == Stage::ReflectionResolve;
         const bool additive = stage == Stage::Haze || stage == Stage::HazeMasked;
         const bool surface = stage == Stage::Relight || stage == Stage::RelightMasked;
         const VkPipelineColorBlendAttachmentState colour = {
