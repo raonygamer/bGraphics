@@ -116,6 +116,43 @@ int main()
         return 21;
     tracker.Reset();
 
+    // A world event must survive a full sprite pool and never depend on
+    // how many frames the camera saw. Ignore debris and inactive slots.
+    lights.Sources.clear();
+    const LightSet::Vector pivot = { 0, 0, 0, 1 };
+    lights.AddExplosion(pivot, "EX_G_GRD", -.01f);
+    lights.AddExplosion(pivot, "EX_G_GRD", 1.5f);
+    lights.AddExplosion(pivot, "EX_G_GRD", NAN);
+    lights.AddExplosion(pivot, "EX_G_SHRAPN2", .05f);
+    lights.AddExplosion(pivot, "EX_G_PAPER", .05f);
+    if (!lights.Sources.empty())
+        return 43;
+    const auto sample = [&](float age)
+    {
+        lights.Sources.clear();
+        lights.AddExplosion(pivot, "EX_G_GRD", age);
+        return lights.Sources.empty() ? graphics::scene::Emitter{} : first();
+    };
+    const auto flash = sample(0), expanded = sample(.075f), fading = sample(.345f);
+    if (flash.Colour[0] <= 0 || flash.Colour[0] >= expanded.Colour[0] || flash.Position[3] >= expanded.Position[3] || expanded.Position != fading.Position || expanded.Position[1] <= expanded.Colour[3])
+        return 44;
+    if (std::abs(fading.Colour[0] - expanded.Colour[0] * std::exp(-1.f)) > 1.e-5f || sample(.075f) != expanded)
+        return 45;
+    for (int i = 0; i < 144; ++i)
+        tracker.Observe({ float(i % 12) * .4f - 2.2f, 1, float(i / 12) * .4f - 2.2f, 1 }, { 1, .6f, .15f, 1 });
+    tracker.Resolve(.016f, lights);
+    if (lights.Sources.size() != 1 || first() != expanded)
+        return 46;
+    tracker.Reset();
+    lights.Sources.clear();
+    lights.AddFire(pivot, false, 0);
+    lights.AddExplosion(pivot, "EX_G_CAR", .075f);
+    lights.Add(pivot, { 1, .5f, .2f, 4 });
+    lights.AddExplosion({ 10, 0, 0, 1 }, "EX_G_BARREL", .075f);
+    if (lights.Sources.size() != 3 || lights.Sources[1].Cone[3] != graphics::scene::Emitter::Explosion || lights.Sources[2].Position[0] != 10)
+        return 47;
+    lights.Sources.clear();
+
     using graphics::scene::Fixture;
     const Fixture::Vertex strip[] = {
         { { -.1f, 4, 0 }, 1, 0xffffff, {} },

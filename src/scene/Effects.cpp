@@ -81,13 +81,26 @@ namespace graphics::scene
             return true;
         }
 
-        /// Collect fires before the title clips or rotates their individual sprites.
+        /// Collect world emitters before the title clips or rotates their individual sprites.
         /// @param system Current title effect pools.
         /// @param lights Destination for the frame, with no borrowed effect data.
         /// @param time Simulation clock shared by all emitters.
         /// @param attachments World pivots before applying the light height.
-        void CaptureFires(const black::ParticleSystem& system, raster::LightSet& lights, float time, std::vector<Camera::Vector>& attachments)
+        void CaptureEffects(const black::ParticleSystem& system, raster::LightSet& lights, float time, std::vector<Camera::Vector>& attachments)
         {
+            if (system.Playing && system.PlayingCount <= system.Capacity && system.Capacity <= system.Transient.size())
+                for (unsigned i = 0; i < system.PlayingCount; ++i)
+                {
+                    const auto slot = system.Playing[i];
+                    if (slot >= system.Capacity)
+                        continue;
+                    const auto& effect = system.Transient[slot];
+                    if (effect.Definition)
+                    {
+                        const std::string_view name(effect.Definition.Get(), 12);
+                        lights.AddExplosion(effect.Position, name.substr(0, name.find('\0')), time - effect.Start);
+                    }
+                }
             if (system.Active && system.Count <= system.Attached.size())
                 for (unsigned i = 0; i < system.Count; ++i)
                 {
@@ -173,7 +186,7 @@ namespace graphics::scene
                         attachments.clear();
                         collecting = true;
                         if (particles && *particles)
-                            CaptureFires(**particles, enabled, world->Timer.Time, attachments);
+                            CaptureEffects(**particles, enabled, world->Timer.Time, attachments);
                     }
                     const raster::View data = { *worldCamera, shading, world->Timer.Time };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));

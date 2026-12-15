@@ -14,6 +14,7 @@ namespace graphics::scene
     /// holds the tube half span in place of the standard fixture attenuation.
     struct Emitter
     {
+        static constexpr float Explosion = -3; ///< Isotropic transient with an authored world origin.
         static constexpr float Fire = -2;      ///< Isotropic flame with its own additive sprites.
         Camera::Vector Position;               ///< Centre and range, or lower corner and negative subtree size.
         Camera::Vector Colour;                 ///< RGB and spot exponent or point radius, or upper corner.
