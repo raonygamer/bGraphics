@@ -8,7 +8,6 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Refined : register(u0); // openness, view depth, frames traced, 1
 
 static const uint s_FirstRays = 8, s_Rays = 2;
-static const float s_LeastTrustToTrace = 0.5;
 static const float s_LongestHistory = 16;
 
 // what the same surface point had last frame, with the frames behind it; 0 without
@@ -38,7 +37,7 @@ void main(uint3 id : SV_DispatchThreadID)
     Surface surface = surfaceAt(pixel, viewDepth(stored));
     float support;
     const float value = upsampled(surface, pixel, 0, support);
-    if (support >= s_FullSupport || surface.Trust < s_LeastTrustToTrace)
+    if (support >= s_FullSupport)
     {
         Refined[id.xy] = float4(value, surface.Depth, 0, 1);
         return;
@@ -47,5 +46,5 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint rays = history.y > 0 ? s_Rays : s_FirstRays;
     const float open = openShare(surface.Position, surface.Normal, surface.Depth, id.xy, (Sequence.x % 1024) * s_FirstRays, rays);
     const float frames = min(history.y + 1, s_LongestHistory);
-    Refined[id.xy] = float4(lerp(history.x, lerp(1, open, surface.Trust), history.y > 0 ? 1 / frames : 1), surface.Depth, frames, 1);
+    Refined[id.xy] = float4(lerp(history.x, open, history.y > 0 ? 1 / frames : 1), surface.Depth, frames, 1);
 }

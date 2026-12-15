@@ -24,6 +24,8 @@ The shaft tree occupies a separate range at the start of the light buffer. Direc
 
 The surface and air passes reconstruct lighting on the same pixel centres used for temporal reprojection. Thin fence wires can fall between all matching depth samples. Surface lighting fades toward the original surface as support falls. Air samples still contribute along the shared part of the view ray. The renderer applies ambient occlusion to surfaces before adding the scattered light.
 
+The diffuse filter measures the distance to the plane at each lighting sample. Comparing view depths alone rejects alternating rows on the pavement near the Vratska Dockyard stairs. Sun visibility can use a depth match even when there is no reliable tangent. Narrow cell bars in Spetriniv use a camera-facing hemisphere for AO when neither side provides a tangent. A missing tangent used to brighten those pixels as they crossed the sampling grid.
+
 ## Measurements before live foliage
 
 These are GPU timestamp medians on an RX 7600 in a headless Linux session. The output was 1920×1080, the scene 1440×1080, with native sampling, Ultra, 1.5 m reach, the Occlusion debug view and a 90 FPS cap. Each pair alternated modes in one session and included a camera turn. The first 30 samples per mode were excluded. The whole pass includes acceleration builds, guide generation, denoising and composition. It excludes other rendering work.
@@ -63,6 +65,10 @@ When direct shadows and indirect lighting run together, a separate RGBA16F image
 The indirect history stores mean RGB, sample count and the second moment of luminance. Each refreshed cell takes one cosine-weighted sample. After reprojection consumes the previous frame, two variance-guided wavelet passes reuse its guide and radiance images as scratch space. The passes sample neighbours one and two cells apart, rejecting differences in surface normal, plane and luminance. Direct light joins the result after filtering. The next frame reads the unfiltered mean, so repeated passes do not spread light farther over time.
 
 ### Diffuse lighting cost
+
+Each secondary hit selects one local visibility ray with probability proportional to the incident luminance before occlusion. The estimate includes the inverse probability. Direct illumination still tests each contributing source. During camera motion the renderer gathers the four nearest samples from the previous diffuse image, rejecting different depths and normals. The first and second moments share the same weights. Missing samples reduce the effective history length at newly exposed surfaces.
+
+In Spetriniv Gulag the stairs at the start of unit 2 and the large cellblock in unit 3 exercise different light sets. A Vulkan timestamp sweep in the intact cellblock at (−21, −16.4, −102), with heading 2.36 ± 0.26 radians and pitch −0.06, measured 21.46 ms of total RT work in 0.23.6 and 19.55 ms in 0.23.7. Limiting shafts to authored volumes reduced the median air pass from 5.64 to 3.69 ms. The combined surface lighting pass took 9.44 ms with GI and 1.89 ms with direct lighting alone. The test used an RX 7600 on Linux, native 1920×1080, Ultra and no MSAA. GPU pass times exclude the rest of the frame and do not describe combat spikes.
 
 The following GPU timestamp medians cover lighting integration, filtering and composition in the Vratska Dockyard warehouse on an RX 7600. The scene used Ultra at 960×720 with a 60 FPS cap, no MSAA and no AO. Acceleration structure construction and unrelated rendering are excluded. Each run panned the camera and let it settle at the same view. The first column uses two bounce samples per refreshed cell and temporal accumulation alone. The second uses one sample and the two spatial passes. The last two columns show the cost once the cells have settled and stopped tracing.
 

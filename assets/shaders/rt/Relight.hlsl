@@ -31,12 +31,16 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     if (isSky(stored))
         discard;
     const float z = viewDepth(stored);
+    const float3 receiver = viewRay(position.xy) * z;
 #endif
     const float2 uv = (position.xy - float(Grid.z / 2) - .5) / Grid.z;
     const int2 base = int2(floor(uv + .5));
     const float2 f = uv - base;
     float4 sum = 0;
     float weight = 0;
+#ifndef VOLUME
+    float shadowWeight = 0;
+#endif
     [unroll]
     for (int i = 0; i < 9; ++i)
     {
@@ -55,19 +59,29 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         const float w = kernel.x * kernel.y / (1 + error * error);
         sum.rgb += w * sample.rgb * saturate(z / max(depth, .001));
 #else
-        const float error = (depth - z) / (.012 + .014 * z);
-        const float support = rcp(1 + error * error);
+        // Compare the receiver to the guide plane. Depth alone rejects samples
+        // on a continuous slope, even when both points lie on the same face.
+        const float3 delta = worldDirection(viewRay(samplePixel(cell)) * depth - receiver);
+        const float plane = dot(unpackNormal(guide.xy), delta) / (.005 + .002 * z);
+        const float range = max(0, abs(depth - z) / (.02 + .05 * z) - 1);
+        const float support = rcp(1 + plane * plane + range * range);
         const float w = depth > 0 ? kernel.x * kernel.y * support * support : 0;
-        sum += w * float4(sample.rgb, Trace.y ? sample.w : guide.z);
+        sum.rgb += w * sample.rgb;
+        // Occlusion of the sun is independent of the receiver's orientation.
+        // A narrow rail can have just one match on the lighting lattice.
+        const float d = (depth - z) / (.01 + .007 * z);
+        const float shadow = depth > 0 ? max(w, kernel.x * kernel.y / (1 + d * d)) : 0;
+        sum.w += shadow * (Trace.y ? sample.w : guide.z);
+        shadowWeight += shadow;
 #endif
         weight += w;
     }
 #ifdef VOLUME
     return float4(sum.rgb / max(weight, 1e-12), 1);
 #else
-    // Unsupported surfaces tend continuously to zero added light and full visibility.
-    const float4 lighting = lerp(float4(0, 0, 0, 1), sum / max(weight, 1e-8), smoothstep(0, .45, weight));
+    const float3 lighting = sum.rgb / max(weight, .65);
+    const float visibility = 1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
-    return float4(.21 * lighting.rgb / (1 + .65 * lighting.rgb), lighting.a);
+    return float4(.21 * lighting / (1 + .65 * lighting), visibility);
 #endif
 }

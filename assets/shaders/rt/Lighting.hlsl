@@ -78,7 +78,7 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     return light / (2 * pairs);
 }
 
-float3 local(float3 origin, float3 normal, Emitter source, bool direct)
+float3 local(float3 origin, float3 normal, Emitter source)
 {
     float3 direction;
     float distance;
@@ -86,21 +86,53 @@ float3 local(float3 origin, float3 normal, Emitter source, bool direct)
     weight *= saturate(dot(normal, direction));
     if (weight < .001)
         return 0;
-    float radius = direct && source.cone.w <= -1 ? source.colour.w : 0;
+    float radius = source.cone.w <= -1 ? source.colour.w : 0;
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, radius));
 }
 
-float3 nearby(float3 origin, float3 normal, bool direct)
+float3 nearby(float3 origin, float3 normal)
 {
     float3 sum = 0;
     uint cursor = Air.w;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
-        sum += local(origin, normal, source, direct);
+        sum += local(origin, normal, source);
     return sum;
 }
 
-float3 bounce(float3 origin, float3 direction)
+// A diffuse hit scatters coherent eye rays across many different light lists.
+// Select one visibility ray in proportion to the unoccluded irradiance. Weight
+// its result by the reciprocal selection probability before temporal filtering.
+float3 indirectLights(float3 hit, float3 normal, uint seed)
+{
+    float total = 0;
+    float3 tint = 0, selected = 0;
+    float limit = 0;
+    uint cursor = Air.w;
+    Emitter source;
+    while (nextEmitter(cursor, Counts.x, hit, hit, source))
+    {
+        float3 axis;
+        float distance;
+        const float strength = falloff(hit, source, axis, distance) * saturate(dot(normal, axis));
+        const float power = strength * brightness(source.colour.rgb);
+        if (strength < .001 || power <= 0)
+            continue;
+        total += power;
+        const float u = (hash(seed ^ cursor) >> 8) * (1. / 16777216);
+        if (u * total < power)
+        {
+            tint = source.colour.rgb * (strength / power);
+            selected = axis;
+            limit = distance;
+        }
+    }
+    if (total <= 0)
+        return 0;
+    return visible(hit, selected, max(.003, limit - .04)) ? tint * total : 0;
+}
+
+float3 bounce(float3 origin, float3 direction, uint seed)
 {
     RayDesc ray = { origin, .002, direction, direction.y > 0 ? s_Horizon : s_Reach };
     RayQuery<RAY_FLAG_NONE> query;
@@ -138,7 +170,7 @@ float3 bounce(float3 origin, float3 direction)
         }
     }
     const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
-    float3 incident = nearby(hit, normal, false);
+    float3 incident = indirectLights(hit, normal, seed);
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
         incident += Tint.rgb * (cosine * Tint.w);
@@ -364,10 +396,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out f
     {
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
-        direct = nearby(origin, normal, true) * fade;
+        direct = nearby(origin, normal) * fade;
     }
     if (Trace.y)
-        gain = bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w)));
+        gain = bounce(origin, cosineDirection(normal, randomPair(cell, Trace.w)), hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w));
     return min(gain, 4) * fade;
 }
 
@@ -387,6 +419,35 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
     // Match the pixel centres used by samplePixel, including even strides.
     const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
     const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
+#ifndef VOLUME
+    // Interpolate only diffuse history. A moving eye or projection jitter can
+    // otherwise switch a surface between two independent sample sequences.
+    if (Trace.y && any(abs(screen - samplePixel(cell)) >= .12))
+    {
+        const int2 corner = int2(floor(lattice));
+        float4 total = 0;
+        float second = 0, weight = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const int2 q = corner + int2(i & 1, i >> 1);
+            if (any(q < 0) || any(q >= int2(Grid.xy)))
+                continue;
+            const float4 prior = Previous.Load(int3(q, 0));
+            if (prior.w <= 0 || abs(prior.w - old.z) > .012 + old.z * .007 || dot(unpackNormal(prior.xy), normal) < .94)
+                continue;
+            const float2 kernel = 1 - abs(lattice - q);
+            const float w = kernel.x * kernel.y;
+            const float4 sample = History.Load(int3(q, 0));
+            total += w * float4(sample.rgb, abs(sample.w));
+            second += w * prior.z;
+            weight += w;
+        }
+        if (weight < .05)
+            return 0;
+        guide.z = second / weight;
+        return float4(total.rgb / weight, total.w);
+    }
+#endif
     guide = Previous.Load(int3(cell, 0));
     if (abs(guide.w - old.z) > .012 + old.z * .007)
         return 0;
@@ -452,7 +513,7 @@ void main(uint3 id : SV_DispatchThreadID)
         changes(start, position, reach, dirty, reset, bounceDirty);
     const bool motion = old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh));
     if (motion)
-        old.w = min(old.w, 2);
+        old.w = min(old.w, 4);
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
@@ -483,14 +544,13 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     if (reset)
         old.w = min(old.w, 2);
-    const float count = min(old.w + 1, stationary ? limit : min(6, limit));
+    const float count = min(old.w + 1, stationary ? limit : min(10, limit));
     float visibility;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp
     // terminator. Retain a diffuse response until both tangents are known.
     const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
-    visibility = lerp(1, visibility, trust);
     // Keep the unfiltered bounce and its second luminance moment across frames.
     // Direct-only frames use the same guide channel for solar visibility.
     const float luminance = brightness(sample);

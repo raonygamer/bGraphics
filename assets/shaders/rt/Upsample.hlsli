@@ -11,12 +11,11 @@ static const float s_FullSupport = 0.05; // the weight of matching texels from w
 struct Surface
 {
     float3 Position, Normal; // world space
-    float Depth, Trust;      // view depth, and how far the normal can be believed
+    float Depth;             // view depth
 };
 
 // How well a signal texel stands for a surface. A texel of its own pixel matches by depth. One standing for
-// several matches on the surface's plane and facing its way, and says little if no direction was found for
-// it: it was not traced.
+// several matches on the surface's plane and facing its way, using view-facing normals on unresolved geometry.
 float likeness(Surface surface, int2 q, float4 other)
 {
     if (Size.z == 1)
@@ -24,7 +23,7 @@ float likeness(Surface surface, int2 q, float4 other)
     const float3 normal = normalize(other.xyz);
     const float plane = abs(dot(surface.Position - worldPosition(texelPixel(q), other.w), normal));
     const float facing = pow(saturate(dot(surface.Normal, normal)), 8);
-    return saturate(length(other.xyz)) * facing * exp(-plane / (0.01 + surface.Depth * 0.004));
+    return facing * exp(-plane / (0.01 + surface.Depth * 0.004));
 }
 
 // Joint bilateral upsampling. The texels around a sample are tried first, and a wider ring where those lie
@@ -104,7 +103,7 @@ float upsampled(inout Surface surface, float2 pixel, uint index, out float suppo
     float blend;
     if (flatAround(surface.Position, pixel, blend))
         return blend;
-    surface.Normal = receiverNormal(pixel, index, viewRay(pixel) * surface.Depth, surface.Trust);
-    // as where each pixel is traced, a surface of unknown direction stays open
-    return surface.Trust > 0 ? lerp(1, gather(surface, pixel, support), surface.Trust) : 1;
+    float trust;
+    surface.Normal = receiverNormal(pixel, index, viewRay(pixel) * surface.Depth, trust);
+    return gather(surface, pixel, support);
 }

@@ -38,9 +38,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (!inside(id.xy))
         return;
     const float4 guide = Guides.Load(int3(id.xy, 0));
-    const float trust = length(guide.xyz);
-    // rays from a surface of unknown direction would start into whatever lies behind it
-    if (guide.w <= 0 || trust <= s_LeastTrust * 1.5)
+    if (guide.w <= 0)
     {
         Signal[id.xy] = float2(1, -2);
         return;
@@ -81,5 +79,7 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif
-    Signal[id.xy] = float2(lerp(1, open, saturate(trust)), moving ? -1 : 0);
+    // For a thin silhouette the hemisphere faces the camera. Its visible
+    // surroundings still occlude it even if neither tangent was recovered.
+    Signal[id.xy] = float2(open, moving ? -1 : 0);
 }
