@@ -9,7 +9,8 @@ namespace graphics::scene
 {
     namespace
     {
-        using Point = Fixture::Point; ///< Three world components.
+        constexpr float LampRange = 10.f; ///< Throw of a compact lamp in metres.
+        using Point = Fixture::Point;     ///< Three world components.
 
         /// @param p First point.
         /// @param q Second point.
@@ -67,6 +68,40 @@ namespace graphics::scene
                 return;
             }
         lights.push_back(*this);
+    }
+
+    void Fixture::Aim(std::span<Fixture> lights, std::span<const Fixture> beams)
+    {
+        // Several strips can fan out from a single bulb. Their axes give the direction of its light.
+        for (auto& light : lights)
+        {
+            if (light.Axis != Point{})
+                continue;
+            Point direction = {};
+            float cosine = 1;
+            for (const auto& beam : beams)
+            {
+                if (beam.Radii[0] > .45f || beam.HalfLength <= 0)
+                    continue;
+                auto offset = Difference(beam.Position, light.Position);
+                for (unsigned i = 0; i < 3; ++i)
+                    offset[i] -= beam.Axis[i] * beam.HalfLength;
+                if (Length(offset) > .45f)
+                    continue;
+                const float length = 2 * beam.HalfLength;
+                cosine = std::min(cosine, length / std::hypot(length, beam.Radii[1]));
+                for (unsigned i = 0; i < 3; ++i)
+                    direction[i] += beam.Axis[i];
+            }
+            const float magnitude = Length(direction);
+            if (magnitude < .001f)
+                continue;
+            for (unsigned i = 0; i < 3; ++i)
+                light.Axis[i] = direction[i] / magnitude;
+            // A streak can span the whole room. The bulb has the same range as a placed lamp.
+            light.Range = std::max(light.Range, LampRange);
+            light.BeamCosine = cosine;
+        }
     }
 
     bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity)
@@ -160,16 +195,10 @@ namespace graphics::scene
             const float distance = Length(axis);
             const bool directed = distance > size * .35f && size > 1.25f;
             beam |= directed && (sheets || model || size > 2.3f);
-            if (sheets)
+            if (directed)
             {
-                if (!directed || !(opacity > 0))
-                    continue;
                 for (unsigned i = 0; i < 3; ++i)
-                {
-                    result.Position[i] = (top[i] + bottom[i]) * .5f;
                     result.Axis[i] = axis[i] / distance;
-                    result.Colour[i] *= std::min(opacity, 1.f) * (float(bright) / (3 * 255));
-                }
                 for (auto v : indices)
                 {
                     const auto offset = Difference(vertices[v].Position, top);
@@ -177,6 +206,16 @@ namespace graphics::scene
                     const auto squared = std::inner_product(offset.begin(), offset.end(), offset.begin(), 0.f);
                     auto& radius = result.Radii[along > distance * .5f];
                     radius = std::max(radius, std::sqrt(std::max(0.f, squared - along * along)));
+                }
+            }
+            if (sheets)
+            {
+                if (!directed || !(opacity > 0))
+                    continue;
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    result.Position[i] = (top[i] + bottom[i]) * .5f;
+                    result.Colour[i] *= std::min(opacity, 1.f) * (float(bright) / (3 * 255));
                 }
                 const float width = std::ranges::max(result.Radii);
                 if (width > .01f)
@@ -195,12 +234,12 @@ namespace graphics::scene
             if (directed)
             {
                 for (unsigned i = 0; i < 3; ++i)
-                {
-                    result.Axis[i] = axis[i] / distance;
                     result.Position[i] = top[i] + .12f * result.Axis[i];
-                }
+                const float width = std::ranges::max(result.Radii);
+                if (width > .01f)
+                    result.BeamCosine = distance / std::hypot(distance, width);
             }
-            result.Range = std::clamp(size * 2.2f, model ? 10.f : 5.f, 24.f);
+            result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, 24.f);
             result.Add(output);
         }
         return beam;

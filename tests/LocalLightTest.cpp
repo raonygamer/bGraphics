@@ -132,6 +132,8 @@ int main()
     auto fixture = fixtures.front();
     if (std::abs(fixture.Position[1] - 3.88f) > .001f || fixture.Axis[1] != -1)
         return 18;
+    if (std::abs(fixture.BeamCosine - 4.f / std::sqrt(17.f)) > .0001f)
+        return 35;
     fixture.Add(fixtures);
     if (fixtures.size() != 1)
         return 19;
@@ -187,6 +189,26 @@ int main()
         return 27;
     if (std::abs(shaft.Shape[0] - .1f) > .001f || shaft.Shape[1] != 1 || std::abs(shaft.Position[3] - std::sqrt(5.f)) > .001f)
         return 28;
+    Fixture lamps[] = { { { 0, 4, 0 }, { 1, 1, 1 }, {}, 3 }, { { 0, 2, 0 }, { 1, 1, 1 }, {}, 3 } };
+    Fixture::Aim(lamps, sheets);
+    if (lamps[0].Axis[1] != -1 || lamps[0].Range <= 4 || lamps[1].Axis != Fixture::Point{} || lamps[1].Range != 3)
+        return 32;
+    auto window = sheets.front();
+    window.Radii[0] = 2;
+    window.Position[1] = 0;
+    Fixture::Aim(lamps, std::span(&window, 1));
+    if (lamps[1].Axis != Fixture::Point{})
+        return 33;
+    auto streak = sheets.front();
+    streak.HalfLength = 15;
+    streak.Position[1] = -13;
+    Fixture::Aim(lamps, std::span(&streak, 1));
+    if (lamps[1].Axis[1] != -1 || lamps[1].Range != lamps[0].Range)
+        return 34;
+    records.clear();
+    graphics::scene::Emitter::Build(std::span(lamps, 1), records);
+    if (records.size() != 1 || records.front().Shape[3] != lamps[0].BeamCosine || records.front().Cone[3] >= records.front().Shape[3])
+        return 36;
     records.clear();
     graphics::scene::Emitter::Build(fixtures, records);
     if (fixtures.size() != 601 || records.size() != 1201)

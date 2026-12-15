@@ -27,8 +27,9 @@ namespace graphics::scene
             if (light.Axis != Fixture::Point{})
             {
                 std::ranges::copy(light.Axis, leaf.Cone.begin());
-                leaf.Cone[3] = .36f;
-                leaf.Shape[3] = .83f;
+                // Surfaces receive the penumbra beyond the bright core visible in the air.
+                leaf.Cone[3] = std::min(.36f, light.BeamCosine);
+                leaf.Shape[3] = light.BeamCosine;
                 leaf.Colour[3] = 1;
             }
             return;

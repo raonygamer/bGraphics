@@ -179,11 +179,13 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
         return false;
     const float3 a = min(start, end) - reach;
     const float3 b = max(start, end) + reach;
+#ifndef VOLUME
     const float3 inverse = rcp(max(abs(Sun.xyz), .000001)) * select(Sun.xyz < 0, -1., 1.);
     const float3 entry = (low.xyz - b) * inverse, exit = (high.xyz - a) * inverse;
     const float3 near = min(entry, exit), far = max(entry, exit);
     if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
         return true;
+#endif
     uint cursor = Air.w;
     Emitter source;
 #ifdef VOLUME
@@ -203,23 +205,6 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
             return true;
     }
     return false;
-}
-
-float sunlight(float3 start, float3 end, float noise)
-{
-    const float3 delta = end - start;
-    const float distance = length(delta);
-    const float3 direction = delta / max(distance, .0001);
-    const uint steps = 3 + 3 * Trace.z;
-    float direct = 0;
-    for (uint i = 0; i < steps; ++i)
-    {
-        const float t = (float(i) + noise) / steps;
-        if (visible(start + t * delta, Sun.xyz, s_Horizon))
-            direct += exp(-.012 * t * distance);
-    }
-    const float phase = .35 + 1.3 * pow(saturate(dot(direction, Sun.xyz)), 8);
-    return direct * distance / steps * (Tint.w * .005 * phase);
 }
 
 // A window strip is a finite volume. Trace back along its own axis at the
@@ -253,7 +238,7 @@ float3 stripLight(Emitter strip, float3 start, float3 direction, float distance)
         const float3 across = dot(radial, axis) * axis - radial;
         const float3 receiver = source + reach * axis + across;
         const float3 aperture = across * min(1, strip.shape.x / radius);
-        const uint samples = Trace.z < 2 ? 1 : 3;
+        const uint samples = Trace.z < 2 || dot(aperture, aperture) < .000004 ? 1 : 3;
         visibility = 0;
         for (uint i = 0; i < samples; ++i)
         {
@@ -290,7 +275,7 @@ float3 scattering(float3 start, float3 end)
         const float3 perpendicular = offset - along * direction;
         const float radial = dot(perpendicular, perpendicular);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
-        const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
+        float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
         if (hi <= lo)
             continue;
         // The original projector mesh includes its luminous cap. Keep that
@@ -302,6 +287,40 @@ float3 scattering(float3 start, float3 end)
             const float glow = exp(-radial / (radius * radius));
             if (facing * glow > .001 && visible(start, offset / length(offset), max(.003, length(offset) - .04)))
                 result += source.colour.rgb * (facing * glow * .55);
+        }
+        if (source.cone.w > -1 && source.shape.w > 0 && source.shape.w < 1)
+        {
+            // Integrate the bright core of a projector. Its wider penumbra illuminates
+            // receivers but does not fill the entire sphere with visible mist.
+            const float cosine = source.shape.w;
+            source.cone.w = cosine;
+            source.shape.w = lerp(cosine, 1, .75);
+            // Parameterise about closest approach. A narrow beam can fit between
+            // two samples of the original sphere, so clip to the cone first.
+            const float slope = dot(direction, source.cone.xyz);
+            const float height = -dot(perpendicular, source.cone.xyz);
+            const float a = cosine * cosine - slope * slope;
+            const float b = height * slope;
+            const float c = cosine * cosine * radial - height * height;
+            const float discriminant = b * b - a * c;
+            if (a > .00001)
+            {
+                if (height <= 0 || discriminant <= 0)
+                    continue;
+                const float span = sqrt(discriminant);
+                lo = max(lo, along + (b - span) / a);
+                hi = min(hi, along + (b + span) / a);
+            }
+            else if (a < -.00001)
+            {
+                const float span = sqrt(max(0, discriminant));
+                if (slope > 0)
+                    lo = max(lo, along + (b - span) / a);
+                else
+                    hi = min(hi, along + (b + span) / a);
+            }
+            if (hi <= lo)
+                continue;
         }
         // Split at closest approach. Integrate each side before testing visibility at its
         // centre of energy, so a moving light never depends on a single random distance.
@@ -402,7 +421,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 normal = normalize(ray);
     const float3 start = cameraPosition();
     const float reach = .02;
-    const float limit = Air.y ? 24 : 1;
+    const float limit = 1;
 #else
     if (isSky(stored))
     {
@@ -457,16 +476,10 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef VOLUME
-    // Transient emitters and sky visibility have independent histories.
-    const float count = min(old.w + 1, stationary ? limit : 6);
-    float sky = guide.x;
-    if (Air.y && !settled)
-        sky = lerp(sky, sunlight(start, position, randomPair(id.xy, Trace.w).x), rcp(count));
-    float3 haze = Air.x || (Air.y && Counts.x) ? scattering(start, position) : 0;
-    if (!dirty && old.w > 0)
-        haze = lerp(old.rgb - guide.x * Tint.rgb, haze, rcp(count));
-    Guide[id.xy] = float4(sky, 0, 0, depth);
-    Light[id.xy] = float4(haze + sky * Tint.rgb, count);
+    // The level supplies finite shafts and projectors. Clear air outside
+    // those volumes contributes no directional scattering.
+    Guide[id.xy] = float4(0, 0, 0, depth);
+    Light[id.xy] = float4(scattering(start, position), 1);
 #else
     if (reset)
         old.w = min(old.w, 2);

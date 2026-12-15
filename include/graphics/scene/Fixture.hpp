@@ -29,6 +29,7 @@ namespace graphics::scene
         float Range = 7;                 ///< Influence radius in metres.
         float HalfLength = 0;            ///< Distance from the centre of a shaft to either end, zero for a lamp.
         std::array<float, 2> Radii = {}; ///< Transverse radii at the bright and dim ends.
+        float BeamCosine = .83f;         ///< Cosine of the visible beam half-angle.
 
         /// @param frame Local to parent transform.
         void Transform(const Matrix& frame);
@@ -36,6 +37,11 @@ namespace graphics::scene
         /// Merge concentric shells from the same light.
         /// @param lights Destination in a common coordinate system.
         void Add(std::vector<Fixture>& lights) const;
+
+        /// Match narrow beam origins to physical lamps once the unit's models are placed.
+        /// @param lights Local sources in world space.
+        /// @param beams Atmospheric strips in the same unit.
+        static void Aim(std::span<Fixture> lights, std::span<const Fixture> beams);
 
         /// @param vertices Class 10 vertex stream.
         /// @param triangles Nondegenerate topology in list order.

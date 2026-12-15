@@ -56,7 +56,7 @@ These are stationary-camera measurements. A camera move or disocclusion can requ
 
 ## Shadows and indirect lighting
 
-The surface pass traces towards the sky and each point or spot source. A blocker between the receiver and a lamp removes that lamp's direct contribution. A separate cosine-weighted query gathers diffuse light at a secondary surface up to eight metres away. Upward misses also test the path to the sky. A surface hit uses the unit's material colour when available.
+The surface pass traces towards the sky and each point or spot source. When a unit loads, compact bulbs at the narrow ends of gradient strips take the mean beam direction and the range of a placed lamp. The strips keep their authored lengths for the air pass. Windows without bulbs supply beams without creating local emitters. The air pass clips each sightline to the bright core of a projector before it integrates scattering. Its width follows the gradient mesh. The surface and bounce passes also receive light from the surrounding penumbra. A blocker between the receiver and a lamp removes that lamp's direct contribution. A separate cosine-weighted query gathers diffuse light at a secondary surface up to eight metres away. Upward misses also test the path to the sky. A surface hit uses the unit's material colour when available.
 
 When direct shadows and indirect lighting run together, a separate RGBA16F image at the sampling resolution keeps the direct contribution and solar visibility. A change to a lamp or blocker replaces that contribution immediately. An unchanged cell keeps it. Either effect on its own needs no extra image.
 

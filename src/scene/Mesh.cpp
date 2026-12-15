@@ -50,6 +50,7 @@ namespace graphics::scene
                 if (lighting)
                 {
                     Placements(header);
+                    Fixture::Aim(mesh.Fixtures, mesh.Beams);
                     std::ranges::sort(mesh.Shafts);
                 }
                 if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty())
