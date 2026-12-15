@@ -60,6 +60,13 @@ namespace graphics::raster
             }
     }
 
+    bool Lighting::Sun::SameSource(const Sun& previous) const noexcept
+    {
+        // A step changes the direction to a finite billboard, even while
+        // the same sun or moon lights both views.
+        return Centre == previous.Centre && Tint == previous.Tint;
+    }
+
     Lighting::Sun Lighting::Resolve(const scene::Camera& camera, const scene::Geometry* geometry)
     {
         const auto& origin = camera.ViewToWorld[3];
@@ -67,6 +74,7 @@ namespace graphics::raster
         constexpr float Elevation = 51.325f * std::numbers::pi_v<float> / 180;
         Vector sun = { std::cos(Elevation) * std::sin(Azimuth), std::sin(Elevation), std::cos(Elevation) * std::cos(Azimuth), 0 };
         bool moon = false;
+        std::optional<std::array<float, 3>> centre;
         float nearest = INFINITY;
         if (geometry)
             for (const auto& unit : geometry->Units)
@@ -82,25 +90,27 @@ namespace graphics::raster
                     if (length > .001f && length < nearest)
                     {
                         nearest = length;
+                        centre = unit->Celestial;
                         moon = unit->Moon;
                         for (int i = 0; i < 3; ++i)
                             sun[i] = direction[i] / length;
                     }
                 }
             }
-        return { sun, moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f }, moon };
+        return { sun, moon ? Vector{ .55f, .70f, 1, .12f } : Vector{ 1, .85f, .60f, .4f }, moon, centre };
     }
 
     Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry)
     {
         const auto& origin = camera.ViewToWorld[3];
-        const auto [sun, tint, moon] = Resolve(camera, geometry);
+        const auto sky = Resolve(camera, geometry);
+        const auto& sun = sky.Direction;
         World = camera.ViewToWorld;
         for (int i = 0; i < 3; ++i)
             Light[i] = Dot(sun, camera.ViewToWorld[i]);
         Light[3] = 1;
-        Colour = tint;
-        Map = { 0, float(options.Resolution), (moon ? .008f : .012f) * options.Density, moon ? .18f : .65f };
+        Colour = sky.Tint;
+        Map = { 0, float(options.Resolution), (sky.Moon ? .008f : .012f) * options.Density, sky.Moon ? .18f : .65f };
 
         if (!options.CastsShadows())
             return {};

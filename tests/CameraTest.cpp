@@ -127,5 +127,24 @@ int main()
     tracing.View = graphics::rt::Debug::Off;
     if (!tracing.Lighting() || !tracing.Active() || !tracing.NeedsActors())
         return 22;
+    // Walking changes the direction to the same disc. Crossing into the
+    // neighbouring moon's region changes the source even with identical tint.
+    const auto sky = Lighting::Resolve(*camera, &geometry);
+    auto moved = *camera;
+    moved.ViewToWorld[3][0] += .02f;
+    const auto shifted = Lighting::Resolve(moved, &geometry);
+    if (sky.Centre != unit->Celestial || !shifted.SameSource(sky) || shifted.Direction == sky.Direction || Lighting::Resolve(moved, nullptr).SameSource(sky))
+        return 23;
+    auto adjacent = std::make_shared<Mesh>();
+    adjacent->Moon = true;
+    adjacent->Celestial = { 40, 20, 4 };
+    geometry.Units[1] = adjacent;
+    moved.ViewToWorld[3][0] = 40;
+    const auto next = Lighting::Resolve(moved, &geometry);
+    if (next.SameSource(sky) || next.Tint != sky.Tint || next.Direction != sky.Direction)
+        return 24;
+    adjacent->Moon = false;
+    if (Lighting::Resolve(moved, &geometry).SameSource(next))
+        return 25;
     return 0;
 }

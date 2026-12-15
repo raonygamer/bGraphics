@@ -2,6 +2,7 @@
 #include <graphics/raster/Options.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/Level.hpp>
+#include <optional>
 
 namespace graphics::raster
 {
@@ -38,9 +39,14 @@ namespace graphics::raster
         /// Directional emitter shared by cascade preparation and ray queries.
         struct Sun
         {
-            Vector Direction; ///< World direction towards the disc.
-            Vector Tint;      ///< Colour and radiance.
-            bool Moon;        ///< Night sky.
+            Vector Direction;                           ///< World direction towards the disc.
+            Vector Tint;                                ///< Colour and radiance.
+            bool Moon;                                  ///< Night sky.
+            std::optional<std::array<float, 3>> Centre; ///< World position of the selected disc, absent for the fallback sky.
+
+            /// @param previous Sky emitter before the camera moved.
+            /// @return Whether both views share the same source and radiance.
+            bool SameSource(const Sun& previous) const noexcept;
         };
 
         /// @param camera Scene transform.

@@ -54,7 +54,9 @@ namespace graphics::rt
         std::array<gpu::Image, 2> Light;         ///< RGB and effective sample count.
         std::array<gpu::Image, 2> Guide;         ///< Normal, moment or visibility and depth, or air scattering guide.
         gpu::Image Direct;                       ///< Direct illumination outside the diffuse filter.
-        Sources Emitters = {};                   ///< Sources at last integration.
+        raster::Lighting::Sun Sky = {};          ///< Sky that lit the previous frame.
+        Vector Minimum = {};                     ///< Prior lower extent of animated geometry and presence flag.
+        Vector Maximum = {};                     ///< Prior upper extent of animated geometry.
         scene::Camera Camera = {};               ///< View at last integration.
         std::uint64_t Last = UINT64_MAX;         ///< Last submitted frame.
         std::uint64_t Revision = 0;              ///< Streamed geometry generation.
@@ -119,7 +121,7 @@ namespace graphics::rt
             auto& t = *field;
             mode |= options.Quality << 4;
             grid = t.Grid;
-            if (t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && t.Emitters.Tint == current.Tint && t.Emitters.Direction == current.Direction)
+            if (t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
                 grid[3] = 1;
@@ -151,8 +153,8 @@ namespace graphics::rt
         {
             parameters.PreviousView = previous->Camera.WorldToView;
             parameters.PreviousLens = previous->Camera.Projection;
-            parameters.OldMinimum = previous->Emitters.Minimum;
-            parameters.OldMaximum = previous->Emitters.Maximum;
+            parameters.OldMinimum = previous->Minimum;
+            parameters.OldMaximum = previous->Maximum;
             if (previousLights != lights.Sources)
             {
                 const auto collect = [&](const auto& from, const auto& to, bool added)
@@ -223,7 +225,9 @@ namespace graphics::rt
             t.Last = info.Frame;
             t.Revision = data.Revision;
             t.Samples = pass.Samples;
-            t.Emitters = current;
+            t.Sky = sun;
+            t.Minimum = current.Minimum;
+            t.Maximum = current.Maximum;
         };
         if (surface)
             integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance);

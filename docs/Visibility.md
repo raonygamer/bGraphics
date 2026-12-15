@@ -64,6 +64,12 @@ When direct shadows and indirect lighting run together, a separate RGBA16F image
 
 The indirect history stores mean RGB, sample count and the second moment of luminance. Each refreshed cell takes one cosine-weighted sample. After reprojection consumes the previous frame, two variance-guided wavelet passes reuse its guide and radiance images as scratch space. The passes sample neighbours one and two cells apart, rejecting differences in surface normal, plane and luminance. Direct light joins the result after filtering. The next frame reads the unfiltered mean, so repeated passes do not spread light farther over time.
 
+### Camera motion at Vratska Dockyard
+
+The sky disc has a world position. Its direction from the camera changes as the player walks, and even a turn can change the last bits of the reconstructed eye position. The surface and air passes compare the disc centre and radiance when validating history. They still trace with the current direction. Selecting another disc, losing the billboard or changing the radiance invalidates history. Reprojection checks each receiver independently.
+
+In unit 1, face the pipe and crates from (47.6, 4.55, 162) at heading −1.43 radians and zero pitch. In a diagnostic sweep the former exact direction comparison discarded history on all 187 frames with lateral motion and on 29 of 69 frames with rotation alone. The other history checks passed on all 256 frames.
+
 ### Fixtures and stair shadows
 
 Tivliz Asylum unit 7 has a bank light at (−426.858, −3.507, 0.466). The unit file places it at byte offset 7699360. The model at offset 6813648 has separate lens and housing strips with 5 and 295 indices. The zone supplies the beams. Their bright ends lie inside the housing, so tracing from those ends made visibility depend on whether the camera submitted the housing. At (−420, −2.177, −12) with pitch 0.04, turning from heading −1.22 to −1.245 radians culled both draws.
