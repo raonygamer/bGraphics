@@ -2,6 +2,7 @@
 #include <graphics/scene/Fixture.hpp>
 #include <runner/d3d/D3DLayout.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 /// @return Zero if world lights, spot cones, clustering and temporal response match the active view.
@@ -138,7 +139,7 @@ int main()
     if (fixture.Axis[0] != 1 || std::abs(fixture.Position[0] - 1.12f) > .001f || fixture.Position[2] != 3)
         return 20;
     lights.Sources.clear();
-    lights.AddFire({ 5, 0, -4, 1 }, false);
+    lights.AddFire({ 5, 0, -4, 1 }, false, 0);
     const auto flame = first();
     lights.Add({ 5, 1, -4, 2 }, { 1, .2f, 0, .4f });
     lights.Add({ 5.1f, .3f, -4, 8 }, { 1, .6f, .3f, 1.2f });
@@ -147,6 +148,26 @@ int main()
     lights.Add({ 5, .4f, -4, 8 }, { 1, .8f, .6f, 3 });
     if (lights.Sources.size() != 2 || first() != flame)
         return 23;
+
+    float dim = 2, bright = 0;
+    for (int frame = 0; frame < 120; ++frame)
+    {
+        const float seconds = frame / 60.f;
+        lights.Sources.clear();
+        lights.AddFire({ 5, 0, -4, 1 }, false, seconds);
+        lights.AddFire({ 5, 0, -4, 1 }, false, seconds);
+        lights.Add({ 5, .4f, -4, 2 }, { 1, .6f, .3f, 1.5f });
+        if (lights.Sources.size() != 1 || first().Position != flame.Position || first().Colour[3] != flame.Colour[3])
+            return 29;
+        dim = std::min(dim, first().Colour[0]);
+        bright = std::max(bright, first().Colour[0]);
+        lights.AddFire({ 5, 0, 3, 1 }, false, seconds);
+        lights.AddFire({ 5, 0, -4, 1 }, true, seconds);
+        if (lights.Sources.size() != 3 || first().Colour == lights.Sources[1].Colour || lights.Sources[2].Colour[0] * 2 != first().Colour[0])
+            return 30;
+    }
+    if (dim <= .75f || bright >= 1.55f || bright - dim < .4f)
+        return 31;
 
     // The GPU skips disjoint subtrees with their negative size. Compare with a full scan.
     fixtures.clear();

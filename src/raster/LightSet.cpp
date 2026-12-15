@@ -6,6 +6,12 @@
 
 namespace graphics::raster
 {
+    namespace
+    {
+        constexpr float FireRange = 8.f; ///< Metres for a full-size fire.
+        constexpr float FireRed = 1.16f; ///< Peak colour channel at mean intensity.
+    }
+
     void LightSet::Insert(scene::Emitter source)
     {
         const auto& p = source.Position;
@@ -27,7 +33,7 @@ namespace graphics::raster
         const auto brightness = std::max({ tint[0], tint[1], tint[2] }) * tint[3];
         for (const auto& flame : Sources)
         {
-            if (flame.Cone[3] != scene::Emitter::Fire || brightness > 1.4f * flame.Colour[0])
+            if (flame.Cone[3] != scene::Emitter::Fire || brightness > (1.4f * FireRed / FireRange) * flame.Position[3])
                 continue;
             const float x = p[0] - flame.Position[0], y = p[1] - flame.Position[1], z = p[2] - flame.Position[2];
             const float height = std::clamp(y, 0.f, flame.Position[3] * .55f);
@@ -39,15 +45,19 @@ namespace graphics::raster
         Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } });
     }
 
-    void LightSet::AddFire(Vector origin, bool small)
+    void LightSet::AddFire(Vector origin, bool small, float time)
     {
         const float scale = small ? .5f : 1.f;
+        // The title stops submitting billboards outside the frustum. Drive the
+        // slow swell and faster flutter from the world clock at each source.
+        const float phase = origin[0] * 1.73f + origin[1] * 2.47f + origin[2] * .83f;
+        const float pulse = .16f * std::sin(time * 12.7f + phase) + .10f * std::sin(time * 31.3f - phase) + .06f * std::sin(time * 57.9f + phase * 2.f);
         origin[1] += .2f * scale;
         scene::Emitter fire;
         fire.Cone[3] = scene::Emitter::Fire;
         fire.Position = origin;
-        fire.Position[3] = 8.f * scale;
-        fire.Colour = { 1.16f * scale, .70f * scale, .40f * scale, .52f * scale };
+        fire.Position[3] = FireRange * scale;
+        fire.Colour = { FireRed * scale * (1.f + pulse), .70f * scale * (1.f + 1.2f * pulse), .40f * scale * (1.f + 1.4f * pulse), .52f * scale };
         Insert(fire);
     }
 

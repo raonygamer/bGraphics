@@ -155,14 +155,29 @@ namespace graphics::rt
             parameters.OldMaximum = previous->Emitters.Maximum;
             if (previousLights != lights.Sources)
             {
-                const auto collect = [&](const auto& from, const auto& to)
+                const auto collect = [&](const auto& from, const auto& to, bool added)
                 {
                     for (const auto& source : from)
-                        if (!std::ranges::contains(to, source))
-                            changes.push_back(source.Position);
+                    {
+                        if (std::ranges::contains(to, source))
+                            continue;
+                        auto sphere = source.Position;
+                        // A flame changing intensity has one footprint and a reusable
+                        // bounce history. A moved or extinguished source has neither.
+                        if (source.Cone[3] == scene::Emitter::Fire && std::ranges::any_of(to, [&](const auto& other)
+                        {
+                            return other.Cone[3] == scene::Emitter::Fire && other.Position == sphere;
+                        }))
+                        {
+                            if (!added)
+                                continue;
+                            sphere[3] = -sphere[3];
+                        }
+                        changes.push_back(sphere);
+                    }
                 };
-                collect(previousLights, lights.Sources);
-                collect(lights.Sources, previousLights);
+                collect(previousLights, lights.Sources, false);
+                collect(lights.Sources, previousLights, true);
             }
         }
         if (!frame.Lights)

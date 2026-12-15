@@ -145,9 +145,11 @@ float3 bounce(float3 origin, float3 direction)
     return albedo * min(incident, 3);
 }
 
-// Test the swept influence of a changed light on this segment.
-bool changed(float3 start, float3 end, float reach)
+// A negative radius denotes a radiance change at a steady flame. Refresh
+// direct light immediately while keeping the converged indirect estimate.
+void changes(float3 start, float3 end, float reach, out bool dirty, out bool reset, out bool bounceDirty)
 {
+    dirty = reset = bounceDirty = false;
     float3 delta = end - start;
     const float inv = rcp(max(dot(delta, delta), .00001));
     for (uint i = 0; i < Counts.y; ++i)
@@ -156,11 +158,18 @@ bool changed(float3 start, float3 end, float reach)
         const float3 centre = change.xyz;
         const float3 offset = centre - start;
         const float3 nearest = offset - delta * saturate(dot(offset, delta) * inv);
-        const float radius = change.w + reach;
-        if (dot(nearest, nearest) <= radius * radius)
-            return true;
+        const float broad = abs(change.w) + reach;
+        const float localRadius = abs(change.w) + .04;
+        const float squared = dot(nearest, nearest);
+        bounceDirty = bounceDirty || squared <= broad * broad;
+        if (squared <= localRadius * localRadius)
+        {
+            dirty = true;
+            reset = change.w > 0;
+            if (reset)
+                return;
+        }
     }
-    return false;
 }
 
 // Bound the receivers that may gain or lose an actor shadow, including indirect hits.
@@ -419,7 +428,9 @@ void main(uint3 id : SV_DispatchThreadID)
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
     old.w = abs(old.w);
-    const bool dirty = old.w > 0 && changed(start, position, .04);
+    bool dirty = false, reset = false, bounceDirty = false;
+    if (old.w > 0)
+        changes(start, position, reach, dirty, reset, bounceDirty);
     const bool motion = old.w > 0 && (moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh));
     if (motion)
         old.w = min(old.w, 2);
@@ -428,7 +439,8 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
     bool refresh = Air.z && ((phase + Trace.w) & 7u) == 0;
 #ifndef VOLUME
-    const bool bounceChanged = Trace.y && (queued || (Counts.y && changed(start, position, reach)));
+    const bool bounceChanged = Trace.y && (queued || bounceDirty);
+    dirty = (Trace.x || reset) && dirty;
     refresh = refresh || (bounceChanged && ((phase + Trace.w) & 3u) == 0);
     if (bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
@@ -456,7 +468,7 @@ void main(uint3 id : SV_DispatchThreadID)
     Guide[id.xy] = float4(sky, 0, 0, depth);
     Light[id.xy] = float4(haze + sky * Tint.rgb, count);
 #else
-    if (dirty)
+    if (reset)
         old.w = min(old.w, 2);
     const float count = min(old.w + 1, stationary ? limit : min(6, limit));
     float visibility;

@@ -23,7 +23,8 @@ namespace graphics::raster
         void Add(const Vector& point, const Vector& tint);
         /// @param origin Base of a live flame effect.
         /// @param small Whether the template represents a small fire.
-        void AddFire(Vector origin, bool small);
+        /// @param time Simulation time in seconds, frozen with the game.
+        void AddFire(Vector origin, bool small, float time);
 
     private:
         /// @param source Candidate emitter in world space.
