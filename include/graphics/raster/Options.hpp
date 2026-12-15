@@ -19,7 +19,7 @@ namespace graphics::raster
     {
         std::array<float, 4> Fade = {};   ///< Slope, intercept and upper limit of fog.
         std::array<float, 4> Colour = {}; ///< Normalized fog colour.
-        bool Reflective = false;          ///< A world draw wrote the reflection mask.
+        bool Reflective = false;          ///< A scene draw wrote the reflection mask.
         bool Classified = false;          ///< Material bits written by the scene.
     };
 
@@ -83,6 +83,9 @@ namespace graphics::raster
         }
 
         bool TraceReflections = false; ///< Reserve opaque reflections for the ray pass, retaining pane shading.
+        bool Relight = false;          ///< Replace vertex lighting on models that receive traced irradiance.
+        bool Unbaked = false;          ///< Remove atlas lighting on recognised scenery.
+        bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.
         bool TraceLights = false;      ///< Particle and title lights feed the ray queries.
 
         /// @return Whether either lighting path needs the scene emitters.

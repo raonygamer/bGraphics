@@ -52,8 +52,9 @@ namespace graphics::scene
                     Placements(header);
                     Fixture::Aim(mesh.Fixtures, mesh.Beams);
                     std::ranges::sort(mesh.Shafts);
+                    std::ranges::sort(mesh.Illumination);
                 }
-                if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty())
+                if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty() && mesh.Illumination.empty())
                     return {};
                 return std::make_shared<Mesh>(std::move(mesh));
             }
@@ -126,8 +127,12 @@ namespace graphics::scene
                     count = std::max(count, Triangles(draw));
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
-                if (Fixture::Extract(glows, triangles, colour, model, target, sheet ? &mesh.Beams : nullptr, constants.Colour[3]))
-                    mesh.Shafts.push_back(stream.GetAddress() & 0x0fffffff);
+                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, sheet ? &mesh.Beams : nullptr, constants.Colour[3]);
+                const auto physical = stream.GetAddress() & 0x0fffffff;
+                if (gradient == Fixture::Gradient::Shaft)
+                    mesh.Shafts.push_back(physical);
+                else if (gradient == Fixture::Gradient::Illumination)
+                    mesh.Illumination.push_back(physical);
             }
 
             /// Local emitters and projector lens shared by matching placements.

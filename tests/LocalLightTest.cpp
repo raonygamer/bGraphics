@@ -168,6 +168,30 @@ int main()
     lights.Sources.clear();
 
     using graphics::scene::Fixture;
+    using Gradient = Fixture::Gradient;
+    Fixture::Vertex pool[] = {
+        { { 0, 0, 0 }, 1, 0x383838, {} },
+        { { -2, 0, -2 }, 1, 0, {} },
+        { { 2, 0, -2 }, 1, 0, {} },
+        { { 2, 0, 2 }, 1, 0, {} },
+        { { -2, 0, 2 }, 1, 0, {} },
+        { { 0, 1, 0 }, 1, 0xffffff, {} },
+        { { .1f, 1, 0 }, 1, 0, {} },
+        { { 0, 1, .1f }, 1, 0, {} }
+    };
+    const std::uint32_t fan[] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 5, 6, 7 };
+    std::vector<Fixture> bulbs;
+    const auto floor = std::span(fan).first<12>();
+    if (Fixture::Extract(pool, floor, { 1, 1, 1 }, false, bulbs) != Gradient::Illumination || !bulbs.empty())
+        return 51;
+    if (Fixture::Extract(pool, floor, { 1, 1, 1 }, true, bulbs) != Gradient::Other || !bulbs.empty())
+        return 52;
+    if (Fixture::Extract(pool, fan, { 1, 1, 1 }, false, bulbs) != Gradient::Other || bulbs.size() != 1)
+        return 53;
+    pool[0].Colour = 0;
+    if (Fixture::Extract(pool, floor, { 1, 1, 1 }, false, bulbs) != Gradient::Other)
+        return 54;
+
     const Fixture::Vertex strip[] = {
         { { -.1f, 4, 0 }, 1, 0xffffff, {} },
         { { .1f, 4, 0 }, 1, 0xffffff, {} },
@@ -176,9 +200,9 @@ int main()
     };
     std::vector<Fixture> fixtures;
     const std::uint32_t beam[] = { 0, 1, 2, 2, 1, 3 }, invalid[] = { 1, 2, 4 };
-    if (Fixture::Extract(strip, invalid, { 1, 1, 1 }, true, fixtures) || !fixtures.empty())
+    if (Fixture::Extract(strip, invalid, { 1, 1, 1 }, true, fixtures) != Gradient::Other || !fixtures.empty())
         return 16;
-    if (!Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures) || fixtures.size() != 1)
+    if (Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures) != Gradient::Shaft || fixtures.size() != 1)
         return 17;
     auto fixture = fixtures.front();
     if (std::abs(fixture.Position[1] - 3.88f) > .001f || fixture.Axis[1] != -1)
@@ -233,7 +257,7 @@ int main()
     }
     std::vector<graphics::scene::Emitter> records;
     std::vector<Fixture> sheets;
-    if (!Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures, &sheets, .25f) || fixtures.size() != 601 || sheets.size() != 1)
+    if (Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures, &sheets, .25f) != Gradient::Shaft || fixtures.size() != 601 || sheets.size() != 1)
         return 26;
     graphics::scene::Emitter::Build(sheets, records);
     const auto& shaft = records.front();

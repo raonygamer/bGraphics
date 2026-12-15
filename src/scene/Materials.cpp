@@ -9,6 +9,7 @@ namespace graphics::scene
 {
     namespace
     {
+        constexpr std::uint8_t Albedo = 0x08;               ///< Opaque colour awaiting traced illumination.
         constexpr std::uint8_t Grass = 0x10;                ///< Wind-driven clumps with no authored surface normals.
         constexpr std::uint8_t FirstPerson = 0x20;          ///< Visible pixels from the viewmodel list.
         constexpr std::uint8_t Transparent = 0x80;          ///< Exclude translucent depth from occlusion.
@@ -26,12 +27,9 @@ namespace graphics::scene
         }
 
         /// @param fragment Resolved material program.
-        /// @return Whether the surface uses a cube or BLACK's second-stage spherical environment map.
-        bool Reflects(const runner::shader::nv2a::FragmentShaderKey& fragment)
+        /// @return Whether BLACK binds a spherical environment map at the second stage.
+        bool SphereMap(const runner::shader::nv2a::FragmentShaderKey& fragment)
         {
-            using runner::shader::nv2a::TextureKind;
-            if (std::ranges::find(fragment.Textures, TextureKind::Cube) != fragment.Textures.end())
-                return true;
             return fragment.StageProgram == 0x21 && fragment.CombinerControl == 0x11102 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 && fragment.ColorInputs[0] == 0xC4C80000 && fragment.ColorInputs[1] == 0xC9D820CC;
         }
 
@@ -133,7 +131,9 @@ namespace graphics::scene
             return;
         std::uint8_t reference = 0;
         bool layered = false;
-        const bool glossy = reflections.load(std::memory_order_relaxed) && stride == 36 && IsGlossy(fragment);
+        const bool glossy = stride == 36 && IsGlossy(fragment);
+        const bool sphere = SphereMap(fragment);
+        const bool specular = reflections.load(std::memory_order_relaxed);
         if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
         {
             const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
@@ -144,16 +144,18 @@ namespace graphics::scene
         }
         if (!layered && !(actors && cutout) && (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill))
             reference = Transparent;
-        else if (glossy)
+        else if (specular && glossy)
             reference = Glossy;
-        else if (materials && Reflects(fragment))
+        else if (materials && (sphere || std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
             reference = Reflective;
+        if (actors && !call.Pipeline.Blend.Enable && !failed.load(std::memory_order_relaxed) && surfaces->ApplyOpaque(fragment, call, sphere, glossy))
+            reference |= Albedo;
         if (foreground)
             reference |= FirstPerson;
         else if (actors && animated && cutout && stride == sizeof(Skin::Blade))
             reference |= Grass;
-        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass : 0)) };
-        atmosphere.Reflective |= (reference & (FirstPerson | Reflective)) == Reflective;
+        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo : 0)) };
+        atmosphere.Reflective |= (reference & Reflective) != 0;
         atmosphere.Classified = true;
     }
 }

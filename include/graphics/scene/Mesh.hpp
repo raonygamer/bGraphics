@@ -60,6 +60,7 @@ namespace graphics::scene
         std::vector<Fixture> Fixtures;                 ///< Light sources reconstructed from resident materials.
         std::vector<Fixture> Beams;                    ///< Atmospheric gradients from window and sky strips.
         std::vector<std::uint32_t> Shafts;             ///< Physical streams of authored light beams.
+        std::vector<std::uint32_t> Illumination;       ///< Physical streams simulating local light on surfaces.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param indirect Cache surface albedo for bounce rays.

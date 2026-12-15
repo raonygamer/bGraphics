@@ -10,6 +10,7 @@ layout(set=1, binding=1, std140) uniform Surface
     vec4 sun;
     vec4 sunlight;
     vec4 smoke;
+    vec4 material;
 };
 layout(set=0, binding=5) uniform sampler2D sceneDepth;
 layout(location=0) out vec4 result;
@@ -25,7 +26,38 @@ float distanceAt(float raw)
     return depth.x / (raw - depth.y);
 }
 
-#ifdef PARTICLE
+#if defined(MODEL) || defined(SCENERY)
+// Opaque BLACK material classes 0/4/7 use a vertex tint and optionally
+// a sphere map. Classes 1/8 use a subtractive atlas and a separate gain.
+// Preserve the fog interpolator and texture coordinates from the title.
+layout(location=5) in vec4 secondary;
+layout(location=8) in vec4 haze;
+layout(set=0, binding=3) uniform sampler2D layer;
+#ifdef SCENERY
+layout(location=6) in vec4 tertiary;
+layout(set=0, binding=4) uniform sampler2D environment;
+#endif
+void main()
+{
+    vec4 base = texture(original, uv.xy / uv.w);
+    vec3 colour = base.rgb;
+#ifdef SCENERY
+    if (material.x == 0.)
+    {
+        vec4 atlas = texture(layer, secondary.xy / secondary.w);
+        colour = max(colour - atlas.rgb, vec3(0)) * atlas.a;
+    }
+    if (material.y != 0.)
+        colour += texture(environment, tertiary.xy / tertiary.w).rgb * diffuse.a;
+#else
+    if (material.x == 0.)
+        colour *= diffuse.rgb;
+    if (material.y != 0.)
+        colour += texture(layer, secondary.xy / secondary.w).rgb * base.a;
+#endif
+    result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x,0.,1.)), material.z != 0. ? base.a : 1.);
+}
+#elif defined(PARTICLE)
 void main()
 {
     vec4 sprite = texture(original, uv.xy / uv.w) * diffuse;

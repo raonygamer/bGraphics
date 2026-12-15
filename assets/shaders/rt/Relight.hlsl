@@ -10,7 +10,7 @@ Texture2D<uint> Stencil : register(t4);
 #include "Silhouette.hlsli"
 #endif
 
-float4 resolveLight(float2 pixel, float z)
+float4 resolveLight(float2 pixel, float z, bool albedo)
 {
 #ifndef VOLUME
     const float3 receiver = viewRay(pixel) * z;
@@ -27,6 +27,7 @@ float4 resolveLight(float2 pixel, float z)
     float weight = 0;
 #ifndef VOLUME
     float shadowWeight = 0;
+    float incident = 0;
 #endif
     [unroll]
     for (int i = 0; i < 9; ++i)
@@ -49,7 +50,8 @@ float4 resolveLight(float2 pixel, float z)
         // Compare the receiver to the guide plane. Depth alone rejects samples
         // on a continuous slope, even when both points lie on the same face.
         const float3 delta = worldDirection(viewRay(samplePixel(cell)) * depth - receiver);
-        const float plane = dot(unpackNormal(guide.xy), delta) / (.005 + .002 * z);
+        const float3 normal = unpackNormal(guide.xy);
+        const float plane = dot(normal, delta) / (.005 + .002 * z);
         const float range = max(0, abs(depth - z) / (.02 + .05 * z) - 1);
         const float support = rcp(1 + plane * plane + range * range);
         const float w = depth > 0 ? kernel.x * kernel.y * support * support : 0;
@@ -60,6 +62,14 @@ float4 resolveLight(float2 pixel, float z)
         const float shadow = depth > 0 ? max(w, kernel.x * kernel.y / (1 + d * d)) : 0;
         sum.w += shadow * (Trace.y ? sample.w : guide.z);
         shadowWeight += shadow;
+        // Visibility stores the original dimming multiplier. Recover the
+        // unobstructed part of the sun for unlit, diffuse receivers.
+        if (albedo && Trace.x)
+        {
+            const float transmission = Trace.y ? sample.w : guide.z;
+            const float sun = max(0, Tint.w - (1 - transmission) / .68);
+            incident += w * sun * saturate(dot(normal, Sun.xyz));
+        }
 #endif
         weight += w;
     }
@@ -71,7 +81,10 @@ float4 resolveLight(float2 pixel, float z)
     const float3 lighting = sum.rgb / max(weight, .375);
     const float visibility = 1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
-    return float4(.21 * lighting / (1 + .65 * lighting), visibility);
+    // The blend multiplies destination albedo by alpha, then adds the
+    // same local and indirect radiance used by the remaining game draws.
+    const float diffuse = .19 + incident / max(weight, .375);
+    return float4(.21 * lighting / (1 + .65 * lighting), albedo ? diffuse : visibility);
 #endif
 }
 
@@ -83,31 +96,34 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 {
     const uint index = 0;
 #endif
+    bool albedo = false;
 #ifdef WORLD_MASK
+    const uint material = Stencil.Load(int3(position.xy, 0));
 #ifdef VOLUME
     // A translucent draw does not remove the air between the camera and the depth buffer.
     const uint exclude = 0x20u;
 #else
-    const uint exclude = 0xa0u;
+    albedo = (material & 0x08u) != 0;
+    const uint exclude = albedo ? 0x80u : 0xa0u;
 #endif
-    if (Stencil.Load(int3(position.xy, 0)) & exclude)
+    if (material & exclude)
         discard;
 #endif
     float stored = storedDepth(int2(position.xy), index);
 #ifdef VOLUME
-    return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)));
+    return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)), false);
 #else
     if (isSky(stored))
         discard;
     const float z = viewDepth(stored);
-    const float4 light = resolveLight(position.xy, z);
+    const float4 light = resolveLight(position.xy, z, albedo);
 #ifndef MULTISAMPLED
     int2 neighbour;
     float other;
     const float weight = silhouette(position.xy, z, neighbour, other);
     [branch]
     if (weight > 0)
-        return lerp(light, resolveLight(neighbour + .5, other), weight);
+        return lerp(light, resolveLight(neighbour + .5, other, albedo), weight);
 #endif
     return light;
 #endif

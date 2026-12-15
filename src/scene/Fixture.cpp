@@ -149,10 +149,10 @@ namespace graphics::scene
         }
     }
 
-    bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity)
+    Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity)
     {
         if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
-            return false;
+            return Gradient::Other;
         std::map<Point, unsigned> points;
         std::vector<unsigned> parent(vertices.size());
         std::iota(parent.begin(), parent.end(), 0u);
@@ -170,7 +170,7 @@ namespace graphics::scene
         {
             for (auto v : triangles.subspan(i, 3))
                 if (v >= vertices.size() || !(Length(vertices[v].Position) < 100000))
-                    return false;
+                    return Gradient::Other;
             const auto a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
             if (vertices[a].Position == vertices[b].Position || vertices[a].Position == vertices[c].Position || vertices[b].Position == vertices[c].Position)
                 continue;
@@ -188,6 +188,10 @@ namespace graphics::scene
         for (auto v : used)
             groups[root(v)].push_back(v);
         bool beam = false;
+        // Suppress only whole streams of broad gradients. A mixed batch can
+        // contain the small halos of visible bulbs as well as surface lighting.
+        bool illumination = !groups.empty() && !model && !sheets && opacity > 0;
+        constexpr float GlowExtent = 1.25f;
         for (const auto& [key, indices] : groups)
         {
             Point minimum = vertices[key].Position, maximum = minimum;
@@ -206,6 +210,7 @@ namespace graphics::scene
             }
             const auto extent = Difference(maximum, minimum);
             const auto size = std::ranges::max(extent);
+            illumination &= size > GlowExtent && size <= 80 && dim < bright;
             if (size < .06f || size > 80)
                 continue;
             Point top = {}, bottom = {}, capLow = maximum, capHigh = minimum;
@@ -238,7 +243,8 @@ namespace graphics::scene
             }
             const auto axis = Difference(bottom, top);
             const float distance = Length(axis);
-            const bool directed = distance > size * .35f && size > 1.25f;
+            const bool directed = distance > size * .35f && size > GlowExtent;
+            illumination &= !directed;
             beam |= directed && (sheets || model || size > 2.3f);
             if (directed)
             {
@@ -274,7 +280,7 @@ namespace graphics::scene
             // Broad apertures and long sky streaks carry no local light. A compact
             // bright end also identifies portable floodlights in the static mesh.
             const bool projector = directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
-            if (size > 1.25f && !projector && !(model && directed))
+            if (size > GlowExtent && !projector && !(model && directed))
                 continue;
             if (directed)
             {
@@ -287,6 +293,8 @@ namespace graphics::scene
             result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, 24.f);
             result.Add(output);
         }
-        return beam;
+        if (beam)
+            return Gradient::Shaft;
+        return illumination ? Gradient::Illumination : Gradient::Other;
     }
 }

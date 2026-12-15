@@ -94,6 +94,8 @@ namespace graphics
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
                 Row::Toggle("rt_model_lods", label("bgraphics/rt_model_lods", "MODEL LODS")),
+                Row::Toggle("rt_original_lighting", label("bgraphics/rt_original_lighting", "ORIGINAL LIGHTING")),
+                Row::Toggle("rt_original_reflections", label("bgraphics/rt_original_reflections", "ORIGINAL REFLECTIONS")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI")),
@@ -276,6 +278,8 @@ namespace graphics
         tracing->Add(page.MakeRow(TracingMode), 3);
         tracing->Add(page.MakeRow(JitterCache), 4);
         tracing->Add(page.MakeRow(ModelLODs), 5);
+        tracing->Add(page.MakeRow(OriginalLighting), 6);
+        tracing->Add(page.MakeRow(OriginalReflections), 7);
         tracing->Add(std::move(effect), 10);
         auto shadows = page.MakeRow(RayShadows);
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
@@ -387,6 +391,9 @@ namespace graphics
         {
             raster.TraceLights = true;
             raster.TraceReflections = rays.Reflects();
+            raster.Relight = rays.View == rt::Debug::Off && (rays.Shadows || rays.Indirect) && !page.IsEnabled(OriginalLighting);
+            raster.Unbaked = raster.Relight && !page.IsEnabled(LightingSetting(Lightmaps));
+            raster.ReplaceMaps = raster.TraceReflections && !page.IsEnabled(OriginalReflections);
             if (rays.Shadows)
                 raster.Shadows = raster.Lights = 0;
             if (rays.Indirect)
@@ -460,6 +467,10 @@ namespace graphics
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;
         if ((row == ReflectionStrength || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
+            return false;
+        if (row == OriginalLighting && (page.Value(DebugView) || (!page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect))))
+            return false;
+        if (row == OriginalReflections && !page.IsEnabled(RayReflections))
             return false;
         if (row == ModelLODs && !visibility.IsSupported())
             return false;

@@ -227,10 +227,11 @@ namespace graphics::scene
         return current.Revision;
     }
 
-    bool Level::IsBeam(std::uint32_t physical) const
+    bool Level::IsGradientHidden(std::uint32_t physical, bool shafts, bool illumination) const
     {
+        physical &= 0x0fffffffu;
         for (const auto& unit : current.Units)
-            if (unit && std::ranges::binary_search(unit->Shafts, physical & 0x0fffffffu))
+            if (unit && ((shafts && std::ranges::binary_search(unit->Shafts, physical)) || (illumination && std::ranges::binary_search(unit->Illumination, physical))))
                 return true;
         return false;
     }

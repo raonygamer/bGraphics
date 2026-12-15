@@ -168,7 +168,9 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     const int2 p = int2(position.xy);
     const uint mask = Stencil.Load(int3(p, 0));
-    if ((mask & 0xe0u) != 0x40u)
+    // The viewmodel shares the world depth range. It can receive a
+    // reflection, but it must never appear as scenery in projected().
+    if ((mask & 0xc0u) != 0x40u)
         return 0;
     const float stored = storedDepth(p, index);
     if (isSky(stored))

@@ -52,7 +52,9 @@ namespace graphics::raster
     void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
     {
         const bool reflective = options.Enhanced && options.Reflections > 0;
-        if (options.CollectLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
+        const bool models = options.Relight || options.ReplaceMaps;
+        const bool world = options.Unbaked || options.ReplaceMaps;
+        if (models == bool(model) && world == bool(scenery) && options.CollectLights() == bool(emitters) && options.ReplacesWater() == bool(water) && reflective == bool(glass) && options.SoftParticles() == bool(particle))
             return;
         // Handles and draw commands share the NV2A recorder. Join its outstanding batch before
         // switching programs. The backend retires the old objects after their completion fences.
@@ -81,6 +83,8 @@ namespace graphics::raster
                 foundry::Logger::Warn("raster: {} unavailable, {}", name, error.what());
             }
         };
+        select(models, model, "Model.spv");
+        select(world, scenery, "Scenery.spv");
         select(options.ReplacesWater(), water, "Water.spv");
         select(reflective, glass, "Pane.spv");
         select(options.SoftParticles(), particle, "Particle.spv");
@@ -88,15 +92,18 @@ namespace graphics::raster
 
     Surfaces::~Surfaces()
     {
+        renderer.DestroyShader(model);
+        renderer.DestroyShader(scenery);
         renderer.DestroyShader(particle);
         renderer.DestroyShader(glass);
         renderer.DestroyShader(water);
     }
 
-    void Surfaces::Begin(View view) noexcept
+    void Surfaces::Begin(View view, const scene::Level& level) noexcept
     {
         frame = renderer.GetFrameIndex();
         active = view;
+        opaque = (view.Shading.Relight || view.Shading.ReplaceMaps) && level.Get();
         if (emitters)
             emitters->Begin(frame, view.Time);
         surface = 0;
@@ -107,6 +114,32 @@ namespace graphics::raster
         for (int row = 0; row < 3; ++row)
             for (int i = 0; i < 4; ++i)
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
+    }
+
+    bool Surfaces::ApplyOpaque(const Key& key, DrawCall& draw, bool sphere, bool glossy) noexcept
+    {
+        if (!opaque || frame != renderer.GetFrameIndex() || key.AlphaKill || key.AlphaTest || runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
+            return false;
+        const auto stride = draw.Pipeline.Bindings[0].Stride;
+        const bool atlas = glossy || (stride == 28 && key.StageProgram == 0x21 && key.CombinerControl == 0x11102 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x2080 && key.ColorInputs[0] == 0xC820C940 && key.ColorInputs[1] == 0xCCD90000);
+        const bool plain = key.StageProgram == 1 && key.CombinerControl == 0x11101 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8301010;
+        if (!atlas && (!(sphere || plain) || (stride != 24 && stride != 36)))
+            return false;
+        const auto& settings = active.Shading;
+        const bool relight = atlas ? settings.Unbaked : settings.Relight;
+        const bool mapped = sphere || glossy;
+        const auto replacement = atlas ? scenery : model;
+        if (!replacement || (!relight && !(mapped && settings.ReplaceMaps)))
+            return false;
+        if (((atlas || sphere) && key.Textures[1] != TextureKind::Normalized2D) || (glossy && key.Textures[2] != TextureKind::Normalized2D))
+            return false;
+        using Constants = runner::shader::nv2a::FragmentConstants;
+        if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
+            return false;
+        std::memcpy(&uniforms.Fog, draw.FragmentUniforms.Bytes.data() + offsetof(Constants, FogColor), sizeof(Vector));
+        uniforms.Material = { float(relight), float(mapped && !settings.ReplaceMaps), float(plain), 0 };
+        Bind(draw, replacement);
+        return relight;
     }
 
     void Surfaces::Illuminate(LightSet& lights)
@@ -182,6 +215,11 @@ namespace graphics::raster
             draw.Textures[2] = Snapshot(pass->Color, replacement == water ? 1 : 2);
         if (reflects || (replacement == particle && settings.Fade > 0))
             draw.Textures[3] = Snapshot(pass->Depth, replacement == water ? 1 : 2);
+        Bind(draw, replacement);
+    }
+
+    void Surfaces::Bind(DrawCall& draw, ShaderHandle replacement) noexcept
+    {
         draw.Pipeline.FragmentShader = replacement;
         draw.FragmentUniforms = { std::as_bytes(std::span(&uniforms, 1)), 0 };
         if (draw.Fallback.FragmentShader)

@@ -57,6 +57,14 @@ namespace graphics::scene
         /// @param beams Atmospheric strips in the same unit.
         static void Aim(std::span<Fixture> lights, std::span<const Fixture> beams);
 
+        /// Role of a complete additive draw, classified once as its unit loads.
+        enum class Gradient
+        {
+            Other,       ///< Local glows and unclassified geometry.
+            Shaft,       ///< Directed beam.
+            Illumination ///< Broad static gradients simulating light on surfaces.
+        };
+
         /// @param vertices Class 10 vertex stream.
         /// @param triangles Nondegenerate topology in list order.
         /// @param colour Authored colour.
@@ -64,8 +72,8 @@ namespace graphics::scene
         /// @param output Emitters in the space of the input vertices.
         /// @param sheets Destination for atmospheric strips with no local light source.
         /// @param opacity Authored gradient strength of a strip.
-        /// @return Whether the stream contains directional beams.
-        static bool Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1);
+        /// @return Which lighting pass can replace this stream.
+        static Gradient Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1);
     };
 
     static_assert(sizeof(Fixture::Vertex) == 28 && offsetof(Fixture::Vertex, Colour) == 16);

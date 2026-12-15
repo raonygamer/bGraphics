@@ -50,6 +50,8 @@ namespace graphics
         Radius,                  ///< Search radius in metres.
         TracingMode,             ///< Geometry and reuse policy.
         ModelLODs,               ///< Select simpler models at a distance during ray tracing.
+        OriginalLighting,        ///< Keep BLACK's vertex lighting on opaque models.
+        OriginalReflections,     ///< Retain the game's environment maps on reflective materials.
         JitterCache,             ///< Allow stable receivers to survive temporal sample jitter.
         RayShadows,              ///< Direct light visibility.
         ResampleLights,          ///< Use reservoir resampling for overlapping fixed lights.

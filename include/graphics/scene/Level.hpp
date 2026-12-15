@@ -51,8 +51,10 @@ namespace graphics::scene
         }
 
         /// @param physical Vertex stream offset in the active unit.
-        /// @return Whether a traced beam replaces this draw on the title thread.
-        bool IsBeam(std::uint32_t physical) const;
+        /// @param shafts Suppress the original directional beams.
+        /// @param illumination Replace static additive lighting on surfaces.
+        /// @return Whether the title should skip this gradient draw.
+        bool IsGradientHidden(std::uint32_t physical, bool shafts, bool illumination) const;
 
         /// Drops guest identities and releases the title thread's mesh references.
         void Clear();

@@ -123,11 +123,14 @@ namespace graphics::scene
         if (beamHook)
             context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
             {
-                if (!hideBeams)
+                if (!hideBeams && !shading.Relight)
                     return;
                 using bjit::guest::Register;
                 const foundry::GPointer<const black::UnitMaterial> material(cpu.GetRegister(Register::EBP));
                 if (material->Class != 10)
+                    return;
+                const bool illumination = shading.Relight && observing && Available() && CanShade();
+                if (!hideBeams && !illumination)
                     return;
                 if (beamFrame != *black::GameTimer::Frame)
                 {
@@ -135,7 +138,7 @@ namespace graphics::scene
                     CaptureLevel();
                 }
                 const foundry::GPointer<const black::BatchDispatch> draw(cpu.GetRegister(Register::ESP));
-                if (level.IsBeam(draw->Batch->Physical))
+                if (level.IsGradientHidden(draw->Batch->Physical, hideBeams, illumination))
                     cpu.ContinueAt(Beams[1].Address);
             });
         const auto& caps = host.Renderer->GetCapabilities();
@@ -300,7 +303,8 @@ namespace graphics::scene
             static_assert(std::is_trivially_copyable_v<raster::View>);
             raster::View view;
             std::memcpy(&view, bytes.data(), sizeof(view));
-            surfaces->Begin(view);
+            atmosphere = {};
+            surfaces->Begin(view, level);
             return {};
         }
         if (bytes.size() == sizeof(Layer))
@@ -316,6 +320,10 @@ namespace graphics::scene
         if (!atmosphere.Reflective && marker.Settings.View == rt::Debug::Off)
             marker.Settings.Reflections = false;
         atmosphere = {};
+        // The early marker can run raster effects and FSR before the first-person
+        // list. The late marker still needs reflections on the earlier world draws.
+        if (!marker.ActorsReady && marker.Settings.Reflects())
+            atmosphere.Reflective = marker.Atmosphere.Reflective;
         try
         {
             if (!marker.Shading.CollectLights())

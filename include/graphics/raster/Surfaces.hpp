@@ -42,7 +42,14 @@ namespace graphics::raster
         /// @param worker Optional NV2A recorder, drained only on program lifetime changes.
         void Configure(const Options& options, runner::nv2a::GPUThread* worker);
         /// @param view Camera data ahead of the draw list.
-        void Begin(View view) noexcept;
+        /// @param level Geometry available to the ray pass.
+        void Begin(View view, const scene::Level& level) noexcept;
+        /// @param key Effective game fragment program.
+        /// @param draw Opaque draw after material classification.
+        /// @param sphere The model uses a spherical environment map.
+        /// @param glossy The scenery uses the three-stage gloss program.
+        /// @return Whether the ray pass should supply diffuse illumination.
+        bool ApplyOpaque(const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, bool sphere, bool glossy) noexcept;
         /// @param lights Shader slots at the first-person boundary.
         void Illuminate(LightSet& lights);
         /// @param registers State of the texture units and input streams.
@@ -66,13 +73,21 @@ namespace graphics::raster
             Vector Sun;                  ///< Light direction in view space.
             Vector Sunlight;             ///< Colour and intensity.
             Vector Smoke;                ///< Intersection range, opacity and original alpha reference.
+            Vector Material;             ///< Relight, retain the environment map and preserve albedo alpha.
         };
+
+        /// @param draw Command whose game fragment shader is to be replaced.
+        /// @param replacement Loaded material program.
+        void Bind(runner::render::DrawCall& draw, runner::render::ShaderHandle replacement) noexcept;
 
         const bjit::guest::Machine& machine;        ///< Owner of original texture memory.
         const runner::nv2a::TextureCache& cache;    ///< Content identities.
         std::unique_ptr<ParticleLighting> emitters; ///< Only allocated while collecting local lights.
         std::filesystem::path directory;            ///< Packaged material programs.
         runner::render::Renderer& renderer;         ///< Shader owner.
+        runner::render::ShaderHandle model;         ///< Opaque model material.
+        runner::render::ShaderHandle scenery;       ///< Baked and glossy world material.
+        bool opaque = false;                        ///< This frame has a ray receiver and an active material override.
         runner::render::ShaderHandle water;         ///< Water and wave replacement.
         runner::render::ShaderHandle glass;         ///< Reflective window material.
         runner::render::ShaderHandle particle;      ///< Depth-faded smoke.
