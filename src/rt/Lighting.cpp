@@ -32,6 +32,7 @@ namespace graphics::rt
             UInt4 Volume;                       ///< Dimensions and history for the scattering integral.
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
             UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
+            Vector Filter;                      ///< Diffuse age limits, bounce reach and reuse switch.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
         };
 
@@ -58,6 +59,7 @@ namespace graphics::rt
         Vector Minimum = {};                     ///< Prior lower extent of animated geometry and presence flag.
         Vector Maximum = {};                     ///< Prior upper extent of animated geometry.
         scene::Camera Camera = {};               ///< View at last integration.
+        Vector Filter = {};                      ///< Settings used to accumulate diffuse light.
         std::uint64_t Last = UINT64_MAX;         ///< Last submitted frame.
         std::uint64_t Revision = 0;              ///< Streamed geometry generation.
         VkSampleCountFlagBits Samples = {};      ///< Underlying raster coverage.
@@ -70,15 +72,17 @@ namespace graphics::rt
         /// @param commands Queue initializing the resources.
         /// @param full Destination size.
         /// @param stride Width of a sampling cell.
+        /// @param history Retain the previous signal and guide for reprojection.
         /// @param mixed Integrate indirect light separately from direct shadows.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool mixed) :
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed) :
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
             std::array<VkImageMemoryBarrier, 5> barriers = {};
             unsigned count = 0;
-            const std::array images = { &Light[0], &Light[1], &Guide[0], &Guide[1], &Direct };
-            for (auto* image : std::span(images).first(mixed ? 5 : 4))
+            const std::array images = { &Light[0], &Guide[0], &Light[1], &Guide[1], &Direct };
+            const unsigned pairs = history ? 2 : 1;
+            for (auto* image : std::span(images).first(2 * pairs + unsigned(mixed)))
             {
                 image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
@@ -102,6 +106,9 @@ namespace graphics::rt
         }
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
         parameters.Air = { options.Volume, options.Shafts, actors.Wind, 0 };
+        const bool cache = options.Tracing != Mode::Full;
+        const bool diffuse = options.DenoiseGI();
+        parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };
         changes.clear();
         for (unsigned i = 0; i < 2; ++i)
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
@@ -109,29 +116,31 @@ namespace graphics::rt
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const LightField* previous = nullptr;
-        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool mixed = false)
+        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool history, bool mixed = false)
         {
             if (!mode)
             {
                 field.reset();
                 return;
             }
-            if (!field || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride, mixed);
+            if (!field || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed);
             auto& t = *field;
             mode |= options.Quality << 4;
             grid = t.Grid;
-            if (t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && sun.SameSource(t.Sky))
+            const Vector filter = &field == &surface && options.Indirect ? parameters.Filter : Vector{};
+            if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && t.Camera.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
                 grid[3] = 1;
             }
+            t.Filter = filter;
             t.Mode = mode;
         };
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Shadows && options.Indirect);
-        prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume);
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
+        prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume, cache);
         if (air && options.Shafts && air->BeamRevision != data.Revision)
         {
             std::vector<scene::Fixture> strips;
@@ -204,8 +213,9 @@ namespace graphics::rt
             };
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
-            dispatch(trace, { .Previous = &t.Guide[i ^ 1], .History = &t.Light[i ^ 1], .Output = signal, .Second = &t.Guide[i], .Direct = direct });
-            if (options.Indirect && trace != Stage::Scattering)
+            const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
+            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Direct = direct });
+            if (diffuse && trace != Stage::Scattering)
             {
                 // Reprojection has consumed both old images. Only this frame's
                 // unfiltered light and guide survive into the next frame.
@@ -220,7 +230,8 @@ namespace graphics::rt
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
                 pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
             }
-            t.Index ^= 1;
+            if (history)
+                t.Index ^= 1;
             t.Camera = camera;
             t.Last = info.Frame;
             t.Revision = data.Revision;
@@ -240,7 +251,7 @@ namespace graphics::rt
         if (!frame.Air)
             return;
         const auto& field = *frame.Air;
-        const auto index = field.Index ^ 1;
+        const auto index = field.Light[1].Handle ? field.Index ^ 1 : 0;
         const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
         pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &field.Guide[index], .Signal = &field.Light[index], .Mask = mask }));
     }

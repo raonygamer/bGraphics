@@ -45,6 +45,6 @@ void main(uint3 id : SV_DispatchThreadID)
     const float2 history = earlier(surface.Position);
     const uint rays = history.y > 0 ? s_Rays : s_FirstRays;
     const float open = openShare(surface.Position, surface.Normal, surface.Depth, id.xy, (Sequence.x % 1024) * s_FirstRays, rays);
-    const float frames = min(history.y + 1, s_LongestHistory);
+    const float frames = min(history.y + 1, min(s_LongestHistory, float(Sequence.w)));
     Refined[id.xy] = float4(lerp(history.x, open, history.y > 0 ? 1 / frames : 1), surface.Depth, frames, 1);
 }

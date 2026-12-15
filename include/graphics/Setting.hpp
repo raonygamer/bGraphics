@@ -48,11 +48,20 @@ namespace graphics
         DebugView,               ///< Diagnostic display.
         Strength,                ///< Occlusion contrast.
         Radius,                  ///< Search radius in metres.
-        TracingMode,             ///< Level-only, full or cached hemisphere tracing.
+        TracingMode,             ///< Geometry and reuse policy.
         RayShadows,              ///< Direct light visibility.
         Indirect,                ///< Diffuse interreflection.
         RayShafts,               ///< Directional scattering through visibility rays.
         Volumetric,              ///< Single scattering through the world.
+        HemisphereRays,          ///< Occlusion queries per sample.
+        BounceDistance,          ///< Reach of indirect illumination.
+        SVGF,                    ///< Variance-guided reconstruction.
+        FilterAO,                ///< Denoise ambient occlusion.
+        AOPasses,                ///< Spatial filter iteration count.
+        AOHistory,               ///< Maximum occlusion history.
+        FilterGI,                ///< Denoise diffuse light.
+        GIHistory,               ///< Maximum diffuse history.
+        MovingHistory,           ///< Diffuse history during motion.
         Upscaler,                ///< Temporal provider.
         UpscaleQuality,          ///< Rendering ratio.
         Sharpness,               ///< RCAS intensity.

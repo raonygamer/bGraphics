@@ -194,5 +194,22 @@ int main()
         if (!options.NeedsActors() || !options.Active() || options.Lighting())
             return 11;
     }
+    options = { .Enabled = true, .Tracing = graphics::rt::Mode::Cached, .Indirect = true };
+    if (!options.DenoiseAO() || !options.DenoiseGI())
+        return 26;
+    options.Occlusion = false;
+    if (!options.NeedsActors() || options.DenoiseAO() || !options.DenoiseGI())
+        return 27;
+    options.SVGF = false;
+    if (options.DenoiseAO() || options.DenoiseGI() || !options.Lighting())
+        return 28;
+    options.SVGF = options.Occlusion = true;
+    options.FilterGI = false;
+    if (!options.DenoiseAO() || options.DenoiseGI())
+        return 29;
+    options.FilterAO = false;
+    options.FilterGI = true;
+    if (options.DenoiseAO() || !options.DenoiseGI())
+        return 30;
     return 0;
 }

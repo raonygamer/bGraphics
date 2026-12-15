@@ -6,7 +6,6 @@ Texture2D<float2> History : register(t6);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Integrated : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Accumulated : register(u1);
 
-static const float s_LongestHistory = 32;
 static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
 static const float s_MomentBlend = 0.2;
 
@@ -68,7 +67,7 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         history /= found;
         moments /= found;
-        frames = min(frames / found + 1, s_LongestHistory);
+        frames = min(frames / found + 1, float(Sequence.w));
     }
     else
         frames = 1;

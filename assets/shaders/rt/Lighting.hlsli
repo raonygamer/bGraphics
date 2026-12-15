@@ -16,6 +16,7 @@ cbuffer Illumination : register(b2)
     uint4 VolumeGrid;
     uint4 Trace;
     uint4 Air;
+    float4 Filter; // history at rest, history in motion, bounce reach, reuse permission
     uint4 Counts;
 };
 

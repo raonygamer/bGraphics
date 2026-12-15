@@ -96,6 +96,13 @@ namespace graphics::rt
             images[i] = { .imageView = views[i]->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
             bind(6 + i, i < 5 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &images[i];
         }
+        // Raw lighting has no previous frame. The shader skips reprojection
+        // but its two declared sample bindings still need valid views.
+        if ((stage == Stage::Irradiance || stage == Stage::Scattering) && !inputs.Previous)
+        {
+            bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
+            bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
+        }
         VkDescriptorImageInfo resolvedLight = {};
         if (inputs.Direct)
         {

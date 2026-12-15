@@ -12,12 +12,12 @@ namespace graphics::rt
         Occlusion  ///< Show the filtered visibility.
     };
 
-    /// Policy for geometry outside the streamed level.
+    /// Reuse policy for world lighting and ambient visibility.
     enum class Mode : std::uint32_t
     {
-        Static, ///< Original level-only tracing.
-        Full,   ///< Trace the level and visible actors together.
-        Cached  ///< Reuse visibility away from moving geometry.
+        Static, ///< Level-only ambient visibility with live lighting.
+        Full,   ///< Repeat ray queries even after convergence.
+        Cached  ///< Reuse valid lighting and ambient visibility with live geometry.
     };
 
     /// Parameters copied into each world marker on the title thread.
@@ -36,6 +36,28 @@ namespace graphics::rt
         bool Indirect = false; ///< Gather light bounced off nearby surfaces.
         bool Shafts = false;   ///< Trace directional beams.
         bool Volume = false;   ///< Integrate scattering through lit air.
+
+        std::uint32_t Rays = 0;           ///< Hemisphere samples per receiver, zero for the preset.
+        float Reach = 8.f;                ///< Maximum distance to a diffuse bounce in metres.
+        bool SVGF = true;                 ///< Allow variance-guided filtering.
+        bool FilterAO = true;             ///< Apply the occlusion filter when permitted.
+        bool FilterGI = true;             ///< Apply the diffuse filter when permitted.
+        std::uint32_t Passes = 0;         ///< Occlusion wavelet passes, zero for the preset.
+        std::uint32_t AOHistory = 32;     ///< Maximum effective age of an occlusion sample.
+        std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
+        std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
+
+        /// @return Whether visibility needs temporal and spatial passes.
+        bool DenoiseAO() const noexcept
+        {
+            return Enabled && Occlusion && SVGF && FilterAO;
+        }
+
+        /// @return Whether to separate direct light from filtered diffuse illumination.
+        bool DenoiseGI() const noexcept
+        {
+            return Lighting() && Indirect && SVGF && FilterGI;
+        }
 
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept

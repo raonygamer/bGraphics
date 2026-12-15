@@ -31,7 +31,7 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
     // A cell spanning multiple pixels would correlate their noise. Close
     // surfaces accumulate independent rays until the filtered signal settles.
     const float width = min(0.025, Settings.x * 0.032);
-    if (2 * depth * Size.z < width * Viewport.y * abs(ProjectionXY.y))
+    if (2 * depth * Size.z < width * Viewport.w * abs(ProjectionXY.y))
         return openShare(position, normal, depth, seed, first, rays);
     uint2 key = surfaceKey(origin + (noise - normal * dot(normal, noise)) * width, normal, width);
     uint before;
@@ -39,7 +39,7 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
     uint tally = (before & 0xfffff000) == key.y ? before & 4095 : 0;
     uint count = tally >> 6;
     uint open = tally & 63;
-    if (count < 60)
+    if (count < 60 && count + rays <= 63)
     {
         open += uint(round(openShare(position, normal, depth, key, count, rays) * rays));
         count += rays;

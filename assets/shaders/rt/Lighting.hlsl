@@ -15,8 +15,6 @@ Texture2D<float4> History : register(t6);
 #endif
 
 static const float s_Horizon = 180;
-static const float s_Reach = 8;
-static const float s_MovingSamples = 12;
 
 bool visible(float3 origin, float3 direction, float distance)
 {
@@ -155,7 +153,7 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
 
 float3 bounce(float3 origin, float3 direction, uint seed)
 {
-    RayDesc ray = { origin, .002, direction, direction.y > 0 ? s_Horizon : s_Reach };
+    RayDesc ray = { origin, .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     while (query.Proceed())
@@ -170,7 +168,7 @@ float3 bounce(float3 origin, float3 direction, uint seed)
         return Tint.rgb * (Tint.w * (.25 + .5 * direction.y));
     }
 
-    if (query.CommittedRayT() > s_Reach)
+    if (query.CommittedRayT() > Filter.z)
         return 0;
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
@@ -449,14 +447,14 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, out float visibility, out float3 direct)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, out float visibility, out float3 direct)
 {
     direct = 0;
     float3 gain = 0;
     visibility = 1;
     const float fade = 1 - smoothstep(80, 140, depth);
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
-    if (Trace.x)
+    if (traceDirect)
     {
         if (!visible(origin, Sun.xyz, s_Horizon))
             visibility -= Tint.w * .68 * fade;
@@ -569,8 +567,8 @@ void main(uint3 id : SV_DispatchThreadID)
     float trust;
     const float3 normal = normalize(worldDirection(surfaceNormal(pixel, 0, viewRay(pixel) * depth, trust)));
     const float3 start = cameraPosition() + ray * depth;
-    const float reach = Trace.y ? s_Reach : .04;
-    const float limit = Trace.y ? 32 : 1;
+    const float reach = Trace.y ? Filter.z : .04;
+    const float limit = Trace.y ? max(1, Filter.x) : 1;
 #endif
     const float3 position = cameraPosition() + ray * depth;
     bool stationary;
@@ -583,11 +581,12 @@ void main(uint3 id : SV_DispatchThreadID)
     bool dirty = false, reset = false, bounceDirty = false;
     // A shifted sample always retraces direct visibility and already has
     // a short diffuse history. Only stationary cells can reuse actor shadows.
-    const bool reusable = stationary && old.w >= min(s_MovingSamples, limit);
+    const bool cache = Filter.w != 0;
+    const bool reusable = cache && stationary && old.w > 0;
     if (reusable || (limit > 1 && old.w > 2))
         changes(start, position, reach, dirty, reset, bounceDirty);
     bool motion = false;
-    if (reusable)
+    if (reusable || (stationary && limit > 1 && old.w >= Filter.y))
         motion = moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh);
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
@@ -597,14 +596,14 @@ void main(uint3 id : SV_DispatchThreadID)
     const bool bounceChanged = Trace.y && (queued || bounceDirty);
     dirty = (Trace.x || reset) && dirty;
     refresh = refresh || (bounceChanged && ((phase + Trace.w) & 3u) == 0);
-    if (bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
+    if (reusable && bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
         Light[id.xy] = float4(old.rgb, -old.w);
         return;
     }
 #endif
-    const bool settled = stationary && !motion && !refresh && old.w >= limit;
+    const bool settled = reusable && !motion && !refresh && old.w >= limit;
     if (settled && !dirty)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
@@ -619,13 +618,27 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     if (reset)
         old.w = min(old.w, 2);
-    const float count = min(old.w + 1, stationary && !motion ? limit : min(s_MovingSamples, limit));
+    const float count = min(old.w + 1, stationary && !motion ? limit : min(Filter.y, limit));
     float visibility;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp
     // terminator. Retain a diffuse response until both tangents are known.
-    const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct) * lerp(.25, 1, trust);
+#ifdef MIXED
+    // The direct image stays in place. An unchanged receiver can keep its
+    // shadow rays even while the diffuse estimate gathers more samples.
+    const bool traceDirect = !reusable || dirty || motion || refresh;
+#else
+    const bool traceDirect = Trace.x != 0;
+#endif
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, visibility, direct) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
+    if (Trace.y && !Filter.x)
+    {
+        // Without SVGF the composite consumes this result directly.
+        Guide[id.xy] = float4(packNormal(normal), visibility, depth);
+        Light[id.xy] = float4(min(direct + sample, 4), visibility);
+        return;
+    }
     // Keep the unfiltered bounce and its second luminance moment across frames.
     // Direct-only frames use the same guide channel for solar visibility.
     const float luminance = brightness(sample);
@@ -633,7 +646,8 @@ void main(uint3 id : SV_DispatchThreadID)
     Guide[id.xy] = float4(packNormal(normal), statistic, depth);
     Light[id.xy] = float4(Trace.y ? lerp(old.xyz, sample, rcp(count)) : min(direct, 4), count);
 #ifdef MIXED
-    Direct[id.xy] = float4(direct, visibility);
+    if (traceDirect)
+        Direct[id.xy] = float4(direct, visibility);
 #endif
 #endif
 }

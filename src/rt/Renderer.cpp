@@ -74,7 +74,8 @@ namespace graphics::rt
         /// @param commands Command buffer for initial transitions.
         /// @param full Dimensions of the destination.
         /// @param divisor Sampling interval.
-        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor) :
+        /// @param filter Allocate history, moments and wavelet storage.
+        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor, bool filter) :
             Full(full),
             Divisor(divisor),
             Size{ (full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor }
@@ -86,16 +87,20 @@ namespace graphics::rt
                 image.Create(device, size, format);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = Access, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image.Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             };
-            for (unsigned i = 0; i < 2; ++i)
+            for (unsigned i = 0; i < (filter ? 2u : 1u); ++i)
             {
                 make(Guides[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
-                make(Moments[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
-                make(Work[i], Size, VK_FORMAT_R16G16_SFLOAT);
+                if (filter)
+                {
+                    make(Moments[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
+                    make(Work[i], Size, VK_FORMAT_R16G16_SFLOAT);
+                }
                 if (divisor > 1)
                     make(Refined[i], full, VK_FORMAT_R16G16B16A16_SFLOAT);
             }
             make(Noisy, Size, VK_FORMAT_R16G16_SFLOAT);
-            make(History, Size, VK_FORMAT_R16G16_SFLOAT);
+            if (filter)
+                make(History, Size, VK_FORMAT_R16G16_SFLOAT);
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, Readers, 0, 0, nullptr, 0, nullptr, count, barriers.data());
         }
     };
@@ -178,7 +183,7 @@ namespace graphics::rt
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
         if (options.Tracing != Mode::Cached)
             cacheFailed = false;
-        bool cached = mask && options.Occlusion && options.Tracing == Mode::Cached && !cacheFailed;
+        bool cached = mask && options.DenoiseAO() && options.View != Debug::Geometry && options.View != Debug::Alignment && options.Tracing == Mode::Cached && !cacheFailed;
         if (options.NeedsActors())
         {
             auto original = camera;
@@ -251,18 +256,24 @@ namespace graphics::rt
         }
         if (options.Tracing == Mode::Static)
             frame.Combined = VK_NULL_HANDLE;
-        const auto preset = Presets[options.Quality];
+        const bool filter = options.DenoiseAO();
+        auto preset = Presets[options.Quality];
+        if (options.Passes)
+            preset.Steps = options.Passes;
+        if (options.Rays)
+            preset.Rays = options.Rays;
         const bool half = preset.Divisor > 1;
-        if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor)
-            targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor);
+        if (!targets || targets->Full.width != full.width || targets->Full.height != full.height || targets->Divisor != preset.Divisor || bool(targets->History.Handle) != filter)
+            targets = std::make_shared<Signals>(device, pass.Commands, full, preset.Divisor, filter);
         else
             Synchronize(pass.Commands);
         frame.Targets = targets;
         auto& t = *targets;
-        const bool valid = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
+        const bool valid = filter && t.Parameters.Rays == options.Rays && t.Parameters.Passes == options.Passes && t.Parameters.AOHistory == options.AOHistory &&
+                           t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
                            t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && t.Previous.Depth == camera.Depth;
         const auto& previous = valid ? t.Previous : camera;
-        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached } };
+        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {
@@ -277,26 +288,34 @@ namespace graphics::rt
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
         dispatch(mask ? Stage::GuidesMasked : Stage::Guides, { .Output = guides, .Mask = mask });
-        // The last wavelet result survives until the variance pass reuses the work images.
-        const auto* filtered = &t.Work[preset.Steps % 2];
-        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .History = filtered, .Moments = &t.Moments[index ^ 1], .Output = &t.Noisy, .Mask = cached ? mask : VK_NULL_HANDLE });
-        dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
-        dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
-        auto* input = &t.Work[1];
-        for (std::uint32_t step = 0; step < preset.Steps; ++step)
+        // Unfiltered draws never read history. Supply the current read-only
+        // guide for the statically declared sampled bindings in that variant.
+        const auto* prior = filter ? &t.Guides[index ^ 1] : guides;
+        const auto* statistics = filter ? &t.Moments[index ^ 1] : guides;
+        const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
+        dispatch(cached ? Stage::Cached : Stage::Occlusion, { .Guides = guides, .Previous = prior, .History = filter ? last : guides, .Moments = statistics, .Output = &t.Noisy, .Mask = cached ? mask : VK_NULL_HANDLE });
+        auto* input = &t.Noisy;
+        if (filter)
         {
-            auto* output = &t.History;
-            if (step)
-                output = input == &t.Work[0] ? &t.Work[1] : &t.Work[0];
-            dispatch(Stage::Wavelet, { .Guides = guides, .Signal = input, .Moments = moments, .Output = output }, step);
-            input = output;
+            dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments });
+            dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
+            input = &t.Work[1];
+            for (std::uint32_t step = 0; step < preset.Steps; ++step)
+            {
+                auto* output = &t.History;
+                if (step)
+                    output = input == &t.Work[0] ? &t.Work[1] : &t.Work[0];
+                dispatch(Stage::Wavelet, { .Guides = guides, .Signal = input, .Moments = moments, .Output = output }, step);
+                input = output;
+            }
         }
         if (half)
-            dispatch(mask ? Stage::RefineMasked : Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index], .Mask = mask });
+            dispatch(mask ? Stage::RefineMasked : Stage::Refine, { .Guides = guides, .Signal = input, .History = filter ? &t.Refined[index ^ 1] : guides, .Output = &t.Refined[index], .Mask = mask });
         const auto composite = mask ? Stage::Masked : Stage::Composite;
         pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
         DrawAir(pass, frame, mask);
-        t.Index ^= 1;
+        if (filter)
+            t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;
         t.Previous = camera;

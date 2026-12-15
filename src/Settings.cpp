@@ -28,13 +28,21 @@ namespace graphics
             return counts;
         }
 
+        /// @param messages Translation source retained by the settings owner.
         /// @param counts Supported sample counts.
         /// @param limit Hardware filtering limit.
         /// @param supported Whether BC7 is available.
         /// @return Root settings followed by each subpage and its controls.
-        std::vector<foundry::ui::options::ModSetting> Definitions(std::span<const std::uint8_t> counts, float limit, bool supported)
+        std::vector<foundry::ui::options::ModSetting> Definitions(foundry::I18n::Source* messages, std::span<const std::uint8_t> counts, float limit, bool supported)
         {
             using Row = foundry::ui::options::ModSetting;
+            const bool translated = messages && messages->Asset("assets/translations/menu.json");
+            if (!translated)
+                foundry::Logger::Warn("menu: translations unavailable, using English");
+            const auto label = [translated](const char* key, const char* fallback)
+            {
+                return translated ? key : fallback;
+            };
             std::vector<std::string> levels = { "OFF" };
             for (const auto count : counts.subspan(1))
                 levels.push_back(std::to_string(count) + "X");
@@ -42,87 +50,96 @@ namespace graphics
             for (unsigned ratio = 2; ratio <= 16 && ratio <= limit; ratio *= 2)
                 filters.push_back(std::to_string(ratio) + "X");
             return {
-                Row::Choice("msaa", "MSAA", std::move(levels)),
-                Row::Toggle("smaa", "SMAA"),
-                Row::Toggle("aa_ui", "AA UI"),
-                Row::Choice("draw_distance", "DRAW DISTANCE", { "GAME DEFAULT", "2X", "4X", "8X", "12X", "16X" }),
-                Row::Choice("anisotropy", "ANISOTROPIC FILTERING", std::move(filters)),
-                Row::Toggle("reload_blur", "RELOAD BLUR", true),
-                Row::Toggle("lightmaps", "LIGHTMAPS", true),
-                Row::Toggle("lightshafts", "LIGHTSHAFTS", true),
+                Row::Choice("msaa", label("bgraphics/msaa", "MSAA"), std::move(levels)),
+                Row::Toggle("smaa", label("bgraphics/smaa", "SMAA")),
+                Row::Toggle("aa_ui", label("bgraphics/aa_ui", "AA UI")),
+                Row::Choice("draw_distance", label("bgraphics/draw_distance", "DRAW DISTANCE"), { "GAME DEFAULT", "2X", "4X", "8X", "12X", "16X" }),
+                Row::Choice("anisotropy", label("bgraphics/anisotropic_filtering", "ANISOTROPIC FILTERING"), std::move(filters)),
+                Row::Toggle("reload_blur", label("bgraphics/reload_blur", "RELOAD BLUR"), true),
+                Row::Toggle("lightmaps", label("bgraphics/lightmaps", "LIGHTMAPS"), true),
+                Row::Toggle("lightshafts", label("bgraphics/lightshafts", "LIGHTSHAFTS"), true),
                 Row::Toggle("lightmaps_with_rt", ""),
                 Row::Toggle("lightshafts_with_rt_shafts", ""),
-                Row::Status("progress", "STATE"),
-                Row::Action("generate", "GENERATE"),
-                Row::Action("stop", "STOP"),
-                Row::Action("clear", "DELETE CACHE"),
-                Row::Toggle("use_hd", "USE UPSCALED TEXTURES", true),
-                Row::Action("defaults", "RESTORE DEFAULTS"),
-                Row::Tab("network", "NETWORK"),
-                Row::Choice("scale", "SCALE", { "2X", "3X", "4X" }, 2),
-                Row::Choice("model", "MODEL", { "GENERAL", "ANIME", "FAST" }),
-                Row::Toggle("augment", "EXTRA PASSES"),
-                Row::Tab("fidelity", "FIDELITY"),
-                Row::Range("colour", "COLOUR MERGE", 75, 0, 100, 5, "%"),
-                Row::Range("passes", "COLOUR PASSES", 2, 1, 5),
-                Row::Range("mask", "REFLECTION MERGE", 100, 0, 100, 5, "%"),
-                Row::Range("mask_passes", "REFLECTION PASSES", 3, 1, 5),
-                Row::Range("alpha", "OTHER ALPHA MERGE", 0, 0, 100, 5, "%"),
-                Row::Tab("cache", "CACHE"),
-                Row::Choice("format", "FORMAT", { "BC7", "LOSSLESS" }, supported ? 0 : 1),
-                Row::Choice("compression", "BC7 QUALITY", { "FAST", "NORMAL", "BEST" }, 1),
-                Row::Toggle("full_mips", "MIPS"),
-                Row::Tab("performance", "PERFORMANCE"),
-                Row::Choice("device", "GPU", { "AUTO", "FIRST", "SECOND", "THIRD" }),
-                Row::Choice("load", "GPU USE", { "BACKGROUND", "FULL" }),
-                Row::Range("rest", "BACKGROUND REST", 100, 0, 400, 25, "%"),
-                Row::Choice("tile", "TILE SIZE", { "AUTO", "32", "64", "100", "200" }),
-                Row::Choice("threads", "COMPRESSION THREADS", { "AUTO", "1", "2", "4", "8" }),
-                Row::Toggle("rt_enabled", "RAY TRACING"),
-                Row::Choice("rt_quality", "QUALITY", { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
-                Row::Toggle("rt_ambient_occlusion", "AMBIENT OCCLUSION", true),
-                Row::Choice("rt_debug_view", "DEBUG VIEW", { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
-                Row::Choice("rt_occlusion_strength", "STRENGTH", { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
-                Row::Choice("rt_occlusion_radius", "RADIUS", { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
-                Row::Choice("rt_trace_mode", "TRACING", { "LEVEL", "FULL", "CACHED" }),
-                Row::Toggle("rt_shadows", "SHADOWS"),
-                Row::Toggle("rt_global_illumination", "GLOBAL ILLUMINATION"),
-                Row::Toggle("rt_light_shafts", "LIGHT SHAFTS"),
-                Row::Toggle("rt_volumetric_lighting", "VOLUMETRIC LIGHTING"),
-                Row::Choice("upscalers_upscaler", "UPSCALER", { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
-                Row::Choice("upscalers_quality", "QUALITY", { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
-                Row::Choice("upscalers_sharpness", "SHARPNESS", { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
-                Row::Choice("ambient_occlusion", "AMBIENT OCCLUSION", { "OFF", "SSAO", "GTAO" }),
-                Row::Range("ao_strength", "AO STRENGTH", 100, 0, 200, 10, "%"),
-                Row::Range("ao_radius", "AO RADIUS", 100, 25, 300, 25, "%"),
-                Row::Toggle("upscalers_frame_generation", "FRAME GEN."),
-                Row::Toggle("shaders", "SHADERS", true),
-                Row::Choice("shader_preset", "RENDERING PRESET", { "CUSTOM", "SHADERS", "HYBRID", "NATIVE" }),
-                Row::Range("shader_saturation", "SHADER SATURATION", 100, 0, 200, 5, "%"),
-                Row::Range("shader_shadows", "SHADOW STRENGTH", 100, 0, 200, 10, "%"),
-                Row::Range("shader_reflections", "SCREEN-SPACE REFLECTIONS", 100, 0, 200, 10, "%"),
-                Row::Range("shader_bounce", "SCREEN-SPACE COLOR BOUNCE", 100, 0, 200, 10, "%"),
-                Row::Range("shader_lights", "LOCAL LIGHTING", 100, 0, 200, 10, "%"),
-                Row::Range("shader_fog", "LOCAL LIGHT FOG", 100, 0, 200, 10, "%"),
-                Row::Range("shader_shafts", "VOLUMETRIC BRIGHTNESS", 100, 0, 200, 10, "%"),
-                Row::Range("shader_resolution", "SHADOW RESOLUTION", 2048, 512, 4096, 512, " PX"),
-                Row::Range("shader_softness", "SHADOW SOFTNESS", 2, 0, 4, 1, " TEXELS"),
-                Row::Range("shader_range", "SHADOW DISTANCE", 96, 24, 192, 12, " M"),
-                Row::Range("shader_coverage", "FOLIAGE ALPHA CUTOFF", 35, 5, 90, 5, "%"),
-                Row::Toggle("shader_smooth", "VOLUMETRIC SMOOTHING", true),
-                Row::Range("shader_steps", "VOLUMETRIC STEPS", 32, 8, 96, 8, ""),
-                Row::Range("shader_density", "VOLUMETRIC DENSITY", 100, 0, 200, 10, "%"),
-                Row::Range("shader_extent", "VOLUMETRIC DISTANCE", 100, 20, 200, 10, " M"),
-                Row::Range("shader_march", "REFLECTION STEPS", 24, 8, 96, 8, ""),
-                Row::Range("shader_reach", "REFLECTION DISTANCE", 8, 2, 40, 2, " M"),
-                Row::Range("shader_spread", "COLOR BOUNCE RADIUS", 3, 1, 10, 1, " M"),
-                Row::Range("shader_samples", "COLOR BOUNCE SAMPLES", 8, 4, 32, 4, ""),
-                Row::Range("water_waves", "WATER WAVE STRENGTH", 100, 0, 200, 10, "%"),
-                Row::Range("water_speed", "WATER WAVE SPEED", 100, 0, 200, 10, "%"),
-                Row::Range("water_scale", "WATER WAVE SCALE", 100, 25, 400, 25, "%"),
-                Row::Range("water_reflections", "WATER REFLECTION STRENGTH", 100, 0, 200, 10, "%"),
-                Row::Range("particle_fade", "SMOKE / FOG INTERSECTION FADE", 100, 0, 500, 25, " CM"),
-                Row::Range("particle_opacity", "SMOKE / FOG OPACITY", 75, 0, 100, 5, "%"),
+                Row::Status("progress", label("bgraphics/progress", "STATE")),
+                Row::Action("generate", label("bgraphics/generate", "GENERATE")),
+                Row::Action("stop", label("bgraphics/stop", "STOP")),
+                Row::Action("clear", label("bgraphics/clear", "DELETE CACHE")),
+                Row::Toggle("use_hd", label("bgraphics/use_hd", "USE UPSCALED TEXTURES"), true),
+                Row::Action("defaults", label("bgraphics/defaults", "RESTORE DEFAULTS")),
+                Row::Tab("network", label("bgraphics/network", "NETWORK")),
+                Row::Choice("scale", label("bgraphics/scale", "SCALE"), { "2X", "3X", "4X" }, 2),
+                Row::Choice("model", label("bgraphics/model", "MODEL"), { "GENERAL", "ANIME", "FAST" }),
+                Row::Toggle("augment", label("bgraphics/augment", "EXTRA PASSES")),
+                Row::Tab("fidelity", label("bgraphics/fidelity", "FIDELITY")),
+                Row::Range("colour", label("bgraphics/colour", "COLOUR MERGE"), 75, 0, 100, 5, "%"),
+                Row::Range("passes", label("bgraphics/passes", "COLOUR PASSES"), 2, 1, 5),
+                Row::Range("mask", label("bgraphics/mask", "REFLECTION MERGE"), 100, 0, 100, 5, "%"),
+                Row::Range("mask_passes", label("bgraphics/mask_passes", "REFLECTION PASSES"), 3, 1, 5),
+                Row::Range("alpha", label("bgraphics/alpha", "OTHER ALPHA MERGE"), 0, 0, 100, 5, "%"),
+                Row::Tab("cache", label("bgraphics/cache", "CACHE")),
+                Row::Choice("format", label("bgraphics/format", "FORMAT"), { "BC7", "LOSSLESS" }, supported ? 0 : 1),
+                Row::Choice("compression", label("bgraphics/compression", "BC7 QUALITY"), { "FAST", "NORMAL", "BEST" }, 1),
+                Row::Toggle("full_mips", label("bgraphics/full_mips", "MIPS")),
+                Row::Tab("performance", label("bgraphics/performance", "PERFORMANCE")),
+                Row::Choice("device", label("bgraphics/device", "GPU"), { "AUTO", "FIRST", "SECOND", "THIRD" }),
+                Row::Choice("load", label("bgraphics/load", "GPU USE"), { "BACKGROUND", "FULL" }),
+                Row::Range("rest", label("bgraphics/rest", "BACKGROUND REST"), 100, 0, 400, 25, "%"),
+                Row::Choice("tile", label("bgraphics/tile", "TILE SIZE"), { "AUTO", "32", "64", "100", "200" }),
+                Row::Choice("threads", label("bgraphics/threads", "COMPRESSION THREADS"), { "AUTO", "1", "2", "4", "8" }),
+                Row::Toggle("rt_enabled", label("bgraphics/ray_tracing", "RAY TRACING")),
+                Row::Choice("rt_quality", label("bgraphics/quality", "QUALITY"), { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
+                Row::Toggle("rt_ambient_occlusion", label("bgraphics/rt_ambient_occlusion", "AMBIENT OCCLUSION"), true),
+                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION" }),
+                Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
+                Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
+                Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
+                Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
+                Row::Toggle("rt_global_illumination", label("bgraphics/rt_global_illumination", "GLOBAL ILLUMINATION")),
+                Row::Toggle("rt_light_shafts", label("bgraphics/rt_light_shafts", "LIGHT SHAFTS")),
+                Row::Toggle("rt_volumetric_lighting", label("bgraphics/rt_volumetric_lighting", "VOLUMETRIC LIGHTING")),
+                Row::Choice("rt_ao_rays", label("bgraphics/rt_ao_rays", "RAYS PER SAMPLE"), { "AUTO", "1", "2", "3", "4", "5", "6", "7", "8" }),
+                Row::Range("rt_bounce_distance", label("bgraphics/rt_bounce_distance", "BOUNCE DISTANCE"), 8, 2, 20, 2, " M"),
+                Row::Toggle("rt_svgf", label("bgraphics/rt_svgf", "SVGF"), true),
+                Row::Toggle("rt_filter_ao", label("bgraphics/rt_filter_ao", "AO FILTER"), true),
+                Row::Choice("rt_ao_passes", label("bgraphics/rt_ao_passes", "AO PASSES"), { "AUTO", "1", "2", "3", "4", "5" }),
+                Row::Range("rt_ao_history", label("bgraphics/rt_ao_history", "AO HISTORY"), 32, 4, 32, 4, " FRAMES"),
+                Row::Toggle("rt_filter_gi", label("bgraphics/rt_filter_gi", "GI FILTER"), true),
+                Row::Range("rt_gi_history", label("bgraphics/rt_gi_history", "GI HISTORY"), 32, 4, 64, 4, " FRAMES"),
+                Row::Range("rt_moving_history", label("bgraphics/rt_moving_history", "GI IN MOTION"), 12, 2, 24, 2, " FRAMES"),
+                Row::Choice("upscalers_upscaler", label("bgraphics/upscaler", "UPSCALER"), { "OFF", "AUTO", "FSR 3", "FSR 2", "FSR 4" }),
+                Row::Choice("upscalers_quality", label("bgraphics/upscalers_quality", "QUALITY"), { "RENDER SCALE", "NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF." }, 2),
+                Row::Choice("upscalers_sharpness", label("bgraphics/sharpness", "SHARPNESS"), { "OFF", "20%", "40%", "60%", "80%", "100%" }, 2),
+                Row::Choice("ambient_occlusion", label("bgraphics/ambient_occlusion", "AMBIENT OCCLUSION"), { "OFF", "SSAO", "GTAO" }),
+                Row::Range("ao_strength", label("bgraphics/ao_strength", "AO STRENGTH"), 100, 0, 200, 10, "%"),
+                Row::Range("ao_radius", label("bgraphics/ao_radius", "AO RADIUS"), 100, 25, 300, 25, "%"),
+                Row::Toggle("upscalers_frame_generation", label("bgraphics/frame_generation", "FRAME GEN.")),
+                Row::Toggle("shaders", label("bgraphics/shaders", "SHADERS"), true),
+                Row::Choice("shader_preset", label("bgraphics/rendering_preset", "RENDERING PRESET"), { "CUSTOM", "SHADERS", "HYBRID", "NATIVE" }),
+                Row::Range("shader_saturation", label("bgraphics/shader_saturation", "SHADER SATURATION"), 100, 0, 200, 5, "%"),
+                Row::Range("shader_shadows", label("bgraphics/shadow_strength", "SHADOW STRENGTH"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_reflections", label("bgraphics/screen_space_reflections", "SCREEN-SPACE REFLECTIONS"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_bounce", label("bgraphics/screen_space_color_bounce", "SCREEN-SPACE COLOR BOUNCE"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_lights", label("bgraphics/local_lighting", "LOCAL LIGHTING"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_fog", label("bgraphics/local_light_fog", "LOCAL LIGHT FOG"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_shafts", label("bgraphics/volumetric_brightness", "VOLUMETRIC BRIGHTNESS"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_resolution", label("bgraphics/shadow_resolution", "SHADOW RESOLUTION"), 2048, 512, 4096, 512, " PX"),
+                Row::Range("shader_softness", label("bgraphics/shadow_softness", "SHADOW SOFTNESS"), 2, 0, 4, 1, " TEXELS"),
+                Row::Range("shader_range", label("bgraphics/shadow_distance", "SHADOW DISTANCE"), 96, 24, 192, 12, " M"),
+                Row::Range("shader_coverage", label("bgraphics/foliage_alpha_cutoff", "FOLIAGE ALPHA CUTOFF"), 35, 5, 90, 5, "%"),
+                Row::Toggle("shader_smooth", label("bgraphics/volumetric_smoothing", "VOLUMETRIC SMOOTHING"), true),
+                Row::Range("shader_steps", label("bgraphics/volumetric_steps", "VOLUMETRIC STEPS"), 32, 8, 96, 8, ""),
+                Row::Range("shader_density", label("bgraphics/volumetric_density", "VOLUMETRIC DENSITY"), 100, 0, 200, 10, "%"),
+                Row::Range("shader_extent", label("bgraphics/volumetric_distance", "VOLUMETRIC DISTANCE"), 100, 20, 200, 10, " M"),
+                Row::Range("shader_march", label("bgraphics/reflection_steps", "REFLECTION STEPS"), 24, 8, 96, 8, ""),
+                Row::Range("shader_reach", label("bgraphics/reflection_distance", "REFLECTION DISTANCE"), 8, 2, 40, 2, " M"),
+                Row::Range("shader_spread", label("bgraphics/color_bounce_radius", "COLOR BOUNCE RADIUS"), 3, 1, 10, 1, " M"),
+                Row::Range("shader_samples", label("bgraphics/color_bounce_samples", "COLOR BOUNCE SAMPLES"), 8, 4, 32, 4, ""),
+                Row::Range("water_waves", label("bgraphics/water_wave_strength", "WATER WAVE STRENGTH"), 100, 0, 200, 10, "%"),
+                Row::Range("water_speed", label("bgraphics/water_wave_speed", "WATER WAVE SPEED"), 100, 0, 200, 10, "%"),
+                Row::Range("water_scale", label("bgraphics/water_wave_scale", "WATER WAVE SCALE"), 100, 25, 400, 25, "%"),
+                Row::Range("water_reflections", label("bgraphics/water_reflection_strength", "WATER REFLECTION STRENGTH"), 100, 0, 200, 10, "%"),
+                Row::Range("particle_fade", label("bgraphics/smoke_fog_intersection_fade", "SMOKE / FOG INTERSECTION FADE"), 100, 0, 500, 25, " CM"),
+                Row::Range("particle_opacity", label("bgraphics/smoke_fog_opacity", "SMOKE / FOG OPACITY"), 75, 0, 100, 5, "%"),
                 Row::Toggle("shader_saturation_enabled", "", true),
                 Row::Toggle("shader_shadows_enabled", "", true),
                 Row::Toggle("shader_reflections_enabled", "", true),
@@ -152,7 +169,7 @@ namespace graphics
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
         messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
-        page(context, Definitions(samples, maxFilter, supportsBC7), [this](std::size_t index)
+        page(context, Definitions(messages.get(), samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
         if (index == Occlusion && !page.IsEnabled(Occlusion) && page.Value(DebugView) == static_cast<int>(rt::Debug::Occlusion))
             page.Set(DebugView, 0);
@@ -180,8 +197,6 @@ namespace graphics
         return row == Generate ? textures.GetProgress() : -1.f;
     } })
     {
-        if (!messages || !messages->Asset("assets/translations/menu.json"))
-            foundry::Logger::Warn("menu: translations unavailable, using English");
         namespace pages = foundry::ui::options::pages;
         auto& catalog = foundry::GetRuntime().GetOptions();
         const auto monitor = catalog.Page(pages::Monitor.ID, std::string(pages::Monitor.Title), pages::Monitor.Order);
@@ -221,7 +236,7 @@ namespace graphics
         raster->Add(page.MakeRow(Anisotropy), 50);
         raster->Add(page.MakeRow(Distance), 51);
         raster->Add(page.MakeRow(Blur), 52);
-        graphics->Add(page.MakeLink("TEXTURE UPSCALER", State, RayTracing), 60);
+        graphics->Add(page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", State, RayTracing), 60);
         for (const auto row : { Lightmaps, Lightshafts })
             graphics->Add(page.MakeRow(row, [this, row](int value, int)
             {
@@ -239,17 +254,30 @@ namespace graphics
         tuning->Title = "AMBIENT OCCLUSION";
         tuning->Add(page.MakeRow(Strength), 0);
         tuning->Add(page.MakeRow(Radius), 1);
-        tuning->Add(page.MakeRow(TracingMode), 2);
+        tuning->Add(page.MakeRow(HemisphereRays), 2);
         auto effect = page.MakeRow(Occlusion);
         effect.SetDetails(std::move(tuning));
         auto tracing = std::make_shared<foundry::ui::options::OptionPage>();
         tracing->Title = "RAY TRACING";
         tracing->Add(page.MakeRow(Quality), 2);
+        tracing->Add(page.MakeRow(TracingMode), 3);
         tracing->Add(std::move(effect), 10);
         tracing->Add(page.MakeRow(RayShadows), 20);
-        tracing->Add(page.MakeRow(Indirect), 30);
+        auto indirect = page.MakeRow(Indirect);
+        auto bounce = std::make_shared<foundry::ui::options::OptionPage>();
+        bounce->Title = indirect.GetLabel();
+        bounce->Add(page.MakeRow(BounceDistance), 0);
+        indirect.SetDetails(std::move(bounce));
+        tracing->Add(std::move(indirect), 30);
         tracing->Add(page.MakeRow(Volumetric), 40);
         tracing->Add(page.MakeRow(RayShafts), 50);
+        auto svgf = page.MakeRow(SVGF);
+        auto denoiser = std::make_shared<foundry::ui::options::OptionPage>();
+        denoiser->Title = svgf.GetLabel();
+        for (const auto row : { FilterAO, AOPasses, AOHistory, FilterGI, GIHistory, MovingHistory })
+            denoiser->Add(page.MakeRow(row), int(row - FilterAO));
+        svgf.SetDetails(std::move(denoiser));
+        tracing->Add(std::move(svgf), 60);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
             const int count = page.IsEnabled(Occlusion) ? 4 : 3;
@@ -288,7 +316,28 @@ namespace graphics
         constexpr int Versions[] = { 0, 1, 3, 2, 4 };
         effects.Configure(fsr::Options{ Versions[page.Value(Upscaler)], page.Value(UpscaleQuality), page.IsEnabled(FrameGeneration), page.Value(Sharpness) * 0.2f });
         const bool shaders = page.IsEnabled(Shaders);
-        const rt::Options rays = { AllowsTracing() && page.IsEnabled(RayTracing), page.IsEnabled(Occlusion), static_cast<std::uint32_t>(page.Value(Quality)), static_cast<rt::Debug>(page.Value(DebugView)), 0.25f * (1 + page.Value(Strength)), Radii[page.Value(Radius)], static_cast<rt::Mode>(page.Value(TracingMode)), page.IsEnabled(RayShadows), page.IsEnabled(Indirect), page.IsEnabled(RayShafts), page.IsEnabled(Volumetric) };
+        const rt::Options rays = {
+            .Enabled = AllowsTracing() && page.IsEnabled(RayTracing),
+            .Occlusion = page.IsEnabled(Occlusion),
+            .Quality = static_cast<std::uint32_t>(page.Value(Quality)),
+            .View = static_cast<rt::Debug>(page.Value(DebugView)),
+            .Strength = 0.25f * (1 + page.Value(Strength)),
+            .Radius = Radii[page.Value(Radius)],
+            .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
+            .Shadows = page.IsEnabled(RayShadows),
+            .Indirect = page.IsEnabled(Indirect),
+            .Shafts = page.IsEnabled(RayShafts),
+            .Volume = page.IsEnabled(Volumetric),
+            .Rays = static_cast<std::uint32_t>(page.Value(HemisphereRays)),
+            .Reach = static_cast<float>(page.Value(BounceDistance)),
+            .SVGF = page.IsEnabled(SVGF),
+            .FilterAO = page.IsEnabled(FilterAO),
+            .FilterGI = page.IsEnabled(FilterGI),
+            .Passes = static_cast<std::uint32_t>(page.Value(AOPasses)),
+            .AOHistory = static_cast<std::uint32_t>(page.Value(AOHistory)),
+            .GIHistory = static_cast<std::uint32_t>(page.Value(GIHistory)),
+            .MovingHistory = static_cast<std::uint32_t>(page.Value(MovingHistory)),
+        };
         auto raster = GetShading();
         if (rays.Lighting() && effects.Available())
         {
@@ -363,7 +412,15 @@ namespace graphics
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
         if (row == Quality && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
             return false;
-        if ((row == Strength || row == Radius || row == TracingMode) && !page.IsEnabled(Occlusion))
+        if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
+            return false;
+        if (row == BounceDistance && !page.IsEnabled(Indirect))
+            return false;
+        if (row == SVGF && !page.IsEnabled(Occlusion) && !page.IsEnabled(Indirect))
+            return false;
+        if (row >= FilterAO && row <= AOHistory && (!page.IsEnabled(SVGF) || !page.IsEnabled(Occlusion) || (row != FilterAO && !page.IsEnabled(FilterAO))))
+            return false;
+        if (row >= FilterGI && row <= MovingHistory && (!page.IsEnabled(SVGF) || !page.IsEnabled(Indirect) || (row != FilterGI && !page.IsEnabled(FilterGI))))
             return false;
         if (row >= RayTracing)
             return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
