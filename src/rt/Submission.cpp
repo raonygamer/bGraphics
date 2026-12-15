@@ -116,9 +116,12 @@ namespace graphics::rt
                 bind(binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
         VkDescriptorImageInfo third = {};
-        if (inputs.Third)
+        // The diagnostic and regular variants reuse a set. Replace the metric
+        // view even when unused so the set cannot retain a retired image.
+        if (inputs.Third || occlusion || stage == Stage::Temporal)
         {
-            third = { .imageView = inputs.Third->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+            const auto* output = inputs.Third ? inputs.Third : inputs.Output;
+            third = { .imageView = output->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
             bind(16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &third;
         }
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };

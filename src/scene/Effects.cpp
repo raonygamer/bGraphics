@@ -433,7 +433,7 @@ namespace graphics::scene
         const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
         if (!first && !trace)
             return;
-        const auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects());
+        auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects());
         if (!recording)
             return;
         drawn = pass.Frame;

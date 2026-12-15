@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <deque>
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/rt/OpacityAtlas.hpp>
@@ -13,12 +14,15 @@ namespace graphics::rt
         PFN_vkCreateAccelerationStructureKHR Create;            ///< Creates a view over the structure's backing allocation.
         PFN_vkDestroyAccelerationStructureKHR Destroy;          ///< Destroys the view before freeing its storage.
         PFN_vkGetAccelerationStructureBuildSizesKHR Measure;    ///< Sizes of result and scratch.
-        PFN_vkCmdBuildAccelerationStructuresKHR Build;          ///< Records a build on the render queue.
+        PFN_vkCmdBuildAccelerationStructuresKHR Build;          ///< Records a build on a compute-capable queue.
         PFN_vkGetAccelerationStructureDeviceAddressKHR Address; ///< Reference used in a top-level instance.
         PFN_vkGetBufferDeviceAddressKHR Locate;                 ///< Address of a vertex, index, scratch or instance buffer.
         VkDeviceSize Alignment;                                 ///< Required scratch alignment.
         VkSampler Linear = VK_NULL_HANDLE;                      ///< Linear opacity sampling when supported.
         VkSampler Nearest = VK_NULL_HANDLE;                     ///< Inactive bindings with a depth view.
+        std::array<std::uint32_t, 2> Families;                  ///< Drawing and independent build queue families.
+        /// @return Families to share for live geometry, empty when both queues belong to one family.
+        std::span<const std::uint32_t> BuildFamilies() const noexcept;
         /// @param pass Observer access with inline ray queries enabled.
         explicit RayDevice(const gpu::Pass& pass);
         /// Samplers belong to one renderer.
@@ -83,7 +87,8 @@ namespace graphics::rt
         /// @param leaves Masked triangle batches.
         /// @param temporary Scratch storage for this submission.
         /// @param layout Cutout layout generation for live batches, zero for an immutable unit.
-        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout = 0);
+        /// @param builds Optional independent recording for host-fed triangles. Atlas transfers stay on the drawing queue.
+        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout = 0, VkCommandBuffer builds = VK_NULL_HANDLE);
         OpacityAtlas Atlas;     ///< Hardware-filtered cutouts when available.
         gpu::Buffer Data;       ///< Per-face coverage, vertices, indices and opacity planes.
         Acceleration Triangles; ///< Non-opaque acceleration.

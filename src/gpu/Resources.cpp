@@ -55,13 +55,20 @@ namespace graphics::gpu
         std::swap(Size, other.Size);
     }
 
-    void Buffer::Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address)
+    void Buffer::Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address, std::span<const std::uint32_t> families)
     {
         Owner = device.Handle;
         if (address)
             usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         Size = size;
-        const VkBufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage, .sharingMode = VK_SHARING_MODE_EXCLUSIVE };
+        const VkBufferCreateInfo info = {
+            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = size,
+            .usage = usage,
+            .sharingMode = families.size() > 1 ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE,
+            .queueFamilyIndexCount = static_cast<std::uint32_t>(families.size()),
+            .pQueueFamilyIndices = families.data(),
+        };
         Check(vkCreateBuffer(Owner, &info, nullptr, &Handle), "vkCreateBuffer");
         VkMemoryRequirements requirements = {};
         vkGetBufferMemoryRequirements(Owner, Handle, &requirements);

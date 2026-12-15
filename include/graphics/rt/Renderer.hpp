@@ -28,7 +28,7 @@ namespace graphics::rt
         /// @param poses Animated draw data shared with reconstruction.
         /// @param lights Local sources at the current world boundary.
         /// @param lens Original projection before subpixel jitter.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
+        void Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
     private:
         /// @param pass Active device recording.

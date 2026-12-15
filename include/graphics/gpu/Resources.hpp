@@ -54,7 +54,8 @@ namespace graphics::gpu
         /// @param usage Operations permitted on this buffer.
         /// @param mapped Whether to map it for initial uploads or streaming writes.
         /// @param address Optional device address query loaded by the runner.
-        void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr);
+        /// @param families Distinct queue families sharing the buffer, empty for exclusive access.
+        void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr, std::span<const std::uint32_t> families = {});
     };
 
     /// Image shared between compute dispatches as a storage or sampled image.

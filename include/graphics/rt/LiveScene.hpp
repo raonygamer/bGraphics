@@ -11,10 +11,10 @@ namespace graphics::rt
     public:
         /// @param device Renderer device owning all builds.
         explicit LiveScene(const RayDevice& device);
-        /// @param commands Queue recording after the streamed units.
+        /// @param pass Drawing commands and optional independent build commands for this slot.
         /// @param world Level acceleration shared with the static path.
         /// @param models Current world-space triangle list.
-        void Build(VkCommandBuffer commands, const std::shared_ptr<World>& world, const scene::Actors& models);
+        void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models);
         /// @return Candidate data for the wind-displaced instance.
         const Foliage& GetCoverage() const noexcept;
 

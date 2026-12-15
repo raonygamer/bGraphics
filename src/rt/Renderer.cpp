@@ -173,7 +173,7 @@ namespace graphics::rt
         }
     }
 
-    void Renderer::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
+    void Renderer::Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
     {
         lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
@@ -203,7 +203,7 @@ namespace graphics::rt
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
-                frame.Models->Build(pass.Commands, world, actors);
+                frame.Models->Build(pass, world, actors);
                 frame.Combined = frame.Models->GetScene();
             }
         }

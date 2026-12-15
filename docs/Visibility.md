@@ -258,6 +258,20 @@ Linux, RX 7600, native 1920×1080, Ultra, Cached tracing, SVGF and all ray effec
 
 The Treneska baseline is the first reflections build, 0.24.0. These views have no eligible reflective draws, so later versions skip the empty reflections pass. The sewer comparison isolates the last change against 0.24.11 with reflective receivers active. The initial sewer recording ran an encoder alongside the game, so it is excluded. These are short runs. Small differences can come from the timing of effects and other GPU activity.
 
+### Independent geometry builds
+
+Each retired slot can build its changed opaque and cutout triangle structures on a spare compute queue. Host writes finish before submission. The opacity atlas transfer and static world stay on the drawing queue. Drawing through the preceding scene runs independently, then the top-level build waits for the triangle structures before tracing. The drawing timeline retires both recordings. Devices without an available queue record the builds inline. An unchanged batch needs no build, and a frame with no independent work needs no extra submission.
+
+In a 1920×1080 Ultra Cached Treneska test on the RX 7600, GPU timestamps covered the start of drawing or triangle building, whichever came first, through the end of drawing. This interval includes the RT passes and excludes presentation. The same build ran with the extra queue withheld for the serial reference. Initial tests with a single drawing submission and with two batches submitted together showed no overlap. Submitting earlier drawing before the compute work allowed the two queues to progress together.
+
+| Forest view | Serial median / p95 (ms) | Parallel median / p95 (ms) | Median overlap (ms) |
+| --- | ---: | ---: | ---: |
+| Spawn | 6.68 / 6.95 | 6.56 / 6.83 | 0.22 |
+| Trees | 4.08 / 4.23 | 3.98 / 4.12 | 0.16 |
+| Camera sweep | 13.95 / 15.27 | 13.74 / 15.06 | 0.24 |
+
+The queue intervals overlapped in 171 of 172 sampled frames during the sweep. Overlap includes contention for the same GPU. The reduction in elapsed time can be smaller than the overlap.
+
 ### ReSTIR direct lighting
 
 With Cached tracing, **Ray Tracing → Shadows → ReSTIR DI** can sample groups of at least three dim fixed lights during camera movement. Strong lights, explosions and fires keep individual shadow queries. The shader weights candidates by their unoccluded contribution and merges the fresh draw with up to two draws from the previous frame, one at the projected receiver and one at a neighbour. It checks the contributor set, depth and normal, evaluates the weights at the new point and traces the selected shadow against current geometry. After movement stops, the next frame resolves sampled receivers exactly before caching them.

@@ -54,7 +54,8 @@ namespace graphics::rt
         Measure(Load<PFN_vkGetAccelerationStructureBuildSizesKHR>(pass, "vkGetAccelerationStructureBuildSizesKHR")),
         Build(Load<PFN_vkCmdBuildAccelerationStructuresKHR>(pass, "vkCmdBuildAccelerationStructuresKHR")),
         Address(Load<PFN_vkGetAccelerationStructureDeviceAddressKHR>(pass, "vkGetAccelerationStructureDeviceAddressKHR")),
-        Locate(Load<PFN_vkGetBufferDeviceAddressKHR>(pass, "vkGetBufferDeviceAddressKHR"))
+        Locate(Load<PFN_vkGetBufferDeviceAddressKHR>(pass, "vkGetBufferDeviceAddressKHR")),
+        Families(pass.GetQueueFamilies())
     {
         VkPhysicalDeviceAccelerationStructurePropertiesKHR info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
         VkPhysicalDeviceProperties2 properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &info };
@@ -83,6 +84,13 @@ namespace graphics::rt
         }
     }
 
+    std::span<const std::uint32_t> RayDevice::BuildFamilies() const noexcept
+    {
+        if (Families[0] == Families[1])
+            return {};
+        return Families;
+    }
+
     RayDevice::~RayDevice()
     {
         vkDestroySampler(Handle, Linear, nullptr);
@@ -108,10 +116,11 @@ namespace graphics::rt
         };
         VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
         owner.Measure(owner.Handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &count, &sizes);
+        const auto families = changing && !top ? owner.BuildFamilies() : std::span<const std::uint32_t>{};
         if (storage.Size < sizes.accelerationStructureSize)
         {
             gpu::Buffer fresh;
-            fresh.Create(owner, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false, owner.Locate);
+            fresh.Create(owner, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false, owner.Locate, families);
             if (Handle)
                 owner.Destroy(owner.Handle, Handle, nullptr);
             Handle = VK_NULL_HANDLE;
@@ -128,7 +137,7 @@ namespace graphics::rt
         if (temporary.Size < sizes.buildScratchSize + owner.Alignment)
         {
             gpu::Buffer fresh;
-            fresh.Create(owner, sizes.buildScratchSize + owner.Alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, owner.Locate);
+            fresh.Create(owner, sizes.buildScratchSize + owner.Alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, owner.Locate, families);
             temporary.Swap(fresh);
         }
         info.dstAccelerationStructure = Handle;
@@ -171,7 +180,7 @@ namespace graphics::rt
         Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout)
+    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout, VkCommandBuffer builds)
     {
         using Vertex = scene::Canopy::Vertex;
         static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, Colour) == 12 && offsetof(Vertex, UV) == 16);
@@ -187,7 +196,7 @@ namespace graphics::rt
         if (Data.Size < bytes)
         {
             gpu::Buffer next;
-            next.Create(device, layout ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            next.Create(device, layout ? std::min<std::size_t>(std::bit_ceil(bytes), device.Properties.limits.maxStorageBufferRange) : bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate, layout ? device.BuildFamilies() : std::span<const std::uint32_t>{});
             Data.Swap(next);
             uploaded = 0;
         }
@@ -219,7 +228,7 @@ namespace graphics::rt
             std::memcpy(buffer + alphaOffset, leaves.Alpha.data(), leaves.Alpha.size());
             uploaded = layout;
         }
-        Triangles.BuildTriangles(commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
+        Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
     }
 
     std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass) const
