@@ -43,6 +43,14 @@ namespace graphics::raster
             float Missing;         ///< Unseen duration in seconds.
             unsigned Observations; ///< Frames contributing to this history.
             bool Matched;          ///< Claimed by one observation this frame.
+            float Peak = 0;        ///< Energy retained from a bright, expanding burst.
+            float Rise = 0;        ///< Seconds since the onset of the burst.
+
+            /// @param seconds Time elapsed between observations.
+            /// @param camera Current view.
+            /// @param lights Lights selected for both direct and scattered contributions.
+            /// @return False once the light has faded out.
+            bool Advance(float seconds, const scene::Camera& camera, LightSet& lights) noexcept;
         };
 
         std::array<Emitter, 128> clusters; ///< Observations since the previous world pass.

@@ -49,12 +49,49 @@ namespace graphics::raster
         count = live = 0;
     }
 
+    bool ParticleTracker::Track::Advance(float seconds, const scene::Camera& camera, LightSet& lights) noexcept
+    {
+        // Sprite radius is five times the square root of its world diagonal.
+        // Keep pinpoints and small sparks on the regular short response.
+        constexpr float Attack = .075f, Release = .22f;
+        if (!Matched)
+            Missing += seconds;
+        const auto energy = Matched ? Light.Tint[3] : 0.f;
+        if (Light.Position[3] >= 5.f && energy >= .8f)
+            Peak = std::max(Peak, energy);
+
+        auto tint = Light.Tint;
+        auto position = Light.Position;
+        if (Peak > 0)
+        {
+            const float elapsed = std::max(0.f, seconds - (Attack - Rise));
+            Rise = std::min(Attack, Rise + seconds);
+            const float fraction = Rise / Attack;
+            const float growth = fraction * fraction * (3.f - 2.f * fraction);
+            if (elapsed > 0)
+                Peak = std::max(energy, Peak * std::exp(-elapsed / Release));
+            tint[3] = Peak * (.20f + .80f * growth);
+            position[3] *= .65f + .35f * growth;
+            if (Peak < .015f)
+                return false;
+        }
+        else if (!Matched)
+        {
+            if (Observations < 3 || Missing > .15f)
+                return false;
+            tint[3] *= std::exp(-Missing / .06f);
+            if (tint[3] < .015f)
+                return false;
+        }
+        lights.Add(camera, position, tint);
+        return true;
+    }
+
     void ParticleTracker::Resolve(float seconds, const scene::Camera& camera, LightSet& lights) noexcept
     {
         if (!live && !count)
             return;
-        const float dt = std::clamp(seconds, .001f, .1f);
-        const float decay = std::exp(-dt / .06f);
+        const float dt = std::clamp(seconds, 0.f, .25f);
         const float smoothing = 1 - std::exp(-dt / .12f);
         for (auto& track : std::span(tracks).first(live))
             track.Matched = false;
@@ -88,15 +125,8 @@ namespace graphics::raster
         unsigned kept = 0;
         for (auto& track : std::span(tracks).first(live))
         {
-            if (!track.Matched)
-            {
-                track.Missing += dt;
-                track.Light.Tint[3] *= decay;
-                if (track.Observations < 3 || track.Missing > .15f || track.Light.Tint[3] < .015f)
-                    continue;
-            }
-            lights.Add(camera, track.Light.Position, track.Light.Tint);
-            tracks[kept++] = track;
+            if (track.Advance(dt, camera, lights))
+                tracks[kept++] = track;
         }
         live = kept;
     }

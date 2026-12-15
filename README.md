@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.18.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with [bRunner 585769b](https://github.com/raonygamer/bRunner/commit/585769b) or newer and bFoundry mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.19.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance, reload blur and lightmaps. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -14,7 +14,7 @@ The water, window and soft-particle effects draw on the original material passes
 
 **Ambient Occlusion** uses either the 16-tap SSAO pass or the three-slice GTAO estimator from Blackout Legacy. Both use a two-pass depth-aware filter. Open **Settings** on that row to change strength and radius. Ray-traced ambient occlusion takes precedence while enabled. Switching it off restores your previous choice.
 
-**Local Lighting** selects up to eight nearby sources from enabled game lights, level fixtures and luminous particle clusters. Brief flashes appear immediately. Sustained sources fade when they disappear. **Local Light Fog** controls their scattering separately. Switching Local Lighting off also releases its sprite measurements and tracking history.
+**Local Lighting** selects up to eight nearby sources from enabled game lights, level fixtures and luminous particle clusters. Large, bright bursts expand to full illumination over 75 ms and fade exponentially with a 220 ms time constant. Small sparks retain the shorter response. **Local Light Fog** controls their scattering separately. Switching Local Lighting off also releases its sprite measurements and tracking history.
 
 **MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
 

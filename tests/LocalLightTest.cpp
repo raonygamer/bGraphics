@@ -73,5 +73,36 @@ int main()
     tracker.Observe({ 5, 0, 3, 2 }, { 1, 1, 1, 1 });
     tracker.Reset();
     tracker.Resolve(.016f, camera, lights);
-    return lights.Count ? 9 : 0;
+    if (lights.Count)
+        return 9;
+
+    // A single bright observation grows even after the sprite disappears.
+    const auto burst = [&](float seconds)
+    {
+        lights.Count = 0;
+        tracker.Resolve(seconds, camera, lights);
+        return lights.Count ? first.Colour[0] : 0.f;
+    };
+    tracker.Observe({ 5, 0, 3, 8 }, { 1, .5f, .2f, 3 });
+    const auto onset = burst(.015f);
+    if (onset <= 0 || onset >= 1.5f || first.Position[3] >= 8.f)
+        return 10;
+    const auto peak = burst(.06f);
+    if (std::abs(peak - 3.f) > 1.e-5f || first.Position[3] < 7.99f)
+        return 11;
+    const auto tail = burst(.22f);
+    if (std::abs(tail - peak * std::exp(-1.f)) > 1.e-5f)
+        return 12;
+    for (int frame = 0; frame < 5; ++frame)
+        burst(.2f);
+    if (lights.Count)
+        return 13;
+    tracker.Observe({ 5, 0, 3, 8 }, { 1, .5f, .2f, 3 });
+    float split = 0;
+    for (int frame = 0; frame < 59; ++frame)
+        split = burst(.005f);
+    if (std::abs(split - tail) > 1.e-4f)
+        return 14;
+    tracker.Reset();
+    return burst(.01f) ? 15 : 0;
 }
