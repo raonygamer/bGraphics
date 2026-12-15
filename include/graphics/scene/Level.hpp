@@ -60,11 +60,12 @@ namespace graphics::scene
         /// @param fires World origins of burning attachments.
         void CaptureCasters(const black::UnitSlot& slot, std::span<const Camera::Vector> fires);
 
-        /// The game reuses a unit's memory for the next part of a level.
+        /// The game can reuse both the address and the unit number across missions.
         struct Identity
         {
             foundry::GPointer<black::UnitGeometry> Address; ///< Relocated unit header.
             std::int32_t Number = 0;                        ///< Resident unit number.
+            std::uint8_t LevelID = 0;                       ///< Mission owning this unit, including registered levels.
             bool Opaque = false;                            ///< Include positions and triangle indices.
             bool Indirect = false;                          ///< Whether to extract diffuse reflectance.
             bool Lights = false;                            ///< Extract authored emitters.

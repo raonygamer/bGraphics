@@ -155,13 +155,14 @@ namespace graphics::scene
         }
         bool changed = false;
         auto& tools = foundry::GetRuntime().GetMissionTools();
-        const bool solid = !tools.GetScene().IsEmpty() && tools.GetLevels().Current() >= 9 && world->Slots[0].State == black::UnitSlot::Ready && world->Slots[0].Geometry && !world->Slots[0].Geometry->Count;
+        const auto mission = tools.GetLevels().Current();
+        const bool solid = !tools.GetScene().IsEmpty() && mission >= 9 && world->Slots[0].State == black::UnitSlot::Ready && world->Slots[0].Geometry && !world->Slots[0].Geometry->Count;
         if (solid)
             tools.GetScene().ReadBoxes(boxes);
         for (std::size_t i = 0; i < resident.size(); ++i)
         {
             const auto& slot = world->Slots[i];
-            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, rays || shadows, indirect, lights, beams && !lights, shadows } : Identity{};
+            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows } : Identity{};
             if (solid)
             {
                 auto active = boxes | std::views::filter([i](const Box& box)
@@ -188,7 +189,7 @@ namespace graphics::scene
             shapes[i].clear();
             auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams) : nullptr;
             if (now.Address)
-                foundry::Logger::Info("scene: unit {}, slot {}, {} static triangles, {} cutouts, {} fixtures, {} beam streams", now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
+                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);
             resident[i] = now;
             changed = true;
