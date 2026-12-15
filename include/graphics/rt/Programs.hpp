@@ -26,6 +26,8 @@ namespace graphics::rt
         Masked,        ///< Keep the first-person model and transparent draws out of the late composite.
         Irradiance,    ///< Surface visibility or indirect light.
         Mixed,         ///< Direct visibility over independently accumulated indirect light.
+        Probes,        ///< Diffuse queries with world-space irradiance samples.
+        MixedProbes,   ///< World-space samples and direct lighting.
         Scattering,    ///< Integrated illumination in the air.
         Denoise,       ///< Variance-guided diffuse light filter.
         DenoiseWide,   ///< Dilated second pass and direct visibility resolve.
@@ -43,7 +45,7 @@ namespace graphics::rt
     public:
         /// @param device Active device.
         /// @param path Folder containing the compiled SPIR-V modules.
-        Programs(VkDevice device, std::filesystem::path path);
+        Programs(const gpu::Device& device, std::filesystem::path path);
         /// Frees all cached pipelines and layouts after the final submission.
         ~Programs();
         /// No two owners may release these handles.
@@ -56,6 +58,7 @@ namespace graphics::rt
         /// @param show Whether the visibility is displayed alone.
         /// @return A cached compute or full-screen pipeline.
         VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false);
+        bool SupportsProbes = false;                     ///< Extra compute storage binding available on this device.
         VkDescriptorSetLayout Bindings = VK_NULL_HANDLE; ///< Descriptor layout common to the pass sequence.
         VkPipelineLayout Layout = VK_NULL_HANDLE;        ///< One set per invocation.
 

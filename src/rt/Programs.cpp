@@ -4,17 +4,19 @@
 
 namespace graphics::rt
 {
-    Programs::Programs(VkDevice device, std::filesystem::path path) :
-        owner(device),
+    Programs::Programs(const gpu::Device& device, std::filesystem::path path) :
+        owner(device.Handle),
         directory(std::move(path))
     {
-        std::array<VkDescriptorSetLayoutBinding, 18> entries = {};
+        const auto& limits = device.Properties.limits;
+        SupportsProbes = limits.maxPerStageDescriptorStorageBuffers >= 9 && limits.maxDescriptorSetStorageBuffers >= 9;
+        std::array<VkDescriptorSetLayoutBinding, 19> entries = {};
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
             auto& entry = entries[i];
             entry.binding = i;
             entry.descriptorCount = i == 15 ? 3 : (i == 13 || i == 14 ? 2 : 1);
-            entry.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+            entry.stageFlags = i == 18 ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             if (i < 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             else if (i == 3)
@@ -28,7 +30,7 @@ namespace graphics::rt
         }
         const VkDescriptorSetLayoutCreateInfo bindings = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = static_cast<std::uint32_t>(entries.size()),
+            .bindingCount = static_cast<std::uint32_t>(entries.size()) - (SupportsProbes ? 0u : 1u),
             .pBindings = entries.data(),
         };
         gpu::Check(vkCreateDescriptorSetLayout(owner, &bindings, nullptr, &Bindings), "vkCreateDescriptorSetLayout");
@@ -52,7 +54,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi)
     {
-        constexpr std::array Names = { "Guides", "GuidesMasked", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Scattering", "Denoise", "DenoiseWide", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "Fullscreen" };
+        constexpr std::array Names = { "Guides", "GuidesMasked", "Occlusion", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "Irradiance", "Mixed", "Probes", "MixedProbes", "Scattering", "Denoise", "DenoiseWide", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "Fullscreen" };
         auto& handle = modules[{ stage, multi }];
         if (handle)
             return handle;

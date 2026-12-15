@@ -148,3 +148,9 @@ In Treneska I replayed the same camera path through the forest, tunnel and hills
 | Hillside near (−488, 17, 242) | 9.83 | 9.61 | 9.58 |
 
 The packed record trades 16 additional bytes per cutout triangle for three fewer dependent vertex loads. It retains all three UV pairs at full precision, the original opacity bytes, the material threshold and the same four bilinear taps. I also tested conservative min/max opacity tiles covering 4×4 samples and their wrapped border. Those added a dependent read and 6.25% plane storage with no consistent improvement, so the shipped shader uses the packed record alone. The tunnel is a useful control for run-to-run variation because the unit itself has no static cutouts.
+
+### Irradiance across camera motion
+
+Cached tracing with GI filtering uses two GPU banks of 524288 probes (16 MiB total). Each entry holds a tag for a 12.5 cm world cell, orientation and plane, the frame number, RGB irradiance and a second luminance moment. Only the immediately preceding bank can supply a sample. Writers elect one publisher per slot. Aliases with a different tag miss. Missing storage support or a failed allocation leaves the screen history path available.
+
+The moving camera can skip three of four bounce updates for matching, converged receivers. Direct visibility remains independent. Newly exposed geometry, untrusted normals, light changes and nearby motion keep their rays. The table is cleared on history breaks including stream changes. The same Treneska sweeps measured 9.52 to 8.32 ms for combined surface integration in the forest and 3.11 to 2.81 ms on the hillside. Total RT time in the tunnel went from 12.80 to 12.92 ms.

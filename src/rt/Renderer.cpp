@@ -107,7 +107,7 @@ namespace graphics::rt
 
     Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& path) :
         device(pass),
-        programs(pass.Device, path)
+        programs(device, path)
     {
         for (std::uint32_t i = 0; i < pass.SlotCount; ++i)
             frames.emplace_back(device, programs);

@@ -1,3 +1,4 @@
+#include <foundry/Logger.hpp>
 #include <graphics/raster/Lighting.hpp>
 #include <graphics/rt/Renderer.hpp>
 
@@ -55,6 +56,8 @@ namespace graphics::rt
         UInt4 Grid;                              ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;         ///< RGB and effective sample count.
         std::array<gpu::Image, 2> Guide;         ///< Normal, moment or visibility and depth, or air scattering guide.
+        gpu::Buffer Probes;                      ///< Two independent generations of hashed world-space irradiance.
+        bool ProbeFailure = false;               ///< Avoid retrying a failed allocation on every draw.
         gpu::Image Direct;                       ///< Direct illumination outside the diffuse filter.
         raster::Lighting::Sun Sky = {};          ///< Sky that lit the previous frame.
         Vector Minimum = {};                     ///< Prior lower extent of animated geometry and presence flag.
@@ -68,6 +71,39 @@ namespace graphics::rt
         unsigned Mode = 0;                       ///< Enabled effects and quality.
         std::uint64_t BeamRevision = UINT64_MAX; ///< Stream generation used for the shaft tree.
         std::vector<scene::Emitter> Beams;       ///< Atmospheric tree for the current streamed units.
+
+        /// @param device Storage owner.
+        /// @param commands Initializes the table on a new history generation.
+        /// @param valid Whether the previous frame still belongs to this lighting setup.
+        void PrepareProbes(const gpu::Device& device, VkCommandBuffer commands, bool valid)
+        {
+            if (ProbeFailure)
+                return;
+            if (!Probes.Handle)
+            {
+                try
+                {
+                    // Two banks of 524288 entries. Readers never race publishers.
+                    gpu::Buffer fresh;
+                    fresh.Create(device, 2 * (1u << 19) * sizeof(UInt4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+                    Probes.Swap(fresh);
+                    valid = false;
+                }
+                catch (const std::exception& error)
+                {
+                    ProbeFailure = true;
+                    foundry::Logger::Warn("rt: irradiance table unavailable, using screen history, {}", error.what());
+                    return;
+                }
+            }
+            if (valid)
+                return;
+            const VkMemoryBarrier before = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
+            vkCmdFillBuffer(commands, Probes.Handle, 0, VK_WHOLE_SIZE, 0);
+            const VkMemoryBarrier after = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr);
+        }
 
         /// @param device Storage owner.
         /// @param commands Queue initializing the resources.
@@ -141,7 +177,13 @@ namespace graphics::rt
         };
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
+        const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached;
+        // Pending submissions keep the previous buffer alive through their own field.
+        if (!probes && surface && surface->Probes.Handle)
+            surface.reset();
         prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
+        if (probes)
+            surface->PrepareProbes(device, pass.Commands, parameters.Ground[3]);
         prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume, cache);
         if (air && options.Shafts && air->BeamRevision != data.Revision)
         {
@@ -202,6 +244,7 @@ namespace graphics::rt
         previousLights = lights.Sources;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
         Order(pass.Commands);
+        const auto table = probes ? surface->Probes.Handle : VK_NULL_HANDLE;
         const auto integrate = [&](LightField& t, Stage trace)
         {
             const auto i = t.Index;
@@ -216,7 +259,7 @@ namespace graphics::rt
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
-            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Direct = direct });
+            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Second = &t.Guide[i], .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Direct = direct });
             if (diffuse && trace != Stage::Scattering)
             {
                 // Reprojection has consumed both old images. Only this frame's
@@ -243,7 +286,11 @@ namespace graphics::rt
             t.Maximum = current.Maximum;
         };
         if (surface)
-            integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance);
+        {
+            const auto single = table ? Stage::Probes : Stage::Irradiance;
+            const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
+            integrate(*surface, surface->Direct.Handle ? mixed : single);
+        }
         if (options.Reflects() && mask && pass.Colour.View)
             pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));
         if (air)

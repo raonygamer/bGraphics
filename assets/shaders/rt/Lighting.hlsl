@@ -1,4 +1,7 @@
 #include "Hit.hlsli"
+#ifdef PROBES
+#include "Probes.hlsli"
+#endif
 
 Texture2D<float4> Previous : register(t4);
 Texture2D<float4> History : register(t6);
@@ -324,7 +327,7 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
-float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, out float visibility, out float3 direct)
+float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceBounce, out float visibility, out float3 direct)
 {
     direct = 0;
     float3 gain = 0;
@@ -337,7 +340,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
             visibility -= Tint.w * .68 * fade;
         direct = nearby(origin, normal) * fade;
     }
-    if (Trace.y)
+    if (traceBounce)
         gain = bounce(origin, cosineDirection(normal, diffuseSample(cell, Trace.w)), hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w));
     return min(gain, 4) * fade;
 }
@@ -495,7 +498,6 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     if (reset)
         old.w = min(old.w, 2);
-    const float count = min(old.w + 1, stationary && !motion ? limit : min(Filter.y, limit));
     float visibility;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp
@@ -507,7 +509,27 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     const bool traceDirect = Trace.x != 0;
 #endif
-    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, visibility, direct) * lerp(.25, 1, trust);
+    bool traceBounce = Trace.y != 0;
+#ifdef PROBES
+    const bool reliable = trust >= .98 && depth < 80 && !refresh && !queued && !bounceDirty && !dirty && !motion;
+    const uint2 key = probeKey(position, normal);
+    float4 prior;
+    if (reliable && !stationary && Grid.w && (old.w >= 4 || Counts.y == 0) && probeAt(key, prior))
+    {
+        // Lighting changes take precedence over a valid world address. Never
+        // transfer a converged estimate across moving silhouettes.
+        if (!moving(start, position, reach, Low, High) && !moving(start, position, reach, LastLow, LastHigh))
+        {
+            if (old.w < 3)
+            {
+                old = float4(prior.rgb, 3);
+                guide.z = prior.w;
+            }
+            traceBounce = ((phase + Trace.w) & 3u) == 0;
+        }
+    }
+#endif
+    const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceBounce, visibility, direct) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)
     {
@@ -518,10 +540,17 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     // Keep the unfiltered bounce and its second luminance moment across frames.
     // Direct-only frames use the same guide channel for solar visibility.
+    const float count = min(old.w + float(traceBounce || !Trace.y), stationary && !motion ? limit : min(Filter.y, limit));
+    const float weight = traceBounce ? rcp(max(count, 1.)) : 0;
     const float luminance = brightness(sample);
-    const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, rcp(count)) : visibility;
+    const float statistic = Trace.y ? lerp(guide.z, luminance * luminance, weight) : visibility;
     Guide[id.xy] = float4(packNormal(normal), statistic, depth);
-    Light[id.xy] = float4(Trace.y ? lerp(old.xyz, sample, rcp(count)) : min(direct, 4), count);
+    const float3 filtered = Trace.y ? lerp(old.xyz, sample, weight) : min(direct, 4);
+    Light[id.xy] = float4(filtered, count);
+#ifdef PROBES
+    if (reliable && count >= 4)
+        publish(key, filtered, statistic);
+#endif
 #ifdef MIXED
     if (traceDirect)
         Direct[id.xy] = float4(direct, visibility);
