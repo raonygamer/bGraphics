@@ -10,7 +10,9 @@ static const float s_Horizon = 180;
 bool visible(float3 origin, float3 direction, float distance)
 {
     RayDesc ray = { origin, .002, direction, distance };
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    // Private to this invocation. Sequential inlined calls can share one
+    // traversal stack. TraceRayInline initializes it afresh for every ray.
+    static RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     while (query.Proceed())
     {

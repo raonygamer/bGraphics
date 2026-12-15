@@ -54,7 +54,9 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
     {
         const uint sample = rays == 3 ? (offset + 3 - i) % 3 : i;
         ray.Direction = cosineDirection(normal, randomPair(seed, first + sample));
-        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+        // Private to this invocation. Sequential inlined calls can share one
+        // traversal stack. TraceRayInline initializes it afresh for every ray.
+        static RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
         query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
         while (query.Proceed())
         {

@@ -202,3 +202,17 @@ A three-unit Treneska run hit that path on 1,360 of 1,554 live uploads, skipping
 The volume guide keeps track of the eye displacement and screen drift since the last integration. At a stride of four pixels or more, a projected sample can move less than 0.75 render pixels in total. A one-millimetre translation, a depth discontinuity, a changed emitter or an intersecting moving caster forces another integration. A moving camera that already exceeds the origin tolerance skips the history lookup.
 
 To isolate scattering, the test kept AO active and disabled surface illumination and reflections. During a slow pan in the first Treneska unit, the median scattering interval changed from 1.12 to 0.84 ms. A fixed view took about 0.69 ms in both builds. Under translation both took about 1.12 ms.
+
+### Query lifetime and occupancy
+
+Shadow and AO calls execute sequentially within each invocation. Each helper uses one private query and initializes it for every traversal. The closest-hit bounce owns a separate query. This keeps inlining from creating a separate traversal stack for every call site.
+
+Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these statistics. Subgroups per SIMD is the compiler's occupancy limit. Neither build spilled registers.
+
+| Shader | Vector registers | Shared bytes per group | Subgroups per SIMD |
+|---|---:|---:|---:|
+| MixedProbes | 128 → 96 | 14,336 → 4,096 | 4 → 10 |
+| Cached | 80 → 64 | 6,144 → 4,096 | 10 → 16 |
+| Scattering | 96 → 96 | 6,144 → 4,096 | 10 → 10 |
+
+From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
