@@ -178,3 +178,9 @@ On the Naszran Foundry sewer view, the median RT interval at rest changed from 3
 ### Light clustering
 
 The fixture hierarchy bounds a shaft along its axis and across its widest end. Directed lamps with a forward cone keep the hemisphere facing the beam and a one-metre glow around the bulb. This trims branch overlap without changing the order of light selection or adding reads during shading. The CPU test compares traversal to a full scan over 601 lights and checks the occupied portions of parallel projectors. A GPU test with additional branch reads for normal-facing rejection took the warehouse side view from 6.30 to 6.59 ms. Those extra reads were removed.
+
+### Variance and wavelet filtering
+
+For a perspective projection, each pixel increment adds a constant vector to the view ray. SVGF projects the receiver normal onto those two increments and the centre ray once. A tap then needs its integer displacement and depth difference. This also avoids subtracting large world coordinates on distant terrain. The kernel size, variance threshold and iteration counts are unchanged.
+
+In the moving Treneska forest, tunnel and hillside sweeps the AO filter interval changed from 4.17, 2.57 and 2.70 ms to 3.04, 2.13 and 2.21 ms respectively. At rest the already converged tunnel still took about 1.49 ms.

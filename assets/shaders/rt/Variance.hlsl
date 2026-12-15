@@ -18,7 +18,7 @@ void main(uint3 id : SV_DispatchThreadID)
         Output[id.xy] = centre;
         return;
     }
-    const float3 position = worldPosition(texelPixel(id.xy), guide.w);
+    const Plane plane = planeAt(guide, id.xy);
     float value = 0, total = 0;
     float2 moments = 0;
     for (int y = -3; y <= 3; ++y)
@@ -27,7 +27,7 @@ void main(uint3 id : SV_DispatchThreadID)
             const int2 q = int2(id.xy) + int2(x, y);
             if (!inside(q))
                 continue;
-            const float weight = surfaceWeight(guide, position, q, Guides.Load(int3(q, 0)));
+            const float weight = surfaceWeight(plane, q - int2(id.xy), Guides.Load(int3(q, 0)));
             value += weight * Signal.Load(int3(q, 0)).x;
             moments += weight * Moments.Load(int3(q, 0)).xy;
             total += weight;

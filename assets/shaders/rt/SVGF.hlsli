@@ -2,17 +2,36 @@
 // its variance.
 #pragma once
 #include "Effect.hlsli"
-#include "Edge.hlsli"
 
 Texture2D<float4> Guides : register(t3);
 Texture2D<float2> Signal : register(t5);
 Texture2D<float4> Moments : register(t7); // first and second moment, frames accumulated, reuse state
 
-// how alike two texels' surfaces are: q near the plane through p, and facing the same way
-float surfaceWeight(float4 p, float3 position, int2 q, float4 other)
+// Project the receiver plane once per centre. Changing texels by one step
+// changes the view ray linearly. Keep depth differences in camera space.
+struct Plane
+{
+    float3 normal;
+    float3 gradient;
+    float depth;
+};
+
+Plane planeAt(float4 guide, int2 texel)
+{
+    Plane plane;
+    plane.normal = normalize(guide.xyz);
+    const float3 n = mul((float3x3)ViewToWorld, plane.normal);
+    const float2 slope = float2(2, -2) * Size.z / (Viewport.zw * ProjectionXY.xy);
+    plane.gradient = float3(slope * n.xy, dot(n, viewRay(texelPixel(texel)))) / (.01 + guide.w * .004);
+    plane.depth = guide.w;
+    return plane;
+}
+
+float surfaceWeight(Plane plane, int2 delta, float4 other)
 {
     if (other.w <= 0)
         return 0;
-    const float3 offset = worldPosition(texelPixel(q), other.w) - position;
-    return edgeWeight(normalize(p.xyz), normalize(other.xyz), offset, p.w);
+    const float distance = dot(plane.gradient, float3(delta * other.w, other.w - plane.depth));
+    const float cosine = saturate(dot(plane.normal, normalize(other.xyz)));
+    return pow(cosine, 64) * exp(-abs(distance));
 }
