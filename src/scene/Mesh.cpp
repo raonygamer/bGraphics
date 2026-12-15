@@ -304,10 +304,10 @@ namespace graphics::scene
                             return;
                     }
                 }
+                if (!material.Occludes())
+                    return;
                 if (material.Layered())
                     mesh.LayeredStreams.push_back(batch.Physical & 0x0fffffffu);
-                else if (!cutout && (material.Flags & black::UnitMaterial::Blended))
-                    return;
                 if (!surfaces)
                     return;
                 triangles.clear();

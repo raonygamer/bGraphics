@@ -166,6 +166,22 @@ int main()
         if (material.Layered() != (family == 1 || family == 8))
             return 18;
     }
+    material.Flags = 0;
+    material.Class = 15;
+    if (material.Occludes())
+        return 31;
+    material.Class = 1;
+    if (!material.Occludes())
+        return 32;
+    material.Flags = 2;
+    if (!material.Occludes())
+        return 33;
+    material.Class = 0;
+    if (material.Occludes())
+        return 34;
+    material.Flags |= black::UnitMaterial::Cutout;
+    if (!material.Occludes())
+        return 35;
     graphics::rt::Options options = {};
     options.Enabled = true;
     if (options.NeedsActors())

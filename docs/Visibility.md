@@ -16,6 +16,26 @@ The grass vertex stream carries a clump index, wind weights, colour and UVs. It 
 
 The first-person model and translucent particle draws stay outside the actor geometry. Near active fires, compound props also supply rigid parts from the streamed unit. Their damage states and joint transforms determine which parts cast shadows even outside the camera. The same part submitted by the game counts once. Other models outside the streamed mesh stop casting when the game culls them. Thin surfaces in the half-resolution refinement pass still use live queries. With lighting, Full or Cached active, the geometry and alignment views include live geometry. Orange marks solid models and green marks cutouts in the geometry view.
 
+### Treneska terrain and moving specks
+
+The USA disc has coarse class 15 batches in Treneska units 01 and 03. The bridge and terrain include overlapping detailed surfaces. Building both into the same visibility mesh placed a second surface above the forest floor. Ambient occlusion rays hit its underside on a fresh load even with shadows and GI disabled.
+
+To check this, load the road beyond the tunnel and look from (−425, 12, 38) at heading −1.48 and pitch −0.113 radians. Compare **Alignment** with **Occlusion**. The red wedge across the ground matched the black wedge in AO. Omitting the distant batches removed 495 triangles from unit 03 and left the 28 cutout batches and 82 fixtures in place. At 1920×1080 with FSR 3 Quality, the share of pixels with all channels at or below 2 in the 511×72 region starting at (345, 488) fell from 99.1% to zero.
+
+The floating specks use the `fairy` dictionary entry in both Treneska and Tivliz. Their 8×8 DXT3 mip chain has fingerprint `e4a85f84830e14af`. Matching the original image before particle tracking keeps the sprites visible without giving each one a 2.24 m point light. Other additive particles still reach the tracker.
+
+The table compares 0.23.14 and 0.23.15 on a Radeon RX 7600 at (−488, 17.95, 242), with Ultra, Cached, all RT effects and FSR 3 Quality at 1920×1080. Values are medians of the last 35 frames at each fixed angle. Vulkan timestamps cover the RT passes only. The live light count excludes the fixed fixture tree.
+
+| Heading, pitch in degrees | Live before | Live after | RT before | RT after |
+| --- | ---: | ---: | ---: | ---: |
+| 45, −3.4 | 3 | 3 | 4.73 ms | 4.36 ms |
+| 135, 13.2 | 100 | 3 | 5.54 ms | 4.43 ms |
+| 180, −3.4 | 72 | 3 | 7.45 ms | 6.34 ms |
+| 225, −3.4 | 65 | 3 | 9.08 ms | 8.38 ms |
+| 315, −3.4 | 5 | 3 | 7.01 ms | 7.11 ms |
+
+The slowest angle still spent 3.38 ms tracing surface light and 3.09 ms preparing and tracing AO. Light count alone does not explain the cost of that view.
+
 ## Window beams and thin surfaces
 
 Class 10 gradient strips marked as light sheets describe the shape of light in the air. Treating each strip as a spotlight also illuminates surfaces outside the opening and introduces spurious shadows. The shaft pass instead uses the centres and radii of the two ends to fit a tapered volume. It traces visibility back to the bright end at the closest approach of the view ray. High and Ultra sample across the opening. The projected volume approximates the authored mesh, so an asymmetric strip can differ in silhouette.

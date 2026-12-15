@@ -48,7 +48,11 @@ namespace graphics::raster
         if (w > 256 || h > 256 || stage.GetType() != runner::render::TextureType::Texture2D || (encoding != 0xC && encoding != 0xE && encoding != 0xF))
             return {};
         const auto signature = cache.FindFingerprint(stage);
-        if (!signature)
+        // The additive "fairy" motes are visible specks in the air. Their
+        // original mip chain is shared by Treneska and Tivliz. Keep the draw
+        // and skip the light observation before it reaches either renderer.
+        constexpr std::uint64_t Fairy = 0xE4A85F84830E14AFULL; ///< LevelDat dictionary entry, 8x8 DXT3.
+        if (!signature || *signature == Fairy)
             return {};
         for (const auto& image : std::span(images).first(used))
             if (image.Hash == *signature && image.Format == stage.Format)

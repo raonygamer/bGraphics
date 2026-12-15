@@ -36,6 +36,7 @@ namespace black
         /// @note The class 10 window strips in Vratska and the outdoor streaks in Naszran use material 0x0100150a. Local floodlights in Spetriniv use 0x0100050a.
         static constexpr std::uint8_t LightSheet = 0x10;
         static constexpr std::uint8_t Cutout = 0x20; ///< Uses a coverage mask.
+        static constexpr std::uint8_t Distant = 15;  ///< Coarse terrain and bridge duplicates in Treneska.
         std::uint8_t Class;                          ///< Shader family.
         std::uint8_t Flags;                          ///< Draw classification.
         Padding<2> Unknown2;                         ///< Material metadata.
@@ -46,6 +47,14 @@ namespace black
         bool Layered() const noexcept
         {
             return (Class == 1 || Class == 8) && Flags == 2;
+        }
+
+        /// @return Whether the batch belongs in the full-detail visibility mesh.
+        bool Occludes() const noexcept
+        {
+            // The distant shells intersect the detailed ground. Rays launched
+            // between the two surfaces would see a ceiling over open terrain.
+            return Class != Distant && (Layered() || (Flags & Cutout) || !(Flags & Blended));
         }
     };
 
