@@ -47,7 +47,7 @@ namespace graphics::fsr
             height = native.Height;
         if (quality)
             height = std::uint32_t(std::lround(float(output.Height) * Ratios[quality]));
-        const auto width = std::uint32_t(std::lround(float(native.Width) * height / native.Height));
+        const auto width = runner::render::SceneSample::RasterSize(native, height, output).Width;
         if (!width || !height || std::max(width, height) < 64 || width > output.Width || height > output.Height)
             return {};
         const float horizontal = float(width) / output.Width, vertical = float(height) / output.Height;
