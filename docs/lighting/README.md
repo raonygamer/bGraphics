@@ -81,3 +81,20 @@ The two direct calls to `SetLight` at `0x26AE50` identify possible runtime sourc
 | Falloff and cones | Local attenuation coefficients are `(1, 0, 5 / range²)`. `0x432C0` converts the negative cosine at +0x28 to a half-angle. The outer angle is twice that in radians. The inner angle equals the outer for 0x81 and zero for 0x82. |
 
 This establishes what the renderer can consume. An offline scan cannot establish whether a slot is enabled in a particular draw, which light reaches a custom shader, or whether a level ever populates the world list. For an exact active-light inventory, capture those calls and the enabled slots alongside the relevant draw and resident unit IDs, including transitions, destruction and transient effects. No live light counts or photometric units are implied here.
+
+## Breakable glass
+
+Each unit's `glass_panes` array records the zone and pane offsets, group flags, face normal and world bounds. On the USA disc, offset 24 in each 48-byte zone points to a group relative to that zone. The group's first word gives the start of the 112-byte pane records relative to the same zone. The low half of the next word gives their count. The corner coordinates match the live 24-byte vertex stream for the glass combiner in Veblensk.
+
+The 42 units contain 5,391 authored panes. Two panes in the same window may break independently. Painted windows and sky textures have no entry in this table. At runtime only the surviving triangles submitted for the current view can receive a reflection.
+
+| Mission | Panes |
+| --- | ---: |
+| Veblensk City Streets | 725 |
+| Treneska Border Crossing | 214 |
+| Naszran Foundry | 1,560 |
+| Tivliz Asylum | 665 |
+| Naszran Town | 417 |
+| Vratska Dockyard | 1,127 |
+| Graznei Bridge | 76 |
+| Spetriniv Gulag | 607 |

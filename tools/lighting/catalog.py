@@ -101,7 +101,8 @@ def summarize(level):
     for unit in level["units"]:
         draws = [draw for mesh in unit["zone_additive"] for draw in mesh["draws"]]
         objects = unit["objects"]
-        result.update(baked_atlases=len(unit["baked_atlases"]), batches=sum(unit["batch_classes"].values()),
+        result.update(glass_panes=len(unit["glass_panes"]),
+                      baked_atlases=len(unit["baked_atlases"]), batches=sum(unit["batch_classes"].values()),
                       additive_draws=len(draws), components=sum(len(d["components"]) for d in draws),
                       moon_draws=len(unit["moon_draws"]), fixture_draws=len(unit["zone_fixture_candidates"]),
                       models=unit["models_scanned"], placements=unit["placements_scanned"],

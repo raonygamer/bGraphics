@@ -55,6 +55,13 @@ class USAResults(unittest.TestCase):
             payload = json.loads((output / f"{stem}.json").read_text(encoding="utf-8"))
             cls.levels[payload["level"]] = payload
 
+    def test_glass_by_unit(self):
+        expected = {0: [725], 1: [112, 0, 19, 0, 83], 3: [261, 0, 427, 0, 872],
+                    4: [116, 0, 157, 20, 176, 20, 176], 5: [125, 0, 8, 0, 131, 0, 153],
+                    6: [413, 8, 270, 15, 124, 60, 237], 7: [38, 0, 38], 8: [533, 0, 0, 0, 0, 0, 74]}
+        for level, counts in expected.items():
+            self.assertEqual([len(u["glass_panes"]) for u in self.levels[level]["units"]], counts)
+
     def test_retail_coverage(self):
         # Compare the independent map inventory in blackout-legacy/docs/map-lighting.md.
         expected = {0: (1, 5, 5, 0), 1: (5, 13, 20, 3), 3: (5, 16, 49, 0), 4: (7, 9, 20, 0),

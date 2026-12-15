@@ -115,14 +115,35 @@ def atlas(image, texture):
     return {**metadata, "format": "P8", "mean_rgba8": [v / (w * h) for v in totals]}
 
 
+def glass(image, zone):
+    """Read the zone's breakable panels. A pane has a plane, four padded XYZs and UV pairs.
+
+    The Veblensk draw with combiner 0x0820C428 submits the same world coordinates
+    in batches of up to 60 quads. Group references are relative to the zone.
+    """
+    if not image.read(zone + 24):
+        return
+    group = image.ref(zone, 24)
+    count, flags = image.fields(group + 4, "HH")
+    for offset in image.table(image.relative(zone, group), 112, count):
+        normal = image.fields(offset, "3f")
+        image.require(abs(math.hypot(*normal) - 1) < .02, offset, "invalid pane normal")
+        corners = [image.fields(offset + 16 * i, "3f") for i in range(1, 5)]
+        axes = list(zip(*corners))
+        yield {"zone": zone, "offset": offset, "flags": flags, "normal": normal,
+               **bounds(list(map(min, axes)), list(map(max, axes)))}
+
+
 def zones(image: Image):
     """Walk the zone batches relocated by 0x16130, including the two lightmap classes."""
     atlases = {}
     meshes = []
     candidates = []
     moons = []
+    panes = []
     classes = Counter()
     for zone in image.table(image.ref(0, 0x1C), 48, image.read(0x90, "H")):
+        panes.extend(glass(image, zone))
         for batch in image.table(image.ref(zone, 16), 36, image.read(zone + 20)):
             material = image.relative(zone, batch + 4)
             kind = image.read(material, "B")
@@ -162,7 +183,7 @@ def zones(image: Image):
                 else:
                     candidates.append(record)
     return {"batch_classes": dict(classes), "baked_atlases": atlases, "zone_additive": meshes,
-            "zone_fixture_candidates": candidates, "moon_draws": moons}
+            "zone_fixture_candidates": candidates, "moon_draws": moons, "glass_panes": panes}
 
 
 class Model:
