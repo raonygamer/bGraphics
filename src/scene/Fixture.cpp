@@ -69,7 +69,7 @@ namespace graphics::scene
         lights.push_back(*this);
     }
 
-    bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output)
+    bool Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity)
     {
         if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
             return false;
@@ -159,7 +159,34 @@ namespace graphics::scene
             const auto axis = Difference(bottom, top);
             const float distance = Length(axis);
             const bool directed = distance > size * .35f && size > 1.25f;
-            beam |= directed && (model || size > 2.3f);
+            beam |= directed && (sheets || model || size > 2.3f);
+            if (sheets)
+            {
+                if (!directed || !(opacity > 0))
+                    continue;
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    result.Position[i] = (top[i] + bottom[i]) * .5f;
+                    result.Axis[i] = axis[i] / distance;
+                    result.Colour[i] *= std::min(opacity, 1.f) * (float(bright) / (3 * 255));
+                }
+                for (auto v : indices)
+                {
+                    const auto offset = Difference(vertices[v].Position, top);
+                    const auto along = std::inner_product(offset.begin(), offset.end(), result.Axis.begin(), 0.f);
+                    const auto squared = std::inner_product(offset.begin(), offset.end(), offset.begin(), 0.f);
+                    auto& radius = result.Radii[along > distance * .5f];
+                    radius = std::max(radius, std::sqrt(std::max(0.f, squared - along * along)));
+                }
+                const float width = std::ranges::max(result.Radii);
+                if (width > .01f)
+                {
+                    result.HalfLength = distance * .5f;
+                    result.Range = std::hypot(result.HalfLength, width);
+                    sheets->push_back(result);
+                }
+                continue;
+            }
             // Broad apertures and long sky streaks carry no local light. A compact
             // bright end also identifies portable floodlights in the static mesh.
             const bool projector = directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;

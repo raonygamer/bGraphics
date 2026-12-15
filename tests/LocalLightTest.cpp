@@ -157,6 +157,16 @@ int main()
         fixture.Add(fixtures);
     }
     std::vector<graphics::scene::Emitter> records;
+    std::vector<Fixture> sheets;
+    if (!Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures, &sheets, .25f) || fixtures.size() != 601 || sheets.size() != 1)
+        return 26;
+    graphics::scene::Emitter::Build(sheets, records);
+    const auto& shaft = records.front();
+    if (shaft.Cone[1] != -1 || shaft.Cone[3] != 2 || shaft.Position[1] != 2 || shaft.Colour[0] != .25f)
+        return 27;
+    if (std::abs(shaft.Shape[0] - .1f) > .001f || shaft.Shape[1] != 1 || std::abs(shaft.Position[3] - std::sqrt(5.f)) > .001f)
+        return 28;
+    records.clear();
     graphics::scene::Emitter::Build(fixtures, records);
     if (fixtures.size() != 601 || records.size() != 1201)
         return 24;

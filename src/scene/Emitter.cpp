@@ -16,6 +16,13 @@ namespace graphics::scene
             std::ranges::copy(light.Position, leaf.Position.begin());
             std::ranges::copy(light.Colour, leaf.Colour.begin());
             leaf.Position[3] = range;
+            if (light.HalfLength > 0)
+            {
+                std::ranges::copy(light.Axis, leaf.Cone.begin());
+                leaf.Cone[3] = light.HalfLength;
+                std::ranges::copy(light.Radii, leaf.Shape.begin());
+                return;
+            }
             leaf.Shape = { 1, 0, 5 / (range * range), 1 };
             if (light.Axis != Fixture::Point{})
             {

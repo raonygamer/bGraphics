@@ -246,6 +246,7 @@ namespace graphics::rt
         if (!options.Occlusion)
         {
             targets.reset();
+            DrawAir(pass, frame, mask);
             return;
         }
         if (options.Tracing == Mode::Static)
@@ -294,6 +295,7 @@ namespace graphics::rt
             dispatch(Stage::Refine, { .Guides = guides, .Signal = input, .History = &t.Refined[index ^ 1], .Output = &t.Refined[index] });
         const auto composite = mask ? Stage::Masked : Stage::Composite;
         pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
+        DrawAir(pass, frame, mask);
         t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;

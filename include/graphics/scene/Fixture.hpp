@@ -23,10 +23,12 @@ namespace graphics::scene
             std::array<float, 2> UV; ///< Material coordinates.
         };
 
-        Point Position;  ///< Position in metres.
-        Point Colour;    ///< Radiance from the additive material.
-        Point Axis = {}; ///< Beam axis or zero for omnidirectional fixtures.
-        float Range = 7; ///< Influence radius in metres.
+        Point Position;                  ///< Position in metres.
+        Point Colour;                    ///< Radiance from the additive material.
+        Point Axis = {};                 ///< Beam axis or zero for omnidirectional fixtures.
+        float Range = 7;                 ///< Influence radius in metres.
+        float HalfLength = 0;            ///< Distance from the centre of a shaft to either end, zero for a lamp.
+        std::array<float, 2> Radii = {}; ///< Transverse radii at the bright and dim ends.
 
         /// @param frame Local to parent transform.
         void Transform(const Matrix& frame);
@@ -40,8 +42,10 @@ namespace graphics::scene
         /// @param colour Authored colour.
         /// @param model Whether this is a placed model rather than a static zone.
         /// @param output Emitters in the space of the input vertices.
+        /// @param sheets Destination for atmospheric strips with no local light source.
+        /// @param opacity Authored gradient strength of a strip.
         /// @return Whether the stream contains directional beams.
-        static bool Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output);
+        static bool Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1);
     };
 
     static_assert(sizeof(Fixture::Vertex) == 28 && offsetof(Fixture::Vertex, Colour) == 16);

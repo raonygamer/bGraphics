@@ -58,6 +58,7 @@ namespace graphics::scene
         std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
         bool Moon = false;                             ///< Select the cooler light.
         std::vector<Fixture> Fixtures;                 ///< Light sources reconstructed from resident materials.
+        std::vector<Fixture> Beams;                    ///< Atmospheric gradients from window and sky strips.
         std::vector<std::uint32_t> Shafts;             ///< Physical streams of authored light beams.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.

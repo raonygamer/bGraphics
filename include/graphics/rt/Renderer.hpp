@@ -44,6 +44,11 @@ namespace graphics::rt
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
         void Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        /// Adds in-scattered light after the last surface operation.
+        /// @param pass Destination world attachments.
+        /// @param frame Slot retaining the integrated volume.
+        /// @param mask Foreground stencil, if available.
+        void DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask);
         std::vector<scene::Emitter> previousLights; ///< Live lights at the last lighting dispatch.
         std::vector<scene::Camera::Vector> changes; ///< Influence spheres of changed sources.
         std::shared_ptr<LightField> surface;        ///< Direct and indirect lighting history.

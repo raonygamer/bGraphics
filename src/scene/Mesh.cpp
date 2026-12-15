@@ -110,7 +110,8 @@ namespace graphics::scene
             /// @param parameters Material constants bound by the game.
             /// @param model Whether positions are local to a placed model.
             /// @param target Lights in the same space as the vertex stream.
-            void Additive(GPointer<std::byte> stream, GPointer<black::AdditiveParameters> parameters, bool model, std::vector<Fixture>& target)
+            /// @param sheet Whether the gradient describes light in the air.
+            void Additive(GPointer<std::byte> stream, GPointer<black::AdditiveParameters> parameters, bool model, std::vector<Fixture>& target, bool sheet = false)
             {
                 black::AdditiveParameters constants = {};
                 if (!Read(parameters, constants) || !(constants.Distance > 0))
@@ -124,7 +125,7 @@ namespace graphics::scene
                     count = std::max(count, Triangles(draw));
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
-                if (Fixture::Extract(glows, triangles, colour, model, target))
+                if (Fixture::Extract(glows, triangles, colour, model, target, sheet ? &mesh.Beams : nullptr, constants.Colour[3]))
                     mesh.Shafts.push_back(stream.GetAddress() & 0x0fffffff);
             }
 
@@ -201,7 +202,7 @@ namespace graphics::scene
                 if (material.Class == 10)
                 {
                     if (lighting && batch.Stride == sizeof(Fixture::Vertex))
-                        Additive(batch.Vertices(location), batch.Parameters, false, mesh.Fixtures);
+                        Additive(batch.Vertices(location), batch.Parameters, false, mesh.Fixtures, material.Flags & black::UnitMaterial::LightSheet);
                     return;
                 }
                 const bool cutout = (material.Flags & black::UnitMaterial::Cutout) != 0;

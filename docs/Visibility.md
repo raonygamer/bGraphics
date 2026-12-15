@@ -14,6 +14,14 @@ The level supplies static cutouts, including tree silhouettes, bushes and wire f
 
 The first-person model and translucent particle draws stay outside the actor geometry. A model culled by the game can no longer cast a shadow unless it belongs to the streamed mesh. Thin surfaces in the half-resolution refinement pass still use live queries. With lighting, Full or Cached active, the geometry and alignment views include live geometry. Orange marks solid models and green marks cutouts in the geometry view.
 
+## Window beams and thin surfaces
+
+Class 10 gradient strips marked as light sheets describe the shape of light in the air. Treating each strip as a spotlight also illuminates surfaces outside the opening and introduces spurious shadows. The shaft pass instead uses the centres and radii of the two ends to fit a tapered volume. It traces visibility back to the bright end at the closest approach of the view ray. High and Ultra sample across the opening. The projected volume approximates the authored mesh, so an asymmetric strip can differ in silhouette.
+
+The shaft tree occupies a separate range at the start of the light buffer. Direct and indirect lighting skip the range. A streamed unit change rebuilds it, and each frame slot uploads it once per revision. A change to a blocker inside a shaft invalidates the affected volume history.
+
+The surface and air passes reconstruct lighting on the same pixel centres used for temporal reprojection. Thin fence wires can fall between all matching depth samples. Surface lighting fades toward the original surface as support falls. Air samples still contribute along the shared part of the view ray. The renderer applies ambient occlusion to surfaces before adding the scattered light.
+
 ## Measurements before live foliage
 
 These are GPU timestamp medians on an RX 7600 in a headless Linux session. The output was 1920×1080, the scene 1440×1080, with native sampling, Ultra, 1.5 m reach, the Occlusion debug view and a 90 FPS cap. Each pair alternated modes in one session and included a camera turn. The first 30 samples per mode were excluded. The whole pass includes acceleration builds, guide generation, denoising and composition. It excludes other rendering work.

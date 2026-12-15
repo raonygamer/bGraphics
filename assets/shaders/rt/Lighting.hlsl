@@ -93,7 +93,7 @@ float3 local(float3 origin, float3 normal, Emitter source, bool direct)
 float3 nearby(float3 origin, float3 normal, bool direct)
 {
     float3 sum = 0;
-    uint cursor = 0;
+    uint cursor = Air.w;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
         sum += local(origin, normal, source, direct);
@@ -175,8 +175,18 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     const float3 near = min(entry, exit), far = max(entry, exit);
     if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
         return true;
-    uint cursor = 0;
+    uint cursor = Air.w;
     Emitter source;
+#ifdef VOLUME
+    // A blocker anywhere across the strip can change its transmission.
+    cursor = 0;
+    while (nextEmitter(cursor, Air.w, a, b, source))
+    {
+        const float3 extent = abs(source.cone.xyz) * source.cone.w + max(source.shape.x, source.shape.y);
+        if (all(source.position.xyz + extent >= low.xyz) && all(source.position.xyz - extent <= high.xyz))
+            return true;
+    }
+#endif
     while (nextEmitter(cursor, Counts.x, a, b, source))
     {
         const float radius = source.cone.w <= -1 ? source.colour.w : 0;
@@ -203,6 +213,52 @@ float sunlight(float3 start, float3 end, float noise)
     return direct * distance / steps * (Tint.w * .005 * phase);
 }
 
+// A window strip is a finite volume. Trace back along its own axis at the
+// closest approach of the eye ray, preserving the width of both ends.
+float3 stripLight(Emitter strip, float3 start, float3 direction, float distance)
+{
+    const float3 offset = strip.position.xyz - start;
+    const float3 axis = strip.cone.xyz;
+    const float halfLength = strip.cone.w;
+    const float cosine = dot(axis, direction);
+    const float centre = dot(offset, direction);
+    const float along = dot(offset, axis);
+    const float squared = max(0, 1 - cosine * cosine);
+    const float t = squared > .0001 ? (centre - cosine * along) / squared : centre;
+    const float height = clamp(t * cosine - along, -halfLength, halfLength);
+    const float3 delta = offset + height * axis;
+    const float projected = dot(delta, direction);
+    const float3 radial = delta - projected * direction;
+    const float fraction = height / (2 * halfLength) + .5;
+    const float radius = max(.025, lerp(strip.shape.x, strip.shape.y, fraction));
+    const float r2 = dot(radial, radial) / (radius * radius);
+    if (r2 >= 1 || projected < -radius || projected > distance + radius)
+        return 0;
+    // Start on the emitting side of the opening. Project the sample back
+    // parallel to the strip, so a blocker clips only the part it covers.
+    const float reach = height + halfLength - .12;
+    const float3 source = strip.position.xyz - (halfLength - .12) * axis;
+    float visibility = 1;
+    if (reach > .04)
+    {
+        const float3 across = dot(radial, axis) * axis - radial;
+        const float3 receiver = source + reach * axis + across;
+        const float3 aperture = across * min(1, strip.shape.x / radius);
+        const uint samples = Trace.z < 2 ? 1 : 3;
+        visibility = 0;
+        for (uint i = 0; i < samples; ++i)
+        {
+            const float3 origin = source + aperture * ((i + .5) / samples);
+            const float3 delta = receiver - origin;
+            const float lengthToPoint = length(delta);
+            if (visible(origin, delta / lengthToPoint, lengthToPoint - .02))
+                visibility += rcp(float(samples));
+        }
+    }
+    const float coverage = smoothstep(-radius, radius, projected) * smoothstep(-radius, radius, distance - projected);
+    return strip.colour.rgb * (visibility * coverage * (1 - fraction) * (1 - r2) * (1 - r2) * exp(-.012 * max(0, projected)));
+}
+
 float3 scattering(float3 start, float3 end)
 {
     const float3 delta = end - start;
@@ -212,7 +268,9 @@ float3 scattering(float3 start, float3 end)
     // Integrate in the part of the ray inside each sphere, including very short intervals.
     uint cursor = 0;
     Emitter source;
-    while (nextEmitter(cursor, Counts.x, min(start,end), max(start,end), source))
+    while (nextEmitter(cursor, Air.w, min(start, end), max(start, end), source))
+        result += stripLight(source, start, direction, distance);
+    while (nextEmitter(cursor, Counts.x, min(start, end), max(start, end), source))
     {
         // Directed projectors belong to the shafts pass. Isotropic fires and
         // bulbs contribute independently to volumetric lighting.
@@ -296,9 +354,11 @@ float4 reproject(float3 position, float3 normal, uint2 target, out bool stationa
         return 0;
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
-    const int2 cell = int2(floor(screen / Grid.z));
-    if (any(cell < 0) || any(cell >= int2(Grid.xy)))
+    if (any(screen < 0) || any(screen >= Viewport.zw))
         return 0;
+    // Match the pixel centres used by samplePixel, including even strides.
+    const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
+    const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
     guide = Previous.Load(int3(cell, 0));
     if (abs(guide.w - old.z) > .012 + old.z * .007)
         return 0;
@@ -401,7 +461,11 @@ void main(uint3 id : SV_DispatchThreadID)
     const float count = min(old.w + 1, stationary ? limit : min(6, limit));
     float visibility;
     float3 direct;
-    const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct);
+    // The camera-facing normal of unresolved geometry cannot support a sharp
+    // terminator. Retain a diffuse response until both tangents are known.
+    const float3 sample = irradiance(id.xy, position, normal, depth, visibility, direct) * lerp(.25, 1, trust);
+    direct *= lerp(.25, 1, trust);
+    visibility = lerp(1, visibility, trust);
     // Keep the unfiltered bounce and its second luminance moment across frames.
     // Direct-only frames use the same guide channel for solar visibility.
     const float luminance = brightness(sample);

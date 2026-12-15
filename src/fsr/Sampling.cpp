@@ -33,6 +33,11 @@ namespace graphics::fsr
         Quality.store(options.Major ? options.Quality : -1, std::memory_order_relaxed);
     }
 
+    std::uint32_t PhaseCount(float horizontal, float vertical) noexcept
+    {
+        return static_cast<std::uint32_t>(std::max(8.f, std::round(8.f / (horizontal * vertical))));
+    }
+
     runner::render::SceneSample Sample(std::uint64_t frame, runner::render::Extent native, std::uint32_t height, runner::render::Extent output) noexcept
     {
         const auto quality = Quality.load(std::memory_order_relaxed);
@@ -45,8 +50,9 @@ namespace graphics::fsr
         const auto width = std::uint32_t(std::lround(float(native.Width) * height / native.Height));
         if (!width || !height || std::max(width, height) < 64 || width > output.Width || height > output.Height)
             return {};
-        const float area = float(width) * height / (float(output.Width) * output.Height);
-        const auto phases = static_cast<std::uint32_t>(std::max(8.f, std::round(8.f / area)));
+        const float horizontal = float(width) / output.Width, vertical = float(height) / output.Height;
+        const float area = horizontal * vertical;
+        const auto phases = PhaseCount(horizontal, vertical);
         const auto index = std::uint32_t(frame % phases) + 1;
         return { height, Halton(index, 2), Halton(index, 3), 0.5f * std::log2(area) - 1.f, true };
     }

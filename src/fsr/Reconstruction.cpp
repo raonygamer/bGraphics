@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/Reconstruction.hpp>
 
 namespace graphics::fsr
@@ -116,7 +117,7 @@ namespace graphics::fsr
         const auto pyramid = Programs.Write(Bytes(downsample));
         const Lens lens = { Camera.Depth[0], Camera.Depth[1], 1.f / Camera.Projection[0], 1.f / Camera.Projection[1] };
         const Vector ratio = { float(input.width) / output.width, float(input.height) / output.height };
-        const float phases = std::max(8.f, std::floor(8.f / (ratio[0] * ratio[0]) + .5f));
+        const float phases = float(PhaseCount(ratio[0], ratio[1]));
         const bool sharpen = Sharpness > 0.f;
         VkDescriptorBufferInfo uniform = {};
         if (h.Major == 2)

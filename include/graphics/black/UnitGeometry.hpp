@@ -33,12 +33,14 @@ namespace black
     struct UnitMaterial
     {
         static constexpr std::uint8_t Blended = 0x0E; ///< Blending modes, including layered lightmapped floors.
-        static constexpr std::uint8_t Cutout = 0x20;  ///< Uses a coverage mask.
-        std::uint8_t Class;                           ///< Shader family.
-        std::uint8_t Flags;                           ///< Draw classification.
-        Padding<2> Unknown2;                          ///< Material metadata.
-        GPointer<UnitTexture> Texture;                ///< Primary surface or baked atlas.
-        GPointer<UnitTexture> Diffuse;                ///< Surface after an atlas in classes 1 and 8.
+        /// @note The class 10 window strips in Vratska and the outdoor streaks in Naszran use material 0x0100150a. Local floodlights in Spetriniv use 0x0100050a.
+        static constexpr std::uint8_t LightSheet = 0x10;
+        static constexpr std::uint8_t Cutout = 0x20; ///< Uses a coverage mask.
+        std::uint8_t Class;                          ///< Shader family.
+        std::uint8_t Flags;                          ///< Draw classification.
+        Padding<2> Unknown2;                         ///< Material metadata.
+        GPointer<UnitTexture> Texture;               ///< Primary surface or baked atlas.
+        GPointer<UnitTexture> Diffuse;               ///< Surface after an atlas in classes 1 and 8.
 
         /// @return Whether material alpha mixes baked surface layers over solid geometry.
         bool Layered() const noexcept

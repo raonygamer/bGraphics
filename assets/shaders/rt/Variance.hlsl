@@ -38,6 +38,8 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     moments /= total;
-    // the shorter the history, the less the estimate is trusted and the wider it is filtered
-    Output[id.xy] = float2(value / total, max(0, moments.y - moments.x * moments.x) * s_EnoughFrames / frames);
+    // At a disocclusion an isolated hit has neither neighbouring receivers nor
+    // temporal evidence. An all-blocked first sample has zero measured variance.
+    const float confidence = saturate((total * frames - 1) / (s_EnoughFrames - 1));
+    Output[id.xy] = float2(lerp(1, value / total, confidence), max(0, moments.y - moments.x * moments.x) * s_EnoughFrames / frames);
 }

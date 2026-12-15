@@ -24,10 +24,16 @@ int main()
                 return 3;
         }
     }
+    Configure({ 3, 2 });
+    const auto period = PhaseCount(.5f, 2.f / 3.f);
+    const auto first = Sample(0, Input, 0, Output);
+    const auto repeated = Sample(period, Input, 0, Output);
+    if (period != 24 || first.X != repeated.X || first.Y != repeated.Y)
+        return 5;
     Configure({ 3, 0 });
     if (Sample(0, Input, 0, Output).Height != 480 || Sample(0, Input, 1080, Output).Resolve || Sample(0, Input, 0, {}).Resolve)
         return 4;
     Configure({});
     const auto off = Sample(0, Input, 0, Output);
-    return off.Resolve || off.Height || off.X || off.Y || off.LevelBias ? 5 : 0;
+    return off.Resolve || off.Height || off.X || off.Y || off.LevelBias ? 6 : 0;
 }

@@ -31,7 +31,7 @@ namespace graphics::rt
             UInt4 Ground;                       ///< Width, height, stride and history availability.
             UInt4 Volume;                       ///< Dimensions and history for the scattering integral.
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
-            UInt4 Air;                          ///< Local volume and directional shaft switches.
+            UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
         };
 
@@ -49,18 +49,20 @@ namespace graphics::rt
     /// Two generations of incident radiance with the receiving surface and view for reprojection.
     struct LightField
     {
-        VkExtent2D Full;                    ///< Actual world viewport.
-        UInt4 Grid;                         ///< Sampling lattice in pixels.
-        std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
-        std::array<gpu::Image, 2> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
-        gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
-        Sources Emitters = {};              ///< Sources at last integration.
-        scene::Camera Camera = {};          ///< View at last integration.
-        std::uint64_t Last = UINT64_MAX;    ///< Last submitted frame.
-        std::uint64_t Revision = 0;         ///< Streamed geometry generation.
-        VkSampleCountFlagBits Samples = {}; ///< Underlying raster coverage.
-        unsigned Index = 0;                 ///< Next output.
-        unsigned Mode = 0;                  ///< Enabled effects and quality.
+        VkExtent2D Full;                         ///< Actual world viewport.
+        UInt4 Grid;                              ///< Sampling lattice in pixels.
+        std::array<gpu::Image, 2> Light;         ///< RGB and effective sample count.
+        std::array<gpu::Image, 2> Guide;         ///< Normal, moment or visibility and depth, or air scattering guide.
+        gpu::Image Direct;                       ///< Direct illumination outside the diffuse filter.
+        Sources Emitters = {};                   ///< Sources at last integration.
+        scene::Camera Camera = {};               ///< View at last integration.
+        std::uint64_t Last = UINT64_MAX;         ///< Last submitted frame.
+        std::uint64_t Revision = 0;              ///< Streamed geometry generation.
+        VkSampleCountFlagBits Samples = {};      ///< Underlying raster coverage.
+        unsigned Index = 0;                      ///< Next output.
+        unsigned Mode = 0;                       ///< Enabled effects and quality.
+        std::uint64_t BeamRevision = UINT64_MAX; ///< Stream generation used for the shaft tree.
+        std::vector<scene::Emitter> Beams;       ///< Atmospheric tree for the current streamed units.
 
         /// @param device Storage owner.
         /// @param commands Queue initializing the resources.
@@ -128,6 +130,21 @@ namespace graphics::rt
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
         prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1), parameters.Ground, options.Shadows && options.Indirect);
         prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume);
+        if (air && options.Shafts && air->BeamRevision != data.Revision)
+        {
+            std::vector<scene::Fixture> strips;
+            for (const auto& unit : data.Units)
+                if (unit)
+                    strips.append_range(unit->Beams);
+            air->Beams.clear();
+            scene::Emitter::Build(strips, air->Beams);
+            air->BeamRevision = data.Revision;
+        }
+        else if (air && !options.Shafts && air->BeamRevision != UINT64_MAX)
+        {
+            std::vector<scene::Emitter>().swap(air->Beams);
+            air->BeamRevision = UINT64_MAX;
+        }
         frame.Surface = surface;
         frame.Air = air;
         if (previous)
@@ -150,12 +167,14 @@ namespace graphics::rt
         }
         if (!frame.Lights)
             frame.Lights = std::make_unique<gpu::LightBuffer>();
-        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes);
+        const auto beams = air ? std::span<const scene::Emitter>(air->Beams) : std::span<const scene::Emitter>();
+        parameters.Air[3] = static_cast<unsigned>(beams.size());
+        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes, beams);
         parameters.Counts[1] = static_cast<unsigned>(changes.size());
         previousLights = lights.Sources;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
         Order(pass.Commands);
-        const auto integrate = [&](LightField& t, Stage trace, Stage apply)
+        const auto integrate = [&](LightField& t, Stage trace)
         {
             const auto i = t.Index;
             const auto dispatch = [&](Stage stage, const Inputs& inputs)
@@ -179,7 +198,11 @@ namespace graphics::rt
                 dispatch(Stage::DenoiseWide, { .Guides = &t.Guide[i], .Signal = first, .History = direct ? direct : signal, .Output = result });
                 signal = result;
             }
-            pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
+            if (trace != Stage::Scattering)
+            {
+                const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
+                pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
+            }
             t.Index ^= 1;
             t.Camera = camera;
             t.Last = info.Frame;
@@ -188,8 +211,18 @@ namespace graphics::rt
             t.Emitters = current;
         };
         if (surface)
-            integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance, mask ? Stage::RelightMasked : Stage::Relight);
+            integrate(*surface, surface->Direct.Handle ? Stage::Mixed : Stage::Irradiance);
         if (air)
-            integrate(*air, Stage::Scattering, mask ? Stage::HazeMasked : Stage::Haze);
+            integrate(*air, Stage::Scattering);
+    }
+
+    void Renderer::DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask)
+    {
+        if (!frame.Air)
+            return;
+        const auto& field = *frame.Air;
+        const auto index = field.Index ^ 1;
+        const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
+        pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &field.Guide[index], .Signal = &field.Light[index], .Mask = mask }));
     }
 }

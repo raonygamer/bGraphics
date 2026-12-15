@@ -14,6 +14,10 @@ namespace graphics::fsr
 
     /// @param options Selections for sample planning. Zero major releases the override.
     void Configure(Options options) noexcept;
+    /// @param horizontal Input width divided by output width.
+    /// @param vertical Input height divided by output height.
+    /// @return Samples in one jitter cycle for positive scale ratios.
+    std::uint32_t PhaseCount(float horizontal, float vertical) noexcept;
     /// @param frame Renderer frame number.
     /// @param native Back buffer dimensions.
     /// @param height Selected render height before quality mode.
