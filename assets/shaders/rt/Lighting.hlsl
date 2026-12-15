@@ -214,7 +214,8 @@ float3 stripLight(Emitter strip, float3 start, float3 direction, float distance)
         const float width = lerp(radii.x, radii.y, fraction);
         const float3 across = radial + tangent * t;
         const float edge = saturate(1 - dot(across, across) / (width * width));
-        const float weight = edge * edge * (1 - fraction) * saturate(span / (2 * width)) * exp(-.012 * t);
+        const float profile = strip.shape.w > 0 ? 4 * fraction * (1 - fraction) : 1 - fraction;
+        const float weight = edge * edge * profile * saturate(span / (2 * width)) * exp(-.012 * t);
         moments += weight * float3(1, x, x * x);
     }
     if (moments.x <= 0)

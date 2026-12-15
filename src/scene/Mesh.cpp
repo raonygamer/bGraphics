@@ -129,7 +129,7 @@ namespace graphics::scene
                     count = std::max(count, Triangles(draw));
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
-                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, sheet ? &mesh.Beams : nullptr, constants.Colour[3]);
+                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &mesh.Beams, constants.Colour[3], sheet);
                 const auto physical = stream.GetAddress() & 0x0fffffff;
                 if (gradient == Fixture::Gradient::Shaft)
                     mesh.Shafts.push_back(physical);

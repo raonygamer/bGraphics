@@ -257,8 +257,28 @@ int main()
     }
     std::vector<graphics::scene::Emitter> records;
     std::vector<Fixture> sheets;
-    if (Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures, &sheets, .25f) != Gradient::Shaft || fixtures.size() != 601 || sheets.size() != 1)
+    if (Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures, &sheets, .25f, true) != Gradient::Shaft || fixtures.size() != 601 || sheets.size() != 1)
         return 26;
+    // A double-ended streak can occur with either class 10 flag. It must
+    // never create a local lamp, even when the bright section is narrow.
+    Fixture::Vertex ribbon[] = {
+        { { -1, 1, 0 }, 1, 0, {} }, { { 1, 1, 0 }, 1, 0, {} }, { { -.5f, 3, 8 }, 1, 0xffffff, {} }, { { .5f, 3, 8 }, 1, 0xffffff, {} }, { { -1, 5, 16 }, 1, 0, {} }, { { 1, 5, 16 }, 1, 0, {} }
+    };
+    const std::uint32_t ribbonFaces[] = { 0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5 };
+    std::vector<Fixture> sky;
+    for (bool sheet : { false, true })
+    {
+        sky.clear();
+        if (Fixture::Extract(ribbon, ribbonFaces, { 1, 1, 1 }, false, fixtures, &sky, .3f, sheet) != Gradient::Shaft || sky.size() != 1 || fixtures.size() != 601)
+            return 55;
+        if (!sky[0].Skylight || sky[0].Axis[1] >= 0 || sky[0].Position[2] != 8 || std::abs(sky[0].Radii[0] - 1) > .001f)
+            return 56;
+    }
+    for (auto& vertex : ribbon)
+        vertex.Position[1] = 0;
+    sky.clear();
+    if (Fixture::Extract(ribbon, ribbonFaces, { 1, 1, 1 }, false, fixtures, &sky) != Gradient::Illumination || !sky.empty())
+        return 57;
     graphics::scene::Emitter::Build(sheets, records);
     const auto& shaft = records.front();
     if (shaft.Cone[1] != -1 || shaft.Cone[3] != 2 || shaft.Position[1] != 2 || shaft.Colour[0] != .25f)

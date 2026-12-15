@@ -34,6 +34,8 @@ namespace graphics::scene
         float Spacing = 0;               ///< Distance from the fitting centre to either tube.
         float Aperture = 0;              ///< Radius of the projector lens at the start of a strip.
 
+        bool Skylight = false; ///< Atmospheric strip with two dim ends and a bright middle.
+
         /// Anchor a twin fluorescent fitting to the emissive faces inside the housing.
         /// @param minimum Lower bound of the tube pair in model space.
         /// @param maximum Upper bound of the tube pair in model space.
@@ -72,8 +74,9 @@ namespace graphics::scene
         /// @param output Emitters in the space of the input vertices.
         /// @param sheets Destination for atmospheric strips with no local light source.
         /// @param opacity Authored gradient strength of a strip.
+        /// @param sheet Whether the material explicitly tags this as airborne.
         /// @return Which lighting pass can replace this stream.
-        static Gradient Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1);
+        static Gradient Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1, bool sheet = false);
     };
 
     static_assert(sizeof(Fixture::Vertex) == 28 && offsetof(Fixture::Vertex, Colour) == 16);

@@ -52,7 +52,7 @@ namespace graphics::scene
 
     void Fixture::FitProjector(const Point& minimum, const Point& maximum, const Matrix& frame)
     {
-        if (Aperture > 0 || HalfLength <= 0)
+        if (Skylight || Aperture > 0 || HalfLength <= 0)
             return;
         // The bank light faces model -Z. Its zone strips start behind the
         // glass. The housing itself comes and goes with the game's draw list.
@@ -126,7 +126,7 @@ namespace graphics::scene
             float cosine = 1;
             for (const auto& beam : beams)
             {
-                if (beam.Radii[0] > .45f || beam.HalfLength <= 0)
+                if (beam.Skylight || beam.Radii[0] > .45f || beam.HalfLength <= 0)
                     continue;
                 auto offset = Difference(beam.Position, light.Position);
                 for (unsigned i = 0; i < 3; ++i)
@@ -149,7 +149,7 @@ namespace graphics::scene
         }
     }
 
-    Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity)
+    Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity, bool sheet)
     {
         if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
             return Gradient::Other;
@@ -190,7 +190,7 @@ namespace graphics::scene
         bool beam = false;
         // Suppress only whole streams of broad gradients. A mixed batch can
         // contain the small halos of visible bulbs as well as surface lighting.
-        bool illumination = !groups.empty() && !model && !sheets && opacity > 0;
+        bool illumination = !groups.empty() && !model && !sheet && opacity > 0;
         constexpr float GlowExtent = 1.25f;
         for (const auto& [key, indices] : groups)
         {
@@ -241,11 +241,48 @@ namespace graphics::scene
                 bottom[i] /= low;
                 result.Position[i] = (minimum[i] + maximum[i]) * .5f;
             }
+            // Some outdoor streams fade at both ends. Their bright and dark
+            // centroids coincide. Fit the two caps along the longest dimension
+            // and reject flat light pools, broad shells and local halos.
+            if (!model && sheets && size >= 8 && extent[1] > .75f && dim * 8 < bright && opacity > 0)
+            {
+                const auto longest = std::ranges::max_element(extent) - extent.begin();
+                Point ends[2] = {};
+                unsigned count[2] = {};
+                for (auto v : indices)
+                {
+                    const auto& vertex = vertices[v];
+                    if (Brightness(vertex.Colour) > dim + (bright - dim) / 8)
+                        continue;
+                    const float t = (vertex.Position[longest] - minimum[longest]) / size;
+                    if (t > .06f && t < .94f)
+                        continue;
+                    const unsigned side = t > .5f;
+                    ++count[side];
+                    for (unsigned i = 0; i < 3; ++i)
+                        ends[side][i] += vertex.Position[i];
+                }
+                if (count[0] && count[1])
+                {
+                    for (unsigned i = 0; i < 2; ++i)
+                        for (auto& component : ends[i])
+                            component /= count[i];
+                    if (ends[0][1] < ends[1][1])
+                        std::swap(ends[0], ends[1]);
+                    const auto span = Difference(ends[0], ends[1]);
+                    if (span[1] > .75f && Length(span) > .91f * Length(extent))
+                    {
+                        result.Skylight = true;
+                        top = ends[0];
+                        bottom = ends[1];
+                    }
+                }
+            }
             const auto axis = Difference(bottom, top);
             const float distance = Length(axis);
             const bool directed = distance > size * .35f && size > GlowExtent;
             illumination &= !directed;
-            beam |= directed && (sheets || model || size > 2.3f);
+            beam |= directed && (sheet || model || size > 2.3f);
             if (directed)
             {
                 for (unsigned i = 0; i < 3; ++i)
@@ -259,9 +296,10 @@ namespace graphics::scene
                     radius = std::max(radius, std::sqrt(std::max(0.f, squared - along * along)));
                 }
             }
-            if (sheets)
+            const bool projector = !result.Skylight && directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
+            if (sheet || (sheets && !model && !projector && directed && size > 2.3f))
             {
-                if (!directed || !(opacity > 0))
+                if (!sheets || !directed || !(opacity > 0))
                     continue;
                 for (unsigned i = 0; i < 3; ++i)
                 {
@@ -279,7 +317,6 @@ namespace graphics::scene
             }
             // Broad apertures and long sky streaks carry no local light. A compact
             // bright end also identifies portable floodlights in the static mesh.
-            const bool projector = directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
             if (size > GlowExtent && !projector && !(model && directed))
                 continue;
             if (directed)

@@ -23,6 +23,7 @@ namespace graphics::scene
                 leaf.Cone[3] = light.HalfLength;
                 std::ranges::copy(light.Radii, leaf.Shape.begin());
                 leaf.Shape[2] = light.Aperture;
+                leaf.Shape[3] = light.Skylight ? 1.f : 0.f;
                 return;
             }
             leaf.Shape = { 1, 0, 5 / (range * range), 1 };
