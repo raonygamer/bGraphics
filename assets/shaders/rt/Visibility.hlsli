@@ -21,10 +21,9 @@ uint2 surfaceKey(float3 origin, float3 normal, float width)
     return uint2(index & 0x3fffff, tag & 0xfffff000);
 }
 
-float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint rays)
+float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays)
 {
     float3 origin = rayOrigin(position, normal, depth);
-    const uint first = (Sequence.x % 1024) * rays;
 
     // Publish the key, count and number of unblocked rays as a single atomic word.
     const float3 noise = float3(randomPair(seed, first), randomPair(seed.yx, first).x) - 0.5;

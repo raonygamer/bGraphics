@@ -32,6 +32,31 @@ bool settled(uint2 texel, float3 position, float4 guide, out float travel)
     return travel < 0.5;
 }
 
+#ifdef STATIC_CACHE
+// Only the preset budget is adaptive. Explicit counts always use all their
+// rays. Require both small variance and near-unanimous visibility so a flat
+// history of partial coverage cannot starve a contact shadow.
+uint budget(float3 position, float4 guide, uint maximum)
+{
+    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
+    if (previous.z <= 0)
+        return maximum;
+    const float2 ndc = previous.xy / previous.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
+    const int2 q = int2(round(((ndc * float2(.5, -.5) + .5) * Viewport.zw - .5) / Size.z));
+    if (!inside(q))
+        return maximum;
+    const float4 other = PreviousGuides.Load(int3(q, 0));
+    const float4 moments = PreviousMoments.Load(int3(q, 0));
+    if (moments.z < 8 || moments.w < 0 || abs(previous.z - other.w) > .01 + previous.z * .005 || dot(guide.xyz, other.xyz) < .97)
+        return maximum;
+    const float variance = max(0, moments.y - moments.x * moments.x);
+    const float minority = min(moments.x, 1 - moments.x);
+    if (variance < .005 && minority < .03)
+        return 1;
+    return variance < .02 && minority < .1 ? min(2u, maximum) : maximum;
+}
+#endif
+
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -46,7 +71,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float2 pixel = texelPixel(id.xy);
     const float depth = viewDepth(storedDepth(int2(pixel), 0)); // the guide's is rounded
     const float3 normal = normalize(guide.xyz);
-    const uint rays = uint(Settings.z);
+    uint rays = uint(Settings.z);
     const float3 position = worldPosition(pixel, depth);
     const uint first = (Sequence.x % 1024) * rays;
     bool live = false, moving = false, refresh = false;
@@ -71,11 +96,15 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef STATIC_CACHE
+    // Reserve a full sequence interval even when skipping rays. Rotate a
+    // full-budget check through the workgroups to catch changes promptly.
+    if (Options.y && Settings.w && rays > 1 && !moving && !refresh && ((phase + Sequence.x) & 7u))
+        rays = budget(position, guide, rays);
     float open;
     if (live)
         open = openShare(position, normal, depth, id.xy, first, rays);
     else
-        open = cachedShare(position, normal, depth, id.xy, rays);
+        open = cachedShare(position, normal, depth, id.xy, first, rays);
 #else
     const float open = openShare(position, normal, depth, id.xy, first, rays);
 #endif

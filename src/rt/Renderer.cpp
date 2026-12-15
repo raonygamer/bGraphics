@@ -231,7 +231,7 @@ namespace graphics::rt
             visibility.reset();
         }
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View) } };
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays) } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         if (!options.Lighting())
         {

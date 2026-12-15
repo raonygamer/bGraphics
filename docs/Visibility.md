@@ -154,3 +154,9 @@ The packed record trades 16 additional bytes per cutout triangle for three fewer
 Cached tracing with GI filtering uses two GPU banks of 524288 probes (16 MiB total). Each entry holds a tag for a 12.5 cm world cell, orientation and plane, the frame number, RGB irradiance and a second luminance moment. Only the immediately preceding bank can supply a sample. Writers elect one publisher per slot. Aliases with a different tag miss. Missing storage support or a failed allocation leaves the screen history path available.
 
 The moving camera can skip three of four bounce updates for matching, converged receivers. Direct visibility remains independent. Newly exposed geometry, untrusted normals, light changes and nearby motion keep their rays. The table is cleared on history breaks including stream changes. The same Treneska sweeps measured 9.52 to 8.32 ms for combined surface integration in the forest and 3.11 to 2.81 ms on the hillside. Total RT time in the tunnel went from 12.80 to 12.92 ms.
+
+### AO ray budget
+
+With Cached tracing, AO filtering and the preset ray count, the previous first and second moments can reduce a multi-ray estimate. The reprojected guide must agree on depth and normal, have at least eight frames of history and show both low variance and a near-unanimous visibility estimate. Motion and scheduled refreshes take priority. The sequence advances by the full preset count each frame. A manual count disables adaptation.
+
+Median AO time on the moving Treneska routes changed from 6.76 to 6.65 ms in the forest, 2.16 to 1.84 ms in the tunnel and 2.73 to 2.53 ms on the hillside. The Naszran sewer sweep went from 2.80 to 2.63 ms. These figures include guide generation and exclude the denoiser.
