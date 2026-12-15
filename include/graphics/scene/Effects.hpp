@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <optional>
 
 namespace black
 {
@@ -179,6 +180,8 @@ namespace graphics::scene
         bool hideBeams = false;                     ///< Suppress matched streams in the current settings.
         std::uint32_t beamFrame = UINT32_MAX;       ///< Most recent check before an additive batch.
         rt::Options requested;                      ///< Settings on the title thread.
+        std::optional<Camera> worldCamera;          ///< Projection that produced the world depth buffer.
+        std::uint32_t worldFrame = UINT32_MAX;      ///< Title tick that owns the captured projection.
         std::uint32_t submittedActors = UINT32_MAX; ///< Last title tick with a completed actor list.
         std::uint32_t submitted = UINT32_MAX;       ///< Last title tick submitted.
         std::uint64_t reconstructed = UINT64_MAX;   ///< Last frame with temporal reconstruction requested.

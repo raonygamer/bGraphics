@@ -158,10 +158,14 @@ namespace graphics::scene
         context.Hooks.HookFunction(black::DrawList::Draw, [this](auto& original, foundry::GPointer<black::DrawList> list)
         {
             const auto* display = ((shading.Active() || shading.ChangesMaterials()) && CanShade()) || (requested.Active() && Available()) || (reconstruction.Major && CanReconstruct()) ? black::Display::Get() : nullptr;
-            if (display && list.Get() == display->SceneLists.data() && shading.ChangesMaterials() && CanShade() && observing && display->Camera.Render)
+            if (display && list.Get() == display->SceneLists.data())
             {
-                const auto* world = black::World::Get();
-                if (const auto view = scene::Camera::Capture(*display->Camera.Render); view && world)
+                // The game updates the camera again before LateWorld. Its
+                // opaque depth still belongs to the first scene list.
+                worldFrame = *black::GameTimer::Frame;
+                worldCamera = display->Camera.Render ? Camera::Capture(*display->Camera.Render) : std::nullopt;
+                const auto* world = shading.ChangesMaterials() && CanShade() && observing ? black::World::Get() : nullptr;
+                if (worldCamera && world)
                 {
                     if (shading.CollectLights())
                     {
@@ -171,7 +175,7 @@ namespace graphics::scene
                         if (particles && *particles)
                             CaptureFires(**particles, enabled, world->Timer.Time, attachments);
                     }
-                    const raster::View data = { *view, shading, world->Timer.Time };
+                    const raster::View data = { *worldCamera, shading, world->Timer.Time };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
                 }
             }
@@ -338,12 +342,16 @@ namespace graphics::scene
             return;
         if (models && !actorsReady && !shading.Active() && !reconstruction.Major)
             return;
-        const auto* display = black::Display::Get();
-        if (!display || !display->Camera.Render)
-            return;
-        const auto camera = scene::Camera::Capture(*display->Camera.Render);
-        if (!camera)
-            return;
+        if (worldFrame != frame || !worldCamera)
+        {
+            const auto* display = black::Display::Get();
+            if (!display || !display->Camera.Render)
+                return;
+            worldCamera = Camera::Capture(*display->Camera.Render);
+            if (!worldCamera)
+                return;
+            worldFrame = frame;
+        }
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
         const auto revision = geometry ? CaptureLevel() : 0;
         if (!revision && !reconstruction.Major && !shading.Active())
@@ -351,7 +359,7 @@ namespace graphics::scene
         submitted = frame;
         if (live)
             submittedActors = frame;
-        Marker marker = { revision, *camera, reconstruction, shading, {}, actorsReady, requested };
+        Marker marker = { revision, *worldCamera, reconstruction, shading, {}, actorsReady, requested };
         host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
         enabled.Sources.clear();
     }
