@@ -73,7 +73,7 @@ namespace graphics::rt
             std::array<VkImageMemoryBarrier, 2> barriers = {};
             for (unsigned i = 0; i < Hits.size(); ++i)
             {
-                Hits[i].Create(device, size, VK_FORMAT_R32G32B32A32_UINT);
+                Hits[i].Create(device, { size.width, size.height * 3 }, VK_FORMAT_R32_UINT);
                 barriers[i] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = Hits[i].Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
@@ -259,7 +259,14 @@ namespace graphics::rt
             air->BeamRevision = UINT64_MAX;
         }
         const bool specular = options.Reflects() && mask && pass.Colour.View;
-        const bool reuse = specular && options.Tracing == Mode::Cached && pass.Samples == VK_SAMPLE_COUNT_1_BIT && !pass.DepthSamples.View && !reflectionFailure;
+        // The cache encodes distances from .002 through 120 m and reserves
+        // the final two material codes for cutouts and transient instances.
+        const bool reuse = specular && options.Tracing == Mode::Cached && pass.Samples == VK_SAMPLE_COUNT_1_BIT && !pass.DepthSamples.View && !reflectionFailure &&
+                           full.height <= device.Properties.limits.maxImageDimension2D / 3 && options.ReflectionDistance <= 120.f &&
+                           std::ranges::all_of(data.Units, [](const auto& mesh)
+        {
+            return !mesh || mesh->Indices.size() / 3 <= 0x7ffff;
+        });
         if (!reuse || (reflections && (reflections->Size.width != full.width || reflections->Size.height != full.height)))
             reflections.reset();
         // Translating even a few millimetres usually invalidates nearly all

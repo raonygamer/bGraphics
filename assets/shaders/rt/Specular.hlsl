@@ -71,9 +71,33 @@ float3 radiance(float3 origin, float3 direction, uint index, uint2 sample)
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
 
+#if defined(REUSE) || defined(RESOLVE)
+// Three contiguous planes. Read or write only the header for empty pixels.
+// The normal stays at 16 bits per axis, preserving the exact reuse test.
+int2 planeOffset()
+{
+    return int2(0, int(Viewport.w));
+}
+
+uint4 loadRecord(Texture2D<uint> field, int2 p)
+{
+    const uint header = field.Load(int3(p, 0));
+    if (!header)
+        return 0;
+    const uint axis = field.Load(int3(p + planeOffset(), 0));
+    const uint hit = field.Load(int3(p + 2 * planeOffset(), 0));
+    const uint code = hit & 0xfffffu;
+    // Only opaque static geometry needs a primitive for the material lookup.
+    const uint index = code < 0xffffeu ? ((code & 1u) << 29) | (code >> 1) : (code == 0xffffeu ? 3u : 2u) << 29;
+    const uint range = ((header >> 24) << 12) | (hit >> 20);
+    const uint distance = range ? (range << 7) + 0x3b000000u : 0;
+    return uint4(header & 0x7fffffu, axis, distance | ((header & 0x800000u) << 8), index);
+}
+#endif
+
 #if defined(REUSE)
-Texture2D<uint4> OldHits : register(t6);
-[[vk::image_format("rgba32ui")]] RWTexture2D<uint4> Hits : register(u0);
+Texture2D<uint> OldHits : register(t6);
+[[vk::image_format("r32ui")]] RWTexture2D<uint> Hits : register(u0);
 
 // Reproject the receiver and validate the ray itself, not the screen colour.
 // A displaced hit may be carried once. Exact matches can persist.
@@ -90,7 +114,7 @@ bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orient
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
     if (any(screen < 0) || any(screen >= Viewport.zw))
         return false;
-    const uint4 prior = OldHits.Load(int3(int2(screen), 0));
+    const uint4 prior = loadRecord(OldHits, int2(screen));
     if (!prior.x || prior.y != orientation || (prior.w >> 29) == 2 || (prior.w >> 29) == 5 ||
         abs(f16tof32(prior.x) - v.z) > .001 + v.z * .0008)
         return false;
@@ -115,11 +139,11 @@ bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orient
 #endif
 
 #ifdef RESOLVE
-Texture2D<uint4> Hits : register(t6);
+Texture2D<uint> Hits : register(t6);
 float4 pixel(float4 position : SV_Position) : SV_Target
 {
     const int2 p = int2(position.xy);
-    const uint4 record = Hits.Load(int3(p, 0));
+    const uint4 record = loadRecord(Hits, p);
     if (!record.x)
         return 0;
     const float depth = viewDepth(storedDepth(p, 0));
@@ -127,7 +151,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
     const float3 direction = reflect(normalize(offset), normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(depth * .0008, .008, .04);
-    return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), f16tof32(record.x >> 16));
+    return float4(radiance(origin, direction, 0, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
 }
 #else
 #ifdef REUSE
@@ -171,7 +195,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         sample = intersection(origin, direction);
     else if (shifted)
         sample.x |= 0x80000000u;
-    return uint4(f32tof16(centre.z) | (f32tof16(weight) << 16), orientation, sample);
+    return uint4(f32tof16(centre.z) | (uint(round(weight * 255)) << 15), orientation, sample);
 #else
     return float4(radiance(origin, direction, index, intersection(origin, direction)), weight);
 #endif
@@ -181,8 +205,24 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
-    if (all(id.xy < uint2(Viewport.zw)))
-        Hits[id.xy] = receiver(float4(id.xy + .5, 0, 1));
+    if (any(id.xy >= uint2(Viewport.zw)))
+        return;
+    const int2 p = int2(id.xy);
+    const uint4 record = receiver(float4(p + .5, 0, 1));
+    if (!record.x)
+    {
+        Hits[p] = 0;
+        return;
+    }
+    const uint unit = record.w >> 29;
+    const uint code = unit < 2 ? (record.w << 1) | unit : (unit == 2 || unit == 5 ? 0xfffffu : 0xffffeu);
+    // The 16 possible exponents between .002 and 120 m leave 16 mantissa
+    // bits. Zero is outside the valid interval and identifies sky.
+    const uint bits = record.z & 0x7fffffffu;
+    const uint range = bits ? ((bits - 0x3b000000u + 64) >> 7) : 0;
+    Hits[p] = record.x | ((record.z >> 31) << 23) | ((range >> 12) << 24);
+    Hits[p + planeOffset()] = record.y;
+    Hits[p + 2 * planeOffset()] = (range << 20) | (code & 0xfffffu);
 }
 #endif
 #endif
