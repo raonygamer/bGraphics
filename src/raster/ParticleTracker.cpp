@@ -95,8 +95,12 @@ namespace graphics::raster
         const float smoothing = 1 - std::exp(-dt / .12f);
         for (auto& track : std::span(tracks).first(live))
             track.Matched = false;
-        for (const auto& cluster : std::span(clusters).first(count))
+        for (auto cluster : std::span(clusters).first(count))
         {
+            // Additive quads contribute together. Use the length of their intensity vector
+            // to keep overlapping fire sprites from saturating the entire cluster.
+            const float energy = std::min(4.f, std::sqrt(cluster.Weight * cluster.Tint[3]));
+            cluster.Tint[3] = std::lerp(cluster.Tint[3], energy, std::clamp(cluster.Position[3] - 4.f, 0.f, 1.f));
             Track* nearest = nullptr;
             float best = 6.25f;
             for (auto& track : std::span(tracks).first(live))

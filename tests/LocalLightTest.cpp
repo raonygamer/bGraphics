@@ -108,6 +108,14 @@ int main()
     if (burst(.01f))
         return 15;
 
+    // A burst of individually dim quads needs the same envelope as one bright sprite.
+    for (int i = 0; i < 25; ++i)
+        tracker.Observe({ 5, 0, 3, 8 }, { .3f, .15f, .06f, .5f });
+    const float start = burst(.015f);
+    if (!(start > 0 && start < .75f) || std::abs(burst(.06f) - .75f) > 1.e-5f || std::abs(burst(.22f) - .75f * std::exp(-1.f)) > 1.e-5f)
+        return 21;
+    tracker.Reset();
+
     using graphics::scene::Fixture;
     const Fixture::Vertex strip[] = {
         { { -.1f, 4, 0 }, 1, 0xffffff, {} },
