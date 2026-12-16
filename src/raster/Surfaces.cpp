@@ -123,19 +123,29 @@ namespace graphics::raster
 
     Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout) noexcept
     {
-        if (!opaque || frame != renderer.GetFrameIndex() || runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
+        if (runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
             return {};
         using Constants = runner::shader::nv2a::FragmentConstants;
         if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
             return {};
         const auto* bytes = draw.FragmentUniforms.Bytes.data();
         const auto stride = draw.Pipeline.Bindings[0].Stride;
+        const auto& blend = draw.Pipeline.Blend;
+        const bool plain = key.StageProgram == 1 && key.CombinerControl == 0x11101 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8301010;
+        // Source-over grime colours an existing receiver. Its transparent
+        // border can cover several metres of sloping terrain. Keep the
+        // underlying depth and material even where the decal is visible.
+        const bool decal = plain && stride == 24 && !key.AlphaKill && !key.AlphaTest && blend.Enable && blend.ColorOperation == BlendOperation::Add &&
+                           blend.SourceColor == BlendFactor::SourceAlpha && blend.DestinationColor == BlendFactor::InverseSourceAlpha;
+        if (decal)
+            draw.State.DepthWrite = false;
+        if (!opaque || frame != renderer.GetFrameIndex())
+            return {};
         const auto& settings = active.Shading;
         if (cutout)
         {
             // These depth-writing cards blend their edges over the unlit world.
             // Keep both sides of that blend in the same colour space.
-            const auto& blend = draw.Pipeline.Blend;
             if (!settings.Relight || !foliage || !blend.Enable || blend.SourceColor != BlendFactor::SourceAlpha || blend.DestinationColor != BlendFactor::InverseSourceAlpha ||
                 key.StageProgram != 1 || key.CombinerControl != 0x11101 || key.ColorInputs[0] != 0xC8C40000 || key.FinalInputs0 != 0x130C0300 || key.FinalInputs1 != 0x1C80)
                 return {};
@@ -151,10 +161,8 @@ namespace graphics::raster
         if (key.AlphaKill || key.AlphaTest)
             return {};
         const bool atlas = glossy || (stride == 28 && key.StageProgram == 0x21 && key.CombinerControl == 0x11102 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x2080 && key.ColorInputs[0] == 0xC820C940 && key.ColorInputs[1] == 0xCCD90000);
-        const bool plain = key.StageProgram == 1 && key.CombinerControl == 0x11101 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8301010;
         if (!atlas && (!(sphere || plain) || (stride != 24 && stride != 36)))
             return {};
-        const auto& blend = draw.Pipeline.Blend;
         const bool relight = atlas ? settings.Unbaked : settings.Relight;
         const bool mapped = sphere || glossy;
         const auto replacement = atlas ? scenery : model;
@@ -167,7 +175,7 @@ namespace graphics::raster
         {
             // Class 2 grime blends both albedos. Class 8's final combiner
             // (0x2080) supplies constant one, even on source-over draws.
-            const bool grime = plain && settings.Relight && stride == 24;
+            const bool grime = decal && settings.Relight;
             const bool opaqueGloss = glossy && mask && blend.ColorOperation == BlendOperation::Add;
             if ((!grime && !opaqueGloss) || blend.SourceColor != BlendFactor::SourceAlpha || blend.DestinationColor != BlendFactor::InverseSourceAlpha)
                 return {};

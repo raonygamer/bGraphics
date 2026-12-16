@@ -158,6 +158,8 @@ namespace graphics::scene
         if (actors && !failed.load(std::memory_order_relaxed) && !(deferred && deferredFailed.load(std::memory_order_relaxed)))
         {
             const auto receiver = surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
+            if (!state.DepthWrite)
+                return;
             if (receiver.Albedo)
                 reference = (reference & ~Transparent) | Albedo;
             if (receiver.Mask)
