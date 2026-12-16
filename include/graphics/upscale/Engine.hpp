@@ -3,7 +3,9 @@
 #include <graphics/assets/Catalog.hpp>
 #include <graphics/upscale/ImageOps.hpp>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 /// Upstream inference network, used only by the generation worker.
 class RealESRGAN;
@@ -39,6 +41,9 @@ namespace graphics::upscale
         int Rest = 100;                 ///< Delay as a percentage of processing time.
         /// @return Stable cache directory per output recipe.
         std::string Profile() const;
+        /// @param name Cache folder name.
+        /// @return Output settings for a canonical, selectable recipe, empty otherwise.
+        static std::optional<Options> ParseProfile(std::string_view name);
         /// @return Whether all generation and scheduling parameters match.
         bool operator==(const Options&) const = default;
     };

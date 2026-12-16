@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace graphics
 {
@@ -35,7 +36,7 @@ namespace graphics
         foundry::Logger::Info("Averaged {} baked lighting atlases", lighting.size());
     }
 
-    void TextureSource::Run(std::stop_token stop)
+    void TextureSource::Measure(std::stop_token stop)
     {
         std::error_code scanError;
         std::uintmax_t used = 0;
@@ -51,6 +52,10 @@ namespace graphics
             }
         }
         diskBytes = used;
+    }
+
+    void TextureSource::Run(std::stop_token stop)
+    {
         std::uint64_t version = 0;
         while (!stop.stop_requested())
         {
@@ -62,6 +67,7 @@ namespace graphics
             if (stop.stop_requested())
                 return;
             version = revision;
+            const bool recount = std::exchange(measure, false);
             const auto recipe = options;
             const bool clear = task == Task::Clear;
             const bool generate = task == Task::Generate;
@@ -86,6 +92,8 @@ namespace graphics
                         ++revision;
                     continue;
                 }
+                if (recount)
+                    Measure(stop);
                 if (!generate && lightmaps && !diskBytes)
                     continue;
                 if (!indexed)

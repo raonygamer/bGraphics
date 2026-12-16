@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <foundry/I18n.hpp>
+#include <foundry/mods/CachePresets.hpp>
 #include <foundry/ui/options/ModSettingsPage.hpp>
 #include <runner/render/DrawTypes.hpp>
 #include <vector>
@@ -36,6 +37,10 @@ namespace graphics
     private:
         /// Copies player preferences to the worker as a single recipe.
         void Apply();
+        /// @return Texture generation and scheduling settings for the current page.
+        upscale::Options GetTextureOptions() const;
+        /// @param name Imported texture folder. Keeps the local scheduling options.
+        void SelectPreset(std::string_view name);
         /// @param raster Target for the shared shader controls.
         void AddShaders(foundry::ui::options::OptionPage& raster);
         /// @return Whether the active preset admits ray queries.
@@ -64,6 +69,8 @@ namespace graphics
         bool hasBlur;                                            ///< Instruction sites present.
         std::chrono::steady_clock::time_point confirmUntil = {}; ///< Second press deadline for deletion.
         std::unique_ptr<foundry::I18n::Source> messages;         ///< Owns the package catalog until after all rows are gone.
+        bool selecting = false;                                  ///< Publish an imported recipe once, after restoring all its fields.
+        foundry::mods::CachePresets presets;                     ///< Background transfer of generated textures.
         foundry::ui::options::ModSettingsPage page;              ///< Owns the rows and persistent values.
     };
 }

@@ -25,7 +25,8 @@ namespace graphics
         /// @param baked Whether to sample original lightmaps.
         /// @param enhanced Whether to stream generated images.
         /// @param settings Active recipe.
-        void Configure(bool baked, bool enhanced, const upscale::Options& settings);
+        /// @param refresh Recount and rescan after selecting imported files, even for the same recipe.
+        void Configure(bool baked, bool enhanced, const upscale::Options& settings, bool refresh = false);
         /// Starts or resumes generation without waiting for any network or disc access.
         void Generate();
         /// Requests cancellation at the next image boundary.
@@ -71,6 +72,8 @@ namespace graphics
 
         /// @param stop Shutdown token.
         void Run(std::stop_token stop);
+        /// @param stop Shutdown between directories or files.
+        void Measure(std::stop_token stop);
         /// Publishes flat per-atlas lighting once, without doing disc I/O on the draw thread.
         /// @param stop Shutdown between textures.
         void Flatten(std::stop_token stop);
@@ -99,6 +102,7 @@ namespace graphics
         std::atomic<bool> hd = false;                                                                  ///< Use cached images.
         mutable std::mutex mutex;                                                                      ///< Protects the work queue, recipe and display state.
         std::condition_variable_any wake;                                                              ///< Work, cancellation and timeout notifications.
+        bool measure = true;                                                                           ///< Recount cache files on first use and after a preset import.
         std::uint64_t revision = 1;                                                                    ///< Wakes the worker for a new index, recipe or action.
         std::uint64_t epoch = 2;                                                                       ///< Recipe ID. One denotes a flat lighting image.
         upscale::Options options;                                                                      ///< Next generation settings.

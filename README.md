@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.0` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.25.25.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.281` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.0.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -97,6 +97,8 @@ Completed images are published individually. Until a validated mip chain is read
 | Performance | Choose GPU, tile size, rest between images and compression worker count. Full GPU use skips rest and allows larger automatic tiles. In Background mode a rest of 100% waits for the preceding image's processing time, up to two seconds. |
 
 The per-mod data directory holds `settings.json` and `textures/`. Changing a model, scale, correction, mip or compression option selects the corresponding cache. Switching back reuses existing files. Scheduling changes share the same cache. **Restore Defaults** keeps generated files.
+
+**Export Cache** writes the selected texture recipe to `exports/<cache folder>.zip` in the mod data directory. You can export a partial set and generate missing images later. **Import Preset** checks the ZIP and adds missing textures without replacing local files. Open **Presets** and select the imported folder name to use its textures and restore its generation settings. GPU and worker preferences stay local. **Delete Cache** also removes imported textures and their list entries. Exported ZIP files remain available.
 
 ## Build
 

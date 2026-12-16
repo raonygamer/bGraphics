@@ -12,6 +12,10 @@ namespace graphics::upscale
         /// @param root Per-mod cache root.
         /// @param settings Generation recipe.
         Cache(const std::filesystem::path& root, const Options& settings);
+        /// @param path Staged or generated file.
+        /// @param profile Cache folder name.
+        /// @return Whether the DDS matches a possible output of this recipe.
+        static bool Validate(const std::filesystem::path& path, std::string_view profile);
         /// @param surface Source texture.
         /// @return True for a complete, compatible DDS mip chain.
         bool Contains(const assets::Surface& surface) const;

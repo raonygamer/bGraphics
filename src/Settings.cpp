@@ -181,8 +181,35 @@ namespace graphics
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
         messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
+        presets({
+                    .Root = context.DataDirectory / "textures",
+                    .Exports = context.DataDirectory / "exports",
+                    .Extension = ".dds",
+                    .MaxBytes = 96ull << 20,
+                    .Accepts = [bc7 = supportsBC7](std::string_view name)
+    {
+        const auto recipe = upscale::Options::ParseProfile(name);
+        return recipe && (!recipe->Compressed || bc7);
+    },
+                    .Validate = upscale::Cache::Validate,
+                    .Busy = [this]
+    {
+        return textures.IsBusy();
+    },
+                    .Current = [this]
+    {
+        return GetTextureOptions().Profile();
+    },
+                    .Apply = [this](std::string_view name)
+    {
+        SelectPreset(name);
+    },
+                },
+                context.Runner.Window),
         page(context, Definitions(messages.get(), samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
+        if (selecting)
+            return;
         const auto view = static_cast<rt::Debug>(page.Value(DebugView));
         if (index == Occlusion && !page.IsEnabled(Occlusion) && (view == rt::Debug::Occlusion || view >= rt::Debug::Traversal))
             page.Set(DebugView, 0);
@@ -253,7 +280,9 @@ namespace graphics
         raster->Add(page.MakeRow(Anisotropy), 50);
         raster->Add(page.MakeRow(Distance), 51);
         raster->Add(page.MakeRow(Blur), 52);
-        graphics->Add(page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", State, RayTracing), 60);
+        auto textureMenu = page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", State, RayTracing);
+        presets.Attach(*textureMenu.GetLinked(), RayTracing);
+        graphics->Add(std::move(textureMenu), 60);
         for (const auto row : { Lightmaps, Lightshafts })
             graphics->Add(page.MakeRow(row, [this, row](int value, int)
             {
@@ -419,11 +448,16 @@ namespace graphics
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
         visibility.SetDistance(shaders ? Distances[page.Value(Distance)] : 1, rays.Active() && effects.Available() && !page.IsEnabled(ModelLODs));
-        constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
-        constexpr std::uint32_t Workers[] = { 0, 1, 2, 4, 8 };
         Filtering.store(static_cast<std::uint8_t>(1u << (shaders ? page.Value(Anisotropy) : 0)), std::memory_order_relaxed);
         confirmUntil = {};
-        const upscale::Options recipe = {
+        textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), page.IsEnabled(UseHD), GetTextureOptions());
+    }
+
+    upscale::Options Settings::GetTextureOptions() const
+    {
+        constexpr int Sizes[] = { 0, 32, 64, 100, 200 };
+        constexpr std::uint32_t Workers[] = { 0, 1, 2, 4, 8 };
+        return {
             .Network = static_cast<upscale::Model>(page.Value(Model)),
             .Scale = static_cast<std::uint32_t>(page.Value(Scale) + 2),
             .Augment = page.IsEnabled(Augment),
@@ -441,7 +475,30 @@ namespace graphics
             .Background = page.Value(Load) == 0,
             .Rest = page.Value(Rest),
         };
-        textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), page.IsEnabled(UseHD), recipe);
+    }
+
+    void Settings::SelectPreset(std::string_view name)
+    {
+        const auto recipe = upscale::Options::ParseProfile(name);
+        if (!recipe || (recipe->Compressed && !supportsBC7))
+            return;
+        selecting = true;
+        page.Set(Model, static_cast<int>(recipe->Network));
+        page.Set(Scale, recipe->Scale - 2);
+        page.Set(Augment, recipe->Augment);
+        page.Set(FullMips, recipe->FullMips);
+        page.Set(Colour, recipe->Colour);
+        page.Set(Passes, recipe->Passes);
+        page.Set(Mask, recipe->Mask);
+        page.Set(MaskPasses, recipe->MaskPasses);
+        page.Set(Alpha, recipe->Alpha);
+        page.Set(Format, recipe->Compressed ? 0 : 1);
+        if (recipe->Compressed)
+            page.Set(Effort, recipe->Quality);
+        page.Set(UseHD, 1);
+        selecting = false;
+        confirmUntil = {};
+        textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), true, GetTextureOptions(), true);
     }
 
     bool Settings::IsAvailable(std::size_t row) const
@@ -518,6 +575,8 @@ namespace graphics
             return visibility.IsSupported();
         if (row == Anisotropy)
             return maxFilter >= 2;
+        if (row >= State && row < RayTracing && presets.IsBusy())
+            return row == Stop;
         if (row == Format && !supportsBC7)
             return false;
         if (row == Effort && (!supportsBC7 || page.Value(Format) != 0))
@@ -584,7 +643,12 @@ namespace graphics
         if (row == Generate)
             textures.Generate();
         if (row == Stop)
-            textures.Stop();
+        {
+            if (presets.IsBusy())
+                presets.Stop();
+            else
+                textures.Stop();
+        }
         if (row == Defaults)
             page.Restore(State, RayTracing);
     }

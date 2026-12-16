@@ -69,7 +69,13 @@ namespace
         other.Network = upscale::Model::Fast;
         Check(!upscale::Cache(scratch.Path, other).Contains(source), "model isolation");
         const auto file = std::filesystem::directory_iterator(scratch.Path / recipe.Profile())->path();
+        const auto parsed = upscale::Options::ParseProfile(recipe.Profile());
+        Check(parsed && *parsed == recipe, "recipe round trip");
+        Check(upscale::Cache::Validate(file, recipe.Profile()), "import complete DDS");
+        other.Compressed = !compressed;
+        Check(!upscale::Cache::Validate(file, other.Profile()), "wrong encoding");
         std::filesystem::resize_file(file, 128);
+        Check(!upscale::Cache::Validate(file, recipe.Profile()), "reject truncated import");
         Check(!cache.Contains(source) && !cache.Load(source), "truncated entry");
         Check(cache.Write(source, pixels) && cache.Contains(source), "repair");
         source.Roles |= assets::Lightmap;
@@ -103,6 +109,12 @@ int main()
         auto full = background;
         full.Background = false;
         Check(background.Profile() == full.Profile(), "scheduling keeps cache");
+        constexpr auto profile = "v1-0-4x-false-false-40-2-100-3-0-bc7-2";
+        const auto parsed = Options::ParseProfile(profile);
+        Check(parsed && parsed->Profile() == profile && parsed->Quality == 2 && parsed->Colour == 40, "existing cache name");
+        for (const auto name : { "", "v1-0-4x", "v1-1-4x-yes-true-40-2-100-3-0", "v1-2-5x-true-true-40-1-0-1-0", "v1-0-2x-false-false-39-2-0-1-0",
+                                 "v1-0-4x-false-false-40-2-100-3-0-bc7-3", "v1-0-4x-false-false-40-2-100-3-0-bc7-2-extra" })
+            Check(!Options::ParseProfile(name), "reject invalid recipe");
         RoundTrip(false);
         RoundTrip(true);
         return 0;

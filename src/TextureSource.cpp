@@ -44,14 +44,16 @@ namespace graphics
         gpu.Invalidate();
     }
 
-    void TextureSource::Configure(bool baked, bool enhanced, const upscale::Options& settings)
+    void TextureSource::Configure(bool baked, bool enhanced, const upscale::Options& settings, bool refresh)
     {
         std::lock_guard lock(mutex);
         const bool changed = options != settings && options.Profile() != settings.Profile();
         options = settings;
         const bool previous = lightmaps.exchange(baked);
         const bool oldHD = hd.exchange(enhanced);
-        if (changed)
+        if (refresh)
+            measure = true;
+        if (changed || refresh)
             Reset();
         else if (previous != baked || oldHD != enhanced)
         {

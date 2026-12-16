@@ -104,6 +104,36 @@ namespace graphics::upscale
         return error ? 0 : size;
     }
 
+    bool Cache::Validate(const std::filesystem::path& path, std::string_view profile)
+    {
+        const auto recipe = Options::ParseProfile(profile);
+        std::ifstream file(path, std::ios::binary);
+        Header header;
+        if (!recipe || !file.read(reinterpret_cast<char*>(header.data()), sizeof(header)))
+            return false;
+
+        // The original mip tail is not stored in the DDS. Reuse the exact writer
+        // layout for each possible tail. The disc catalog still governs playback.
+        assets::Surface source = {};
+        source.Width = header[4] / recipe->Scale;
+        source.Height = header[3] / recipe->Scale;
+        source.Roles = assets::Colour;
+        if (!source.Eligible() || !source.Width || !source.Height)
+            return false;
+        for (source.Levels = 1; source.Levels <= 16; ++source.Levels)
+        {
+            const Layout layout(source, *recipe);
+            if (layout.Words == header)
+            {
+                file.seekg(0, std::ios::end);
+                return layout.Check(file);
+            }
+            if (recipe->FullMips || layout.Words[7] <= source.Levels)
+                break;
+        }
+        return false;
+    }
+
     bool Cache::Contains(const assets::Surface& surface) const
     {
         std::ifstream file(File(surface), std::ios::binary | std::ios::ate);

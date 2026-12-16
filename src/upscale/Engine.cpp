@@ -1,7 +1,10 @@
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <format>
 #include <gpu.h>
 #include <graphics/upscale/Engine.hpp>
+#include <ranges>
 #include <realesrgan.h>
 #include <utility>
 
@@ -18,6 +21,42 @@ namespace graphics::upscale
     {
         const auto id = std::format("v1-{}-{}x-{}-{}-{}-{}-{}-{}-{}", static_cast<int>(Network), Scale, Augment, FullMips, Colour, Passes, Mask, MaskPasses, Alpha);
         return Compressed ? std::format("{}-bc7-{}", id, Quality) : id;
+    }
+
+    std::optional<Options> Options::ParseProfile(std::string_view name)
+    {
+        std::array<std::string_view, 12> fields;
+        std::size_t count = 0;
+        for (auto field : name | std::views::split('-'))
+        {
+            if (count == fields.size() || field.empty())
+                return {};
+            fields[count++] = std::string_view(field.begin(), field.end());
+        }
+        if ((count != 10 && count != 12) || !fields[2].ends_with('x'))
+            return {};
+        fields[2].remove_suffix(1);
+        auto read = [&](std::size_t index, auto& number, int low, int high, int step = 1)
+        {
+            const auto field = fields[index];
+            const auto end = field.data() + field.size();
+            const auto result = std::from_chars(field.data(), end, number);
+            return result.ec == std::errc{} && result.ptr == end && int(number) >= low && int(number) <= high && int(number) % step == 0;
+        };
+        Options result;
+        int model = 0;
+        result.Compressed = count == 12;
+        if (!read(1, model, 0, int(Model::Fast)) || !read(2, result.Scale, 2, 4) ||
+            !read(5, result.Colour, 0, 100, 5) || !read(6, result.Passes, 1, 5) ||
+            !read(7, result.Mask, 0, 100, 5) || !read(8, result.MaskPasses, 1, 5) ||
+            !read(9, result.Alpha, 0, 100, 5) || (result.Compressed && !read(11, result.Quality, 0, 2)))
+            return {};
+        result.Network = static_cast<Model>(model);
+        result.Augment = fields[3] == "true";
+        result.FullMips = fields[4] == "true";
+        if (result.Profile() != name)
+            return {};
+        return result;
     }
 
     Engine::Engine() = default;
