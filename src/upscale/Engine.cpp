@@ -108,6 +108,11 @@ namespace graphics::upscale
         return {};
     }
 
+    std::uint64_t Engine::InputPixels(const assets::Surface& surface)
+    {
+        return std::uint64_t(surface.Width + 2 * Margin) * (surface.Height + 2 * Margin);
+    }
+
     Pixels Engine::Enlarge(const Pixels& source, const assets::Surface& surface)
     {
         if (!network || source.Data.empty())

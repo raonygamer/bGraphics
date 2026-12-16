@@ -72,5 +72,6 @@ namespace graphics
         bool selecting = false;                                  ///< Publish an imported recipe once, after restoring all its fields.
         foundry::mods::CachePresets presets;                     ///< Background transfer of generated textures.
         foundry::ui::options::ModSettingsPage page;              ///< Owns the rows and persistent values.
+        foundry::events::EventBus::Subscription warning;         ///< First visit to texture generation settings.
     };
 }

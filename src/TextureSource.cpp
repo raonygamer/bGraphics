@@ -77,6 +77,7 @@ namespace graphics
         std::lock_guard lock(mutex);
         if (task != Task::Idle)
             return;
+        eta.clear();
         task = Task::Generate;
         cancel = false;
         ++revision;
@@ -136,6 +137,14 @@ namespace graphics
     {
         std::lock_guard lock(mutex);
         return task == Task::Generate && !cancel;
+    }
+
+    std::string TextureSource::GetETA() const
+    {
+        std::lock_guard lock(mutex);
+        if (task != Task::Generate || cancel)
+            return "-";
+        return eta.empty() ? "ESTIMATING" : eta;
     }
 
     float TextureSource::GetProgress() const

@@ -2,6 +2,7 @@
 #include <graphics/upscale/Generation.hpp>
 
 #include <foundry/Logger.hpp>
+#include <foundry/mods/GenerationTime.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -157,6 +158,8 @@ namespace graphics
         using Clock = std::chrono::steady_clock;
         const upscale::Cache cache(root, settings);
         std::unordered_set<std::uint64_t> files;
+        foundry::mods::GenerationTime estimate;
+        double remaining = 0;
         std::size_t eligible = 0;
         const auto entries = catalog.Entries();
         for (const auto& entry : entries)
@@ -168,6 +171,8 @@ namespace graphics
             ++eligible;
             if (cache.Contains(entry))
                 files.insert(entry.Hash);
+            else
+                remaining += upscale::Engine::InputPixels(entry);
         }
         foundry::Logger::Info("{} / {} textures cached for {}", files.size(), eligible, settings.Profile());
         std::unique_ptr<upscale::Generation> job;
@@ -263,6 +268,14 @@ namespace graphics
                 foundry::Logger::Warn("Generation stopped on {}: {}", catalog.Path(entry.File), error);
                 job.reset();
             }
+            std::string label;
+            if (error.empty())
+            {
+                const auto pixels = upscale::Engine::InputPixels(entry);
+                remaining -= pixels;
+                estimate.Record(pixels, end);
+                label = estimate.Estimate(remaining);
+            }
             lock.lock();
             if (version != revision)
                 break;
@@ -273,6 +286,7 @@ namespace graphics
                 cancel = false;
                 continue;
             }
+            eta = std::move(label);
             available.insert(entry.Hash);
             gpu.Invalidate();
         }

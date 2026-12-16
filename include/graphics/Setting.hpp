@@ -16,11 +16,12 @@ namespace graphics
         Lightshafts,             ///< Original additive light beams.
         TracedLightmaps,         ///< Baked lighting preference during ray tracing.
         TracedLightshafts,       ///< Original beams alongside traced shafts.
+        UseHD,                   ///< Use player-generated textures.
         State,                   ///< Texture generation status.
+        ETA,                     ///< Estimated time left to generate missing textures.
         Generate,                ///< Start or resume the current recipe.
         Stop,                    ///< Stop at the next image boundary.
         Clear,                   ///< Remove all cache variants.
-        UseHD,                   ///< Use player-generated textures.
         Defaults,                ///< Reset the upscaler settings.
         Network,                 ///< Model selection page.
         Scale,                   ///< Output ratio.

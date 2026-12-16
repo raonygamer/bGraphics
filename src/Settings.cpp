@@ -60,11 +60,12 @@ namespace graphics
                 Row::Toggle("lightshafts", label("bgraphics/lightshafts", "LIGHTSHAFTS"), true),
                 Row::Toggle("lightmaps_with_rt", ""),
                 Row::Toggle("lightshafts_with_rt_shafts", ""),
+                Row::Toggle("use_hd", label("bgraphics/use_hd", "USE UPSCALED TEXTURES"), true),
                 Row::Status("progress", label("bgraphics/progress", "STATE")),
+                Row::Status("eta", "ETA"),
                 Row::Action("generate", label("bgraphics/generate", "GENERATE")),
                 Row::Action("stop", label("bgraphics/stop", "STOP")),
                 Row::Action("clear", label("bgraphics/clear", "DELETE CACHE")),
-                Row::Toggle("use_hd", label("bgraphics/use_hd", "USE UPSCALED TEXTURES"), true),
                 Row::Action("defaults", label("bgraphics/defaults", "RESTORE DEFAULTS")),
                 Row::Tab("network", label("bgraphics/network", "NETWORK")),
                 Row::Choice("scale", label("bgraphics/scale", "SCALE"), { "2X", "3X", "4X" }, 2),
@@ -280,8 +281,13 @@ namespace graphics
         raster->Add(page.MakeRow(Anisotropy), 50);
         raster->Add(page.MakeRow(Distance), 51);
         raster->Add(page.MakeRow(Blur), 52);
-        auto textureMenu = page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", State, RayTracing);
-        presets.Attach(*textureMenu.GetLinked(), RayTracing);
+        auto textureMenu = page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", UseHD, State);
+        auto advanced = page.MakeLink("ADVANCED", State, RayTracing);
+        warning = page.WarnOnce(*advanced.GetLinked(), "generation_warning_seen", "GENERATE uses Real-ESRGAN to enlarge textures from your game disc. "
+                                                                                  "It saves higher-resolution copies on disk and leaves the originals intact.\n\n"
+                                                                                  "This can take hours, use most of your GPU and slow the game. "
+                                                                                  "Choose IMPORT PRESET to skip this work.");
+        presets.Attach(*textureMenu.GetLinked(), RayTracing, std::move(advanced));
         graphics->Add(std::move(textureMenu), 60);
         for (const auto row : { Lightmaps, Lightshafts })
             graphics->Add(page.MakeRow(row, [this, row](int value, int)
@@ -563,7 +569,7 @@ namespace graphics
             return false;
         if (row >= RayTracing)
             return AllowsTracing() && effects.Available() && (row == RayTracing || page.IsEnabled(RayTracing));
-        if (row == State)
+        if (row == State || row == ETA)
             return true;
         if (row == SMAA)
             return filter.IsAvailable();
@@ -575,7 +581,7 @@ namespace graphics
             return visibility.IsSupported();
         if (row == Anisotropy)
             return maxFilter >= 2;
-        if (row >= State && row < RayTracing && presets.IsBusy())
+        if (row >= UseHD && row < RayTracing && presets.IsBusy())
             return row == Stop;
         if (row == Format && !supportsBC7)
             return false;
@@ -612,6 +618,8 @@ namespace graphics
             return "FSR 3";
         if (row == State)
             return textures.Status();
+        if (row == ETA)
+            return textures.GetETA();
         if (row == Generate)
             return textures.GetGenerationLabel();
         if (row == FullMips)

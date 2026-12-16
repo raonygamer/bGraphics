@@ -4,13 +4,13 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.281` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.283` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.2.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
 The water, window and soft-particle effects draw on the original material passes. Water waves and reflections share the underlying scene. Disabling the wave effect restores both water passes. Disabling the smoke effect restores both opacity and intersection handling. Shadow maps remain active if directional shafts still need them. When both are off, caster buffers and maps retire with their last GPU frames. The ray scene retires once all ray effects and diagnostic views are off.
 
-**Texture Upscaler** opens generation controls and the Network, Fidelity, Cache and Performance pages.
+**Texture Upscaler** lets you enable upscaled textures, import a preset or choose one under **Presets**. To create your own cache, open **Advanced** on Windows or Linux. The first visit explains the cost. Choose **I Understand** to see the controls, or go back without starting anything.
 
 **Ambient Occlusion** uses either the 16-tap SSAO pass or the three-slice GTAO estimator from Blackout Legacy. Both use a two-pass depth-aware filter. Open **Settings** on that row to change strength and radius. Ray-traced ambient occlusion takes precedence while enabled. Switching it off restores your previous choice.
 
@@ -74,9 +74,9 @@ See [visibility reuse and measurements](docs/Visibility.md) for the limits of th
 
 ## Generate textures
 
-1. For a quick first pass open **Texture Upscaler → Network**, set **Scale** to **2X** and **Model** to **Fast**. The default **General** model is substantially slower. Its 2× and 3× outputs also use the 4× network, followed by reduction.
-2. Return to **Texture Upscaler** and choose **Generate**. The progress row counts complete textures for the current settings. You can play while generation runs. **Stop** finishes the current image. Choose Generate again to resume, including after restarting the game.
-3. Switch **Use Upscaled Textures** off and on to compare with the originals. This keeps the files. To remove all generated variants choose **Delete Cache** twice within four seconds.
+1. For a quick first pass open **Texture Upscaler → Advanced → Network**, set **Scale** to **2X** and **Model** to **Fast**. The default **General** model is substantially slower. Its 2× and 3× outputs also use the 4× network, followed by reduction.
+2. Return to **Advanced** and choose **Generate**. The progress row counts complete textures for the current settings. **ETA** estimates time left from the pixel count of missing textures and the speed of recent results, including background delays. It shows **Estimating** during warmup. You can play while generation runs. **Stop** finishes the current image. Choose Generate again to resume, including after restarting the game.
+3. Switch **Use Upscaled Textures** off and on to compare with the originals. This keeps the files. To remove all generated variants choose **Advanced → Delete Cache** twice within four seconds.
 
 The generation worker reads the same disc image or extracted folder as bRunner. It checks material bindings across containers before enlarging diffuse surfaces. Reflection masks use separate alpha correction. Unknown images, lightmaps and reflection maps retain their native detail. When an image is shared, a protected use excludes it from generation.
 
@@ -98,7 +98,7 @@ Completed images are published individually. Until a validated mip chain is read
 
 The per-mod data directory holds `settings.json` and `textures/`. Changing a model, scale, correction, mip or compression option selects the corresponding cache. Switching back reuses existing files. Scheduling changes share the same cache. **Restore Defaults** keeps generated files.
 
-**Export Cache** writes the selected texture recipe to `exports/<cache folder>.zip` in the mod data directory. You can export a partial set and generate missing images later. **Import Preset** checks the ZIP and adds missing textures without replacing local files. Open **Presets** and select the imported folder name to use its textures and restore its generation settings. GPU and worker preferences stay local. **Delete Cache** also removes imported textures and their list entries. Exported ZIP files remain available.
+**Advanced → Export Cache** writes the selected texture recipe to `exports/<cache folder>.zip` in the mod data directory. You can export a partial set and generate missing images later. **Import Preset** checks the ZIP and adds missing textures without replacing local files. Open **Presets** and select the imported folder name to use its textures and restore its generation settings. GPU and worker preferences stay local. **Delete Cache** also removes imported textures and their list entries. Exported ZIP files remain available.
 
 ## Build
 

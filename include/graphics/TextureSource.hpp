@@ -43,6 +43,8 @@ namespace graphics
         bool CanStop() const;
         /// @return Fraction generated, or a negative value when idle.
         float GetProgress() const;
+        /// @return Estimated generation time left, or a dash when idle.
+        std::string GetETA() const;
         /// @return Resume or completion caption on the generator.
         std::string GetGenerationLabel() const;
         /// @return Disk space consumed by all recipes.
@@ -108,6 +110,7 @@ namespace graphics
         upscale::Options options;                                                                      ///< Next generation settings.
         Task task = Task::Idle;                                                                        ///< Player request.
         bool cancel = false;                                                                           ///< Finish current texture without starting another.
+        std::string eta;                                                                               ///< Estimate published by the generation thread under the task lock.
         std::string status;                                                                            ///< Progress or failure reason.
         std::size_t total = 0;                                                                         ///< Number of eligible entries.
         std::unordered_set<std::uint64_t> available;                                                   ///< Present files for the current recipe.

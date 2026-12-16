@@ -61,6 +61,9 @@ namespace graphics::upscale
         /// @param settings Selected network and tile options.
         /// @return An actionable error, empty on success.
         std::string Open(const std::filesystem::path& models, const Options& settings);
+        /// @param surface Source texture.
+        /// @return Pixel count including the border supplied to the network.
+        static std::uint64_t InputPixels(const assets::Surface& surface);
         /// Runs the network and restores the source colours and alpha.
         /// @param source Base image decoded from the disc.
         /// @param surface Material type and tiling.
