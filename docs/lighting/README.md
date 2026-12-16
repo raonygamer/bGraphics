@@ -136,4 +136,6 @@ Each packaged file in `assets/lighting/` supplies a version 1 profile for one of
 
 Save Unit writes a temporary file and replaces the writable override only on success. Reload Unit validates the override off the frame thread and keeps the current settings on error. Restore Defaults applies the package settings and reconstructed fixtures in memory. Save explicitly to persist the reset.
 
+For point lights, `source_radius` is the radius of the luminous surface in metres. It controls the apparent source size and the shadow penumbra. `range` controls the reach. A radius of zero gives a point sample. The editor exposes the radius under each point light. When importing an older list, reset the unit to infer source sizes from its meshes, then save to keep them.
+
 The volume pass uses single scattering. Extinction is density times the sum of the two coefficients. The renderer attenuates the eye segment with exponential transmittance, samples visibility to the sky source, and integrates each local source over its intersection with the view ray. Light on surfaces and in the air comes from the same emitters. Authored gradient shapes help infer fixture axes during loading. They supply no additional radiance to the volume pass. Smoke particles rendered by the game do not provide a 3D density field.

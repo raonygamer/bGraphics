@@ -32,7 +32,7 @@ namespace graphics::scene
         float BeamCosine = .83f;         ///< Cosine of the visible beam half-angle.
         Point Tube = {};                 ///< Half span of a fluorescent tube, zero for compact sources.
         float Spacing = 0;               ///< Distance from the fitting centre to either tube.
-        float Aperture = 0;              ///< Radius of the projector lens at the start of a strip.
+        float Aperture = 0;              ///< Radius in metres of a compact emitter or projector lens.
 
         bool Skylight = false; ///< Atmospheric strip with two dim ends and a bright middle.
 

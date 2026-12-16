@@ -109,7 +109,10 @@ namespace graphics::scene
         for (auto& other : lights)
             if (Length(Difference(Position, other.Position)) < .45f)
             {
-                if (Range > other.Range)
+                // Several fixtures contain both an additive halo and a smaller
+                // luminous volume. At equal range the latter locates the bulb.
+                const bool bulb = Range == other.Range && Aperture > 0 && Axis == Point{} && other.Axis == Point{} && (!other.Aperture || Aperture < other.Aperture);
+                if (Range > other.Range || bulb)
                     other = *this;
                 return;
             }
@@ -402,6 +405,11 @@ namespace graphics::scene
                 if (width > .01f)
                     result.BeamCosine = distance / std::hypot(distance, width);
             }
+            // Tivliz's ceiling fittings, for example, pair a broad glare mesh
+            // with a closed 16 cm luminous shell inside an 18 cm housing. Use
+            // the inscribed radius of compact volumes. Glare cards are flat.
+            if (model && !directed && size <= .3f && std::ranges::min(extent) >= .6f * size)
+                result.Aperture = .5f * std::ranges::min(extent);
             result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, 24.f);
             result.Add(output);
         }

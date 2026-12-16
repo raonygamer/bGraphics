@@ -64,6 +64,8 @@ namespace graphics::scene
                 source.Position = Vector(item.at("position"), -100000, 100000);
                 source.Colour = Vector(item.at("colour"), 0, 16);
                 source.Range = Number(item.at("range"), .01f, 1000);
+                if (item.contains("source_radius"))
+                    source.Aperture = Number(item.at("source_radius"), 0, 100);
                 source.Axis = Vector(item.at("direction"), -1, 1);
                 const float length = std::sqrt(std::inner_product(source.Axis.begin(), source.Axis.end(), source.Axis.begin(), 0.f));
                 if (length > 0)
@@ -93,6 +95,7 @@ namespace graphics::scene
             {
                 const auto& s = lamp.Source;
                 JSON item = { { "enabled", lamp.Enabled }, { "position", s.Position }, { "colour", s.Colour }, { "direction", s.Axis }, { "range", s.Range }, { "strength", lamp.Strength }, { "radii", s.Radii } };
+                item["source_radius"] = s.Aperture;
                 item["cone_cosine"] = s.BeamCosine;
                 item["tube"] = s.Tube;
                 item["spacing"] = s.Spacing;

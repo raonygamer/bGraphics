@@ -439,5 +439,25 @@ int main()
         if (count)
             return 25;
     }
+    {
+        const Fixture::Vertex shell[] = {
+            { { -.08f, -.1f, 0 }, 1, 0xffffff, {} },
+            { { .08f, -.1f, 0 }, 1, 0xffffff, {} },
+            { { 0, .1f, -.08f }, 1, 0xffffff, {} },
+            { { 0, .1f, .08f }, 1, 0xffffff, {} },
+        };
+        const std::uint32_t faces[] = { 0, 1, 2, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
+        Fixture halo = { { .05f, 0, .04f }, { 1, 1, 1 } };
+        halo.Range = 10;
+        std::vector<Fixture> fitted = { halo };
+        Fixture::Extract(shell, faces, halo.Colour, true, fitted);
+        halo.Add(fitted);
+        if (fitted.size() != 1 || fitted.front().Position != Fixture::Point{} || fitted.front().Aperture != .08f)
+            return 62;
+        std::vector<graphics::scene::Emitter> bulbs;
+        graphics::scene::Emitter::Build(fitted, bulbs);
+        if (bulbs.size() != 1 || bulbs.front().Colour[3] != .08f || bulbs.front().Position[3] != 10)
+            return 63;
+    }
     return 0;
 }

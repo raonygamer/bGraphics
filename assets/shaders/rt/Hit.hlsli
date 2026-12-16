@@ -53,15 +53,16 @@ float solidShadow(float3 origin, float3 direction, float3 normal, float radius,
 
 // Opaque blockers carry positive distances. Negative values encode the
 // integrated coverage of cutouts and subpixel solid edges.
-float blocker(float3 origin, float3 direction, float distance, float pixelRadius = 0, float3 normal = 0)
+float intersectLight(float3 origin, float3 direction, float distance, float pixelRadius, float3 normal, bool nearest, out uint2 hit)
 {
+    hit = 0xffffffffu;
     RayDesc ray = { origin, .002, direction, distance };
     // Private to this invocation. Sequential inlined calls can share one
     // traversal stack. TraceRayInline initializes it afresh for every ray.
     static RayQuery<RAY_FLAG_NONE> query;
     // Only finite-source shadows need the nearest blocker. A traversal's
     // first accepted triangle can lie well behind a small foreground caster.
-    query.TraceRayInline(Scene, pixelRadius > 0 ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
+    query.TraceRayInline(Scene, nearest ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
     float clear = 1;
     while (query.Proceed())
     {
@@ -77,10 +78,17 @@ float blocker(float3 origin, float3 direction, float distance, float pixelRadius
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return clear - 1;
     const float gap = query.CommittedRayT();
+    hit = uint2(query.CommittedInstanceID(), query.CommittedPrimitiveIndex());
     if (pixelRadius > 0 && gap >= .025 && query.CommittedInstanceID() < 2)
         return solidShadow(origin, direction, normal, pixelRadius, query.CommittedInstanceID(),
                            query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(), gap, clear);
     return gap;
+}
+
+float blocker(float3 origin, float3 direction, float distance, float pixelRadius = 0, float3 normal = 0)
+{
+    uint2 hit;
+    return intersectLight(origin, direction, distance, pixelRadius, normal, pixelRadius > 0, hit);
 }
 
 bool visible(float3 origin, float3 direction, float distance)
@@ -110,30 +118,81 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 
-// Symmetric samples on the projected source disk. Keep them fixed in the world
-// so neither camera motion nor the temporal integration sequence moves an edge.
+// Opposite pairs on a unit disk. The sample frame is independent of the camera.
+static const float2 s_Disk[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
+
+// Intersect the plane through the receiver and a real blocker edge with the
+// finite light disk. Use the circular segment area only if this single edge
+// explains every visibility ray. At corners and overlapping silhouettes keep
+// the measured coverage instead of extrapolating an internal triangle edge.
+float diskVisibility(float3 origin, float3 centre, float3 x, float3 y, uint2 hit, uint open, uint pairs)
+{
+    const uint full = (1u << (2 * pairs)) - 1;
+    const float sampled = float(countbits(open)) / (2 * pairs);
+    if (open == 0 || open == full || hit.x >= 2 || pairs < 2)
+        return sampled;
+
+    const uint first = 3 * hit.y;
+    float3 a = vertexAt(hit.x, first + 2) - origin;
+    for (uint i = 0; i < 3; ++i)
+    {
+        const float3 b = vertexAt(hit.x, first + i) - origin;
+        const float3 plane = cross(a, b);
+        a = b;
+        const float2 along = float2(dot(plane, x), dot(plane, y));
+        const float offset = dot(plane, centre);
+        if (offset * offset >= dot(along, along))
+            continue;
+        uint side = 0;
+        for (uint j = 0; j < pairs; ++j)
+        {
+            const float v = dot(along, s_Disk[j]);
+            side |= (uint(offset + v >= 0) | (uint(offset - v >= 0) << 1)) << (2 * j);
+        }
+        if (side != open && side != (full ^ open))
+            continue;
+        const float d = clamp((side == open ? offset : -offset) / length(along), -1., 1.);
+        return (acos(-d) + d * sqrt(saturate(1 - d * d))) / 3.14159265;
+    }
+    return sampled;
+}
+
 float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius)
 {
-    if (radius < .04)
+    if (radius <= 0)
         return visible(origin, direction, max(.003, distance - .04)) ? 1 : 0;
-    float3 tangent = normalize(cross(direction, abs(direction.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
-    float3 bitangent = cross(direction, tangent);
-    static const float2 offsets[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
-    uint pairs = Trace.z + 1;
-    float light = 0;
+    const float3 tangent = normalize(cross(direction, abs(direction.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
+    const float3 x = tangent * min(radius, distance);
+    const float3 y = cross(direction, x);
+    const float3 centre = direction * distance;
+    const uint pairs = Trace.z + 1;
+    uint open = 0;
+    uint2 edge = 0xffffffffu;
+    float furthest = 0;
     for (uint i = 0; i < pairs; ++i)
     {
-        float3 shift = (offsets[i].x * tangent + offsets[i].y * bitangent) * min(radius, distance);
+        const float3 shift = s_Disk[i].x * x + s_Disk[i].y * y;
         for (uint side = 0; side < 2; ++side)
         {
-            float3 delta = direction * distance + (side ? shift : -shift);
-            float lengthToSample = length(delta);
-            float3 ray = delta / lengthToSample;
-            if (dot(normal, ray) > 0 && visible(origin, ray, max(.003, lengthToSample - .04)))
-                light += 1;
+            const float3 delta = centre + (side ? -shift : shift);
+            const float lengthToSample = length(delta);
+            const float3 ray = delta / lengthToSample;
+            if (dot(normal, ray) <= 0)
+                continue;
+            uint2 hit;
+            const float gap = intersectLight(origin, ray, max(.003, lengthToSample - .04), 0, 0, true, hit);
+            if (gap == 0)
+                open |= 1u << (2 * i + side);
+            else if (gap > furthest)
+            {
+                // The ray which travels furthest through an opening before
+                // hitting its reveal is closest to the silhouette at the exit.
+                edge = hit;
+                furthest = gap;
+            }
         }
     }
-    return light / (2 * pairs);
+    return diskVisibility(origin, centre, x, y, edge, open, pairs);
 }
 
 // The fluorescent mesh is behind its grille. The gap is smaller than the

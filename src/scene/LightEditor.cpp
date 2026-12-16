@@ -31,6 +31,7 @@ namespace graphics::scene
         constexpr Key Elevation = 14;                              ///< Vertical angle.
         constexpr Key Cone = 15;                                   ///< Spot cone.
         constexpr Key Place = 16;                                  ///< Snap to camera.
+        constexpr Key Radius = 17;                                 ///< Finite point source radius.
         constexpr Key Colour = 20;                                 ///< First source RGB control.
         constexpr Key Ambient = 23;                                ///< First sky RGB control.
         constexpr Key Position = 26;                               ///< First XYZ control.
@@ -282,6 +283,8 @@ namespace graphics::scene
                 angles(Angles(s.Axis));
                 number(Cone, "INNER HALF ANGLE DEG", std::acos(s.BeamCosine) / Radians);
             }
+            else
+                number(Radius, "SOURCE RADIUS M", s.Aperture);
         }
         return page;
     }
@@ -395,6 +398,8 @@ namespace graphics::scene
                 adjust(lamp.Strength, .1f);
             else if (row == Range)
                 adjust(s.Range, .5f, .01f, 1000);
+            else if (row == Radius && s.Axis == Point{})
+                adjust(s.Aperture, .01f, 0, 100);
             else if (row >= Colour && row < Ambient)
                 adjust(s.Colour[row - Colour], .05f);
             else if (row >= Position && row < Position + 3)

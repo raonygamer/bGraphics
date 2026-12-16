@@ -49,9 +49,10 @@ int main()
     settings.Lights.push_back({ Fixture{ { 2, 3, 4 }, { 1, 0, 0 }, { 0, 1, 0 } }, .75f });
     settings.Lights.push_back({ Fixture{ { 0, 0, 0 }, { 0, 1, 0 } }, 1, false });
     settings.Lights.push_back({ Fixture{ { 1, 1, 1 }, { 1, 0, 1 } }, 0 });
+    settings.Lights[2].Source.Aperture = .08f;
     settings.Save(files.Path, area);
     auto saved = LightProfile::Read(files.Path, area);
-    if (saved.Infer || saved.Lights.size() != 4 || saved.Sky.Angles != settings.Sky.Angles || saved.Bloom != settings.Bloom || saved.Air.Anisotropy != -.5f || saved.Lights[2].Enabled)
+    if (saved.Infer || saved.Lights.size() != 4 || saved.Sky.Angles != settings.Sky.Angles || saved.Bloom != settings.Bloom || saved.Air.Anisotropy != -.5f || saved.Lights[2].Enabled || saved.Lights[2].Source.Aperture != .08f)
         return 3;
     std::vector<Fixture> lights;
     saved.Append(lights);
