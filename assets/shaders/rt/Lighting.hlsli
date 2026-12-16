@@ -21,6 +21,7 @@ cbuffer Illumination : register(b2)
     float4 WindLow;
     float4 WindHigh;
     uint4 Counts;
+    float4 Ambient; // RGB for traced surfaces and luminance for multiplicative blending
 };
 
 #ifdef VOLUME

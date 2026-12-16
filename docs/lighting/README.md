@@ -2,6 +2,25 @@
 
 A lamp can have a textured case, an additive cone, a pool of light in a baked atlas and a particle effect. Counting each as a new point light would overlight the scene. Keep the evidence separate. The disc gives us visual effects and their placement. The native renderer also supports lights whose state exists only while the game runs.
 
+## Campaign exposure
+
+Run `python3 -B tools/lighting/ambient.py /path/to/Black_USA` to reproduce the inputs in `Lighting.cpp`. The offline pass samples unique P8 texels at triangle centroids using the last UV pair of class 1 and 8 vertices. It skips degenerate charts and the DXT1 Bridge backdrop. Pooled samples give each mission one exposure across its streaming boundaries.
+
+The numbers estimate the response of a neutral grey surface in the subtractive material shader, `max(0, 1 - 2 * rgb) * alpha`. Averaging the 15th through 40th luminance percentiles estimates shade. Subtracting that from the 75th through 95th estimates directional contrast. Lamps and interior lighting still influence these bands. These values do not measure physical irradiance.
+
+| Mission | P8 atlases | Samples | Shade RGB | Directional RGB |
+| --- | ---: | ---: | --- | --- |
+| Veblensk City Streets | 21 | 41,987 | 0.06286, 0.06338, 0.06333 | 0.17981, 0.17607, 0.16828 |
+| Treneska Border Crossing | 54 | 136,780 | 0.07170, 0.07290, 0.07332 | 0.17900, 0.19272, 0.19873 |
+| Naszran Foundry | 37 | 120,813 | 0.08880, 0.08979, 0.08855 | 0.21274, 0.20576, 0.18618 |
+| Tivliz Asylum | 47 | 146,677 | 0.06185, 0.06282, 0.06348 | 0.15262, 0.15036, 0.14207 |
+| Naszran Town | 64 | 191,862 | 0.02777, 0.02801, 0.02903 | 0.30077, 0.27889, 0.26891 |
+| Vratska Dockyard | 57 | 162,174 | 0.05257, 0.05330, 0.05350 | 0.15826, 0.16352, 0.16146 |
+| Graznei Bridge | 32 | 88,529 | 0.13245, 0.13117, 0.13186 | 0.32358, 0.28650, 0.23651 |
+| Spetriniv Gulag | 38 | 103,549 | 0.05422, 0.05411, 0.05404 | 0.14267, 0.14000, 0.13474 |
+
+The renderer uses twice the shade response for ambient light. The peak directional channel sets intensity at 2× for daylight and 0.65× for the two night missions. These gains are exposure choices. The RGB ratios light bounces and reflected surfaces. The main colour blend accepts one ambient multiplier, so it uses shade luminance. Existing sun angles and the custom level fallback are unchanged.
+
 ## Generate the catalog
 
 Use Python 3.10 or later from the bGraphics root. Supply an extracted USA disc containing `default.xbe` and `levels/`.

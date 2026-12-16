@@ -39,6 +39,50 @@ namespace graphics::raster
         /// Moonlight irradiance and intensity.
         constexpr Vector Night = { .55f, .70f, 1, .12f };
 
+        /// Neutral receiver response measured by tools/lighting/ambient.py.
+        struct SkySample
+        {
+            std::array<float, 3> Shade;  ///< Shaded lightmap band.
+            std::array<float, 3> Direct; ///< Lit band minus shade.
+        };
+
+        /// Pool the units so preloading a neighbour cannot change exposure.
+        constexpr SkySample Campaign[] = {
+            { { 0.06286f, 0.06338f, 0.06333f }, { 0.17981f, 0.17607f, 0.16828f } }, // Veblensk City Streets
+            { { 0.07170f, 0.07290f, 0.07332f }, { 0.17900f, 0.19272f, 0.19873f } }, // Treneska Border Crossing
+            {},                                                                     // Unused
+            { { 0.08880f, 0.08979f, 0.08855f }, { 0.21274f, 0.20576f, 0.18618f } }, // Naszran Foundry
+            { { 0.06185f, 0.06282f, 0.06348f }, { 0.15262f, 0.15036f, 0.14207f } }, // Tivliz Asylum
+            { { 0.02777f, 0.02801f, 0.02903f }, { 0.30077f, 0.27889f, 0.26891f } }, // Naszran Town
+            { { 0.05257f, 0.05330f, 0.05350f }, { 0.15826f, 0.16352f, 0.16146f } }, // Vratska Dockyard
+            { { 0.13245f, 0.13117f, 0.13186f }, { 0.32358f, 0.28650f, 0.23651f } }, // Graznei Bridge
+            { { 0.05422f, 0.05411f, 0.05404f }, { 0.14267f, 0.14000f, 0.13474f } }, // Spetriniv Gulag
+        };
+
+        /// @param geometry Active scene or null during loading.
+        /// @param sun Fitted direction or a resident celestial mesh.
+        /// @return The mission's lighting or the original defaults for custom levels.
+        Lighting::Sun IlluminateSky(const scene::Geometry* geometry, Lighting::Sun sun)
+        {
+            if (!geometry || geometry->LevelID >= std::size(Campaign))
+                return sun;
+            const auto& sample = Campaign[geometry->LevelID];
+            const float peak = std::ranges::max(sample.Direct);
+            if (peak <= 0)
+                return sun;
+            // The atlas has no calibrated intensity. Keep separate sky exposure
+            // for the two night missions even when an indoor unit has no moon.
+            const bool night = geometry->LevelID == 1 || geometry->LevelID == 6;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                sun.Ambient[i] = sample.Shade[i] * 2;
+                sun.Tint[i] = sample.Direct[i] / peak;
+            }
+            sun.Ambient[3] = .25f * (sun.Ambient[0] + 2 * sun.Ambient[1] + sun.Ambient[2]);
+            sun.Tint[3] = peak * (night ? .65f : 2.f);
+            return sun;
+        }
+
         /// @param a First vector.
         /// @param b Second vector.
         /// @return Spatial dot product.
@@ -93,7 +137,7 @@ namespace graphics::raster
     {
         // A step changes the direction to a finite billboard, even while
         // the same sun or moon lights both views.
-        return Centre == previous.Centre && Tint == previous.Tint && (Centre || Direction == previous.Direction);
+        return Centre == previous.Centre && Tint == previous.Tint && Ambient == previous.Ambient && (Centre || Direction == previous.Direction);
     }
 
     Lighting::Sun Lighting::Resolve(const scene::Camera& camera, const scene::Geometry* geometry)
@@ -105,7 +149,7 @@ namespace graphics::raster
             {
                 // Treneska and Dockyard have moon meshes in their outdoor units.
                 const bool moon = geometry->LevelID == 1 || geometry->LevelID == 6;
-                return { direction, moon ? Night : Day, moon, std::nullopt };
+                return IlluminateSky(geometry, { direction, moon ? Night : Day, moon, std::nullopt });
             }
         }
         const auto& origin = camera.ViewToWorld[3];
@@ -136,7 +180,7 @@ namespace graphics::raster
                     }
                 }
             }
-        return { sun, moon ? Night : Day, moon, centre };
+        return IlluminateSky(geometry, { sun, moon ? Night : Day, moon, centre });
     }
 
     Lighting::Rows Lighting::Illuminate(const scene::Camera& camera, const Options& options, const scene::Geometry* geometry)

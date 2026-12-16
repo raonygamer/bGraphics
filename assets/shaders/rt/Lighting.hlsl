@@ -75,7 +75,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
     float3 normal, albedo;
     material(unit, primitive, direction, normal, albedo);
     const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
-    float3 incident = indirectLights(hit, normal, seed);
+    float3 incident = Ambient.rgb + indirectLights(hit, normal, seed);
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
         incident += Tint.rgb * (cosine * Tint.w);

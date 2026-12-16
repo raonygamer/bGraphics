@@ -38,6 +38,7 @@ namespace graphics::rt
             Vector WindMinimum;                 ///< Earliest displaced vertex over one refresh cycle.
             Vector WindMaximum;                 ///< Opposite corner of the swept wind region.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
+            Vector Ambient;                     ///< Shaded campaign light and diffuse multiplier.
         };
 
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
@@ -169,6 +170,7 @@ namespace graphics::rt
         current.Direction = sun.Direction;
         current.Direction[3] = .012f * options.ShadowSoftness;
         current.Tint = sun.Tint;
+        parameters.Ambient = sun.Ambient;
         if (actors.Changed)
         {
             std::copy_n(actors.Minimum.begin(), 3, current.Minimum.begin());

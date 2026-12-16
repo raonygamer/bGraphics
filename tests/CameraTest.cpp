@@ -178,7 +178,7 @@ int main()
     geometry.Unit = 1;
     const auto first = Lighting::Resolve(*camera, &geometry);
     const auto secondView = Lighting::Resolve(moved, &geometry);
-    if (!first.Moon || first.Centre || first.Direction != secondView.Direction || !first.SameSource(secondView) || first.Tint != sky.Tint)
+    if (!first.Moon || first.Centre || first.Direction != secondView.Direction || !first.SameSource(secondView) || first.Tint == sky.Tint || first.Ambient[0] >= first.Ambient[2] || first.Tint[0] >= first.Tint[2])
         return 31;
     geometry.Unit = 2;
     if (first.SameSource(Lighting::Resolve(*camera, &geometry)))
@@ -189,12 +189,20 @@ int main()
     if (gulag.Moon || gulag.Centre || std::abs(gulag.Direction[0] - .206773f) > .00001f || std::abs(gulag.Direction[1] - .743145f) > .00001f || std::abs(gulag.Direction[2] - .636381f) > .00001f)
         return 33;
     geometry.Unit = 2;
-    if (!Lighting::Resolve(*camera, &geometry).SameSource(sky))
+    const auto indoor = Lighting::Resolve(*camera, &geometry);
+    if (indoor.Centre != sky.Centre || indoor.Direction != sky.Direction || indoor.Ambient != gulag.Ambient || indoor.Tint != gulag.Tint || indoor.SameSource(sky))
         return 34;
     geometry.Unit = 1;
     geometry.LevelID = 9;
     geometry.Units = {};
     if (!Lighting::Resolve(*camera, &geometry).SameSource(Lighting::Resolve(*camera, nullptr)))
         return 35;
+    for (unsigned id : { 0u, 1u, 3u, 4u, 5u, 6u, 7u, 8u })
+    {
+        geometry.LevelID = static_cast<std::uint8_t>(id);
+        const auto light = Lighting::Resolve(*camera, &geometry);
+        if (!(light.Ambient[3] > 0 && light.Ambient[3] < .3f && light.Tint[3] > 0 && light.Tint[3] < 1) || light.Ambient == sky.Ambient)
+            return 36;
+    }
     return 0;
 }

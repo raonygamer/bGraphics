@@ -84,7 +84,7 @@ float3 radiance(float3 origin, float3 direction, uint2 sample)
     if (unit < 2)
         albedo = diffuseAt(unit, primitive, origin, direction, normal);
     const float3 start = hit + .012 * normal;
-    float3 light = .19 + nearby(start, normal);
+    float3 light = Ambient.rgb + nearby(start, normal);
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
         light += Tint.rgb * (cosine * Tint.w);

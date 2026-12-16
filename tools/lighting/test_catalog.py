@@ -7,11 +7,23 @@ import struct
 import tempfile
 import unittest
 
+from ambient import band, spread
+from collections import Counter
 from disc import Image, transform
 from geometry import Model, component_summary
 
 
 class ReaderTests(unittest.TestCase):
+    def test_baked_light(self):
+        self.assertEqual([spread(v) for v in range(5)], [0, 1, 4, 5, 16])
+        self.assertEqual(spread(255) * 3, 65535)
+        # Trimming must operate on whole colours and split boundary weights.
+        tones = Counter({(0., 0., 0.): 1, (1., 0., 0.): 2, (0., 1., 0.): 1})
+        self.assertEqual(band(tones, .25, .75), (1., 0., 0.))
+        self.assertEqual(band(tones, .625, .875), (.5, .5, 0.))
+        with self.assertRaises(ValueError):
+            band(Counter(), .25, .75)
+
     def test_invalid_reference(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "invalid"

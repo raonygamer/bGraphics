@@ -39,10 +39,11 @@ namespace graphics::raster
         /// Directional emitter shared by cascade preparation and ray queries.
         struct Sun
         {
-            Vector Direction;                           ///< World direction towards the disc.
-            Vector Tint;                                ///< Colour and radiance.
-            bool Moon;                                  ///< Night sky.
-            std::optional<std::array<float, 3>> Centre; ///< World position for a finite emitter, absent for directional light.
+            Vector Direction;                            ///< World direction towards the disc.
+            Vector Tint;                                 ///< Colour and radiance.
+            bool Moon;                                   ///< Night sky.
+            std::optional<std::array<float, 3>> Centre;  ///< World position for a finite emitter, absent for directional light.
+            Vector Ambient = { .19f, .19f, .19f, .19f }; ///< Shaded irradiance in RGB and its luminance.
 
             /// @param previous Sky emitter before the camera moved.
             /// @return Whether both views share the same source and radiance.

@@ -91,7 +91,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // same local and indirect radiance used by the remaining game draws.
     // Two-sided blades scatter over both faces. A lone sample is
     // evidence of incident light, even at the fringe of a clump.
-    const float diffuse = .19 + (grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375));
+    const float diffuse = Ambient.w + (grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375));
     return float4(.21 * lighting / (1 + .65 * lighting), albedo ? diffuse : visibility);
 #endif
 }
