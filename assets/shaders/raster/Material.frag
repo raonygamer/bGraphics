@@ -39,7 +39,10 @@ void main()
     // Filter transmitted light without adding the luminance of the old map.
     vec3 hue = tint / max(max(tint.r, tint.g), max(tint.b, .001));
     vec3 transmission = mix(diffuse.rgb, vec3(1), tint) * hue;
-    result = vec4(transmission * diffuse.a, diffuse.a);
+    // Combine the front and back of a single-sided glazed pane. Retain
+    // the authored tint and leave uncovered pixels completely clear.
+    float opacity = diffuse.a * (2. - diffuse.a);
+    result = vec4(.72 * transmission * opacity, opacity);
 }
 #elif defined(CUTOUT)
 layout(location=8) in vec4 haze;
