@@ -277,7 +277,7 @@ namespace graphics::rt
             auto lighting = options;
             lighting.ShareRays = share;
             if (options.View == Debug::Reflections)
-                lighting.Shadows = lighting.Indirect = lighting.Shafts = lighting.Volume = false;
+                lighting.Shadows = lighting.Indirect = lighting.Volume = false;
             bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
             if (options.View == Debug::Reflections)
             {

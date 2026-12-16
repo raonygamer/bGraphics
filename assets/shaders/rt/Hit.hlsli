@@ -107,7 +107,7 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     }
     weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
     weight /= max(.1, dot(source.shape.xyz, float3(1, distance, squared)));
-    return weight;
+    return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 
 // Symmetric samples on the projected source disk. Keep them fixed in the world
@@ -171,7 +171,7 @@ float3 local(float3 origin, float3 normal, Emitter source)
 float3 nearby(float3 origin, float3 normal)
 {
     float3 sum = 0;
-    uint cursor = Air.w;
+    uint cursor = 0;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
         sum += local(origin, normal, source);

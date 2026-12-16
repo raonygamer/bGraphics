@@ -1,0 +1,194 @@
+#include <graphics/scene/LightProfile.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <numeric>
+#include <stdexcept>
+
+namespace graphics::scene
+{
+    namespace
+    {
+        using JSON = nlohmann::json; ///< Schema for a single streamed unit.
+
+        /// @param valid Required property of the active record.
+        void Require(bool valid)
+        {
+            if (!valid)
+                throw std::invalid_argument("Invalid lighting profile");
+        }
+
+        /// @param value Numeric JSON value.
+        /// @param low Lower inclusive bound.
+        /// @param high Upper inclusive bound.
+        /// @return A finite value in range.
+        float Number(const JSON& value, float low, float high)
+        {
+            Require(value.is_number());
+            const float result = value.get<float>();
+            Require(result >= low && result <= high);
+            return result;
+        }
+
+        /// @tparam N Coordinate count.
+        /// @param value JSON array.
+        /// @param low Lower bound.
+        /// @param high Upper bound.
+        /// @return Exactly N finite components.
+        template <std::size_t N = 3>
+        std::array<float, N> Vector(const JSON& value, float low, float high)
+        {
+            Require(value.is_array() && value.size() == N);
+            std::array<float, N> result = {};
+            for (unsigned i = 0; i < N; ++i)
+                result[i] = Number(value[i], low, high);
+            return result;
+        }
+
+        /// @param items Complete list of one source type.
+        /// @return Sources in stable editor order.
+        std::vector<Lamp> Decode(const JSON& items)
+        {
+            Require(items.is_array() && items.size() <= 4096);
+            std::vector<Lamp> result;
+            result.reserve(items.size());
+            for (const auto& item : items)
+            {
+                auto& lamp = result.emplace_back();
+                auto& source = lamp.Source;
+                lamp.Strength = Number(item.at("strength"), 0, 16);
+                lamp.Enabled = item.value("enabled", true);
+                source.Position = Vector(item.at("position"), -100000, 100000);
+                source.Colour = Vector(item.at("colour"), 0, 16);
+                source.Range = Number(item.at("range"), .01f, 1000);
+                source.Axis = Vector(item.at("direction"), -1, 1);
+                const float length = std::sqrt(std::inner_product(source.Axis.begin(), source.Axis.end(), source.Axis.begin(), 0.f));
+                if (length > 0)
+                {
+                    Require(length > .001f);
+                    for (auto& component : source.Axis)
+                        component /= length;
+                }
+                if (item.contains("radii"))
+                    source.Radii = Vector<2>(item.at("radii"), 0, 1000);
+                source.BeamCosine = Number(item.at("cone_cosine"), 0, 1);
+                if (item.contains("tube"))
+                {
+                    source.Tube = Vector(item.at("tube"), -100, 100);
+                    source.Spacing = Number(item.at("spacing"), 0, 100);
+                }
+            }
+            return result;
+        }
+
+        /// @param items Ordered lights.
+        /// @return JSON records including disabled sources.
+        JSON Encode(const std::vector<Lamp>& items)
+        {
+            auto result = JSON::array();
+            for (const auto& lamp : items)
+            {
+                const auto& s = lamp.Source;
+                JSON item = { { "enabled", lamp.Enabled }, { "position", s.Position }, { "colour", s.Colour }, { "direction", s.Axis }, { "range", s.Range }, { "strength", lamp.Strength }, { "radii", s.Radii } };
+                item["cone_cosine"] = s.BeamCosine;
+                item["tube"] = s.Tube;
+                item["spacing"] = s.Spacing;
+                result.push_back(std::move(item));
+            }
+            return result;
+        }
+    }
+
+    std::filesystem::path Area::File() const
+    {
+        return std::format("level_{:02}_unit_{:02}.json", Level, Unit);
+    }
+
+    LightProfile LightProfile::Read(const std::filesystem::path& root, Area area)
+    {
+        const auto file = root / area.File();
+        Require(std::filesystem::file_size(file) <= 4u * 1024u * 1024u);
+        std::ifstream stream(file);
+        const auto document = JSON::parse(stream);
+        Require(document.at("version") == 1 && document.at("level") == area.Level && document.at("unit") == area.Unit);
+        LightProfile profile;
+        const auto& sky = document.at("sky");
+        profile.Sky.Ambient = Vector(sky.at("ambient"), 0, 16);
+        profile.Sky.Colour = Vector(sky.at("colour"), 0, 16);
+        profile.Sky.Strength = Number(sky.at("strength"), 0, 16);
+        profile.Sky.Moon = sky.at("moon").get<bool>();
+        if (!sky.at("angles").is_null())
+        {
+            profile.Sky.Angles = Vector<2>(sky.at("angles"), -360, 360);
+            Require(std::abs((*profile.Sky.Angles)[1]) <= 90);
+        }
+        const auto& medium = document.at("medium");
+        profile.Air.Density = Number(medium.at("density"), 0, 16);
+        profile.Air.Scattering = Number(medium.at("scattering"), 0, 1);
+        profile.Air.Absorption = Number(medium.at("absorption"), 0, 1);
+        profile.Air.Anisotropy = Number(medium.at("anisotropy"), -.9f, .9f);
+        if (document.contains("bloom"))
+        {
+            const auto& bloom = document.at("bloom");
+            profile.Bloom.Strength = Number(bloom.at("strength"), 0, 4);
+            profile.Bloom.Threshold = Number(bloom.at("threshold"), 0, 1);
+            profile.Bloom.Radius = Number(bloom.at("radius"), .25f, 3);
+        }
+        profile.Infer = document.at("lights").is_null();
+        if (!profile.Infer)
+            profile.Lights = Decode(document.at("lights"));
+        return profile;
+    }
+
+    void LightProfile::Save(const std::filesystem::path& root, Area area) const
+    {
+        const JSON sky = { { "ambient", Sky.Ambient }, { "colour", Sky.Colour }, { "strength", Sky.Strength }, { "moon", Sky.Moon }, { "angles", Sky.Angles ? JSON(*Sky.Angles) : JSON(nullptr) } };
+        const JSON medium = { { "density", Air.Density }, { "scattering", Air.Scattering }, { "absorption", Air.Absorption }, { "anisotropy", Air.Anisotropy } };
+        const JSON bloom = { { "strength", Bloom.Strength }, { "threshold", Bloom.Threshold }, { "radius", Bloom.Radius } };
+        const JSON document = { { "version", 1 }, { "level", area.Level }, { "unit", area.Unit }, { "sky", sky }, { "medium", medium }, { "bloom", bloom }, { "lights", Infer ? JSON(nullptr) : Encode(Lights) } };
+        std::filesystem::create_directories(root);
+        const auto target = root / area.File();
+        auto temporary = target;
+        temporary += ".tmp";
+        try
+        {
+            std::ofstream stream;
+            stream.exceptions(std::ios::badbit | std::ios::failbit);
+            stream.open(temporary, std::ios::binary | std::ios::trunc);
+            stream << document.dump() << '\n';
+            stream.close();
+            std::filesystem::rename(temporary, target);
+        }
+        catch (...)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            throw;
+        }
+    }
+
+    void LightProfile::Append(std::vector<Fixture>& lights) const
+    {
+        const auto prior = lights.size();
+        lights.reserve(prior + Lights.size());
+        for (const auto& lamp : Lights)
+        {
+            if (!lamp.Enabled || !lamp.Strength)
+                continue;
+            Fixture source = lamp.Source;
+            for (auto& component : source.Colour)
+                component *= lamp.Strength;
+            // Geometry extraction has already merged concentric shells. Authored
+            // lights may intentionally share a pivot or exceed the raw colour range.
+            // Suppress only copies of the same fixture in the neighbouring unit.
+            if (std::none_of(lights.begin(), lights.begin() + prior, [&](const Fixture& other)
+            {
+                return other.Position == source.Position && other.Axis == source.Axis && other.Colour == source.Colour && other.Range == source.Range;
+            }))
+                lights.push_back(source);
+        }
+    }
+}

@@ -1,0 +1,82 @@
+#pragma once
+
+#include <graphics/scene/Fixture.hpp>
+
+#include <filesystem>
+#include <optional>
+
+/// World-space lighting authored per mission unit.
+namespace graphics::scene
+{
+    /// A stable disc or mod level and its one-based unit.
+    struct Area
+    {
+        unsigned Level; ///< Mission number.
+        int Unit;       ///< Streaming unit.
+
+        /// @param other Another unit.
+        /// @return Ordering by level, then unit.
+        auto operator<=>(const Area& other) const = default;
+        /// @return Relative path in either lighting directory.
+        std::filesystem::path File() const;
+    };
+
+    /// Ambient fill and the distant source. Missing angles follow the sky mesh.
+    struct SkyLight
+    {
+        Fixture::Point Ambient = {};                ///< Indirect RGB irradiance.
+        Fixture::Point Colour = { 1, 1, 1 };        ///< Sun or moon tint.
+        float Strength = 0;                         ///< Distant source intensity.
+        bool Moon = false;                          ///< Night sky.
+        std::optional<std::array<float, 2>> Angles; ///< Azimuth from +X towards +Z and elevation in degrees.
+    };
+
+    /// Homogeneous participating medium. Coefficients are in inverse metres at unit density.
+    struct Medium
+    {
+        float Density = 1;        ///< Relative particle concentration.
+        float Scattering = .003f; ///< Scattering coefficient.
+        float Absorption = .009f; ///< Absorption coefficient.
+        float Anisotropy = .25f;  ///< Mean cosine of the scattering angle.
+    };
+
+    /// Camera response applied after light transport.
+    struct Lens
+    {
+        float Strength = 0;     ///< Fraction of highlight intensity spread over the picture.
+        float Threshold = .75f; ///< Lower bound for highlights.
+        float Radius = 1;       ///< Filter footprint multiplier.
+        /// @param other Another unit snapshot.
+        /// @return Whether the post-processing inputs match.
+        bool operator==(const Lens& other) const = default;
+    };
+
+    /// Editable source, preserving the original photometric values while muted.
+    struct Lamp
+    {
+        Fixture Source = {}; ///< World position, colour, shape and reach.
+        float Strength = 1;  ///< Linear intensity gain.
+        bool Enabled = true; ///< Include in the next lighting tree.
+    };
+
+    /// Data shared by the runtime, editor and offline tests.
+    struct LightProfile
+    {
+        SkyLight Sky;             ///< Environment used when this unit is current.
+        Lens Bloom;               ///< Optional optical bloom.
+        Medium Air;               ///< Local optical properties.
+        std::vector<Lamp> Lights; ///< Sources for direct and indirect lighting and scattering.
+        bool Infer = false;       ///< Derive fixtures from the resident mesh until an explicit list is available.
+
+        /// @param root Directory containing unit JSON files.
+        /// @param area Expected file identity.
+        /// @return Fully validated data, throwing before publication on failure.
+        static LightProfile Read(const std::filesystem::path& root, Area area);
+        /// Replace one writable override after completing a sibling temporary file.
+        /// @param root User lighting directory.
+        /// @param area Target unit.
+        void Save(const std::filesystem::path& root, Area area) const;
+        /// @param lights Merged surface lights of resident units.
+        void Append(std::vector<Fixture>& lights) const;
+    };
+}

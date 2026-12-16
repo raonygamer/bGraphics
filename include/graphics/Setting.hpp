@@ -63,7 +63,6 @@ namespace graphics
         ReflectionRoughness,     ///< Scale the material reflection lobe.
         ReflectionDistance,      ///< Maximum specular path in metres.
         Indirect,                ///< Diffuse interreflection.
-        RayShafts,               ///< Directional scattering through visibility rays.
         Volumetric,              ///< Single scattering through the world.
         HemisphereRays,          ///< Occlusion queries per sample.
         ShareRays,               ///< Share matching diffuse queries with ambient visibility.

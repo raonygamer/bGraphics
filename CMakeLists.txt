@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.3 LANGUAGES C CXX)
+project(bGraphics VERSION 0.26.4 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -19,6 +19,7 @@ add_library(graphics STATIC
     src/scene/Camera.cpp
     src/scene/GeometryQueue.cpp
     src/scene/Fixture.cpp
+    src/scene/LightProfile.cpp
     src/scene/Emitter.cpp
     src/scene/Poses.cpp
     src/scene/Actors.cpp
@@ -54,6 +55,7 @@ add_library(bGraphics SHARED
     src/gpu/Dispatch.cpp
     src/raster/Surfaces.cpp
     src/raster/ParticleLighting.cpp
+    src/raster/Bloom.cpp
     src/raster/Renderer.cpp
     src/raster/Shadows.cpp
     src/raster/ShadowPipeline.cpp
@@ -62,6 +64,7 @@ add_library(bGraphics SHARED
     src/fsr/History.cpp
     src/scene/Mesh.cpp
     src/scene/Level.cpp
+    src/scene/LightEditor.cpp
     src/Settings.cpp
     src/antialiasing/SMAA.cpp
     src/visibility/Visibility.cpp
@@ -73,6 +76,12 @@ include(cmake/Effects.cmake)
 include(cmake/Raster.cmake)
 include(cmake/FidelityFX.cmake)
 configure_file(assets/translations/menu.json "${package}/assets/translations/menu.json" COPYONLY)
+file(GLOB profiles CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/lighting/*.json")
+foreach(profile IN LISTS profiles)
+    get_filename_component(filename "${profile}" NAME)
+    configure_file("${profile}" "${package}/assets/lighting/${filename}" COPYONLY)
+endforeach()
+set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS ${profiles})
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/mod.json" "${package}/assets/translations/menu.json")
 target_link_libraries(bGraphics PRIVATE graphics)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
@@ -95,8 +104,13 @@ if(BGRAPHICS_BUILD_TESTS)
     target_link_libraries(bGraphicsTests PRIVATE graphics)
     add_test(NAME graphics-cache COMMAND bGraphicsTests)
     add_executable(bGraphicsCameraTests tests/CameraTest.cpp)
+    target_compile_definitions(bGraphicsCameraTests PRIVATE LIGHTING_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/assets/lighting")
     target_link_libraries(bGraphicsCameraTests PRIVATE graphics)
     add_test(NAME graphics-camera COMMAND bGraphicsCameraTests)
+    add_executable(bGraphicsLightProfileTests tests/LightProfileTest.cpp)
+    target_compile_definitions(bGraphicsLightProfileTests PRIVATE LIGHTING_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/assets/lighting")
+    target_link_libraries(bGraphicsLightProfileTests PRIVATE graphics)
+    add_test(NAME graphics-light-profiles COMMAND bGraphicsLightProfileTests)
     add_executable(bGraphicsSamplingTests tests/SamplingTest.cpp)
     target_link_libraries(bGraphicsSamplingTests PRIVATE graphics)
     add_test(NAME graphics-sampling COMMAND bGraphicsSamplingTests)
@@ -109,5 +123,5 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsGeometryQueueTests tests/GeometryQueueTest.cpp)
     target_link_libraries(bGraphicsGeometryQueueTests PRIVATE graphics)
     add_test(NAME graphics-geometry-queue COMMAND bGraphicsGeometryQueueTests)
-    add_dependencies(bGraphicsTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_dependencies(bGraphicsTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

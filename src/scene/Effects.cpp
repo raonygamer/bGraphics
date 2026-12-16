@@ -12,6 +12,7 @@
 #include <graphics/fsr/windows/Generation.hpp>
 #endif
 #include <graphics/fsr/Generation.hpp>
+#include <graphics/raster/Bloom.hpp>
 #include <graphics/raster/Renderer.hpp>
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/rt/Renderer.hpp>
@@ -118,7 +119,7 @@ namespace graphics::scene
 
     Effects::Effects(const foundry::ModContext& context) :
         host(context.Runner),
-        level(*host.Machine),
+        level(*host.Machine, context.Directory / "assets" / "lighting", context.DataDirectory / "lighting"),
         directory(context.Directory / "assets" / "shaders")
     {
         // Skip the material batch before it binds the additive shader. Other
@@ -405,7 +406,7 @@ namespace graphics::scene
             return level.Get();
         const bool rays = requested.Active() && Available();
         const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
-        level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires);
+        level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires, worldCamera ? worldCamera->ViewToWorld[3] : Camera::Vector{});
         levelFrame = frame;
         return level.Get();
     }
@@ -498,6 +499,8 @@ namespace graphics::scene
         }
         if (rasterizer && rasterizer->Retire(backend.GetFrameIndex(), shaded + 1 != frame.Index) && !classify.load(std::memory_order_relaxed))
             rasterizer.reset();
+        if (bloom && bloom->Retire(backend.GetFrameIndex(), bloomed + 1 != frame.Index))
+            bloom.reset();
         if (renderer && renderer->Retire(backend.GetFrameIndex(), traced + 1 != frame.Index) && !tracing.load(std::memory_order_relaxed))
             renderer.reset();
     }
@@ -595,6 +598,25 @@ namespace graphics::scene
             failed.store(true, std::memory_order_relaxed);
             tracing.store(false, std::memory_order_relaxed);
             foundry::Logger::Error("rt: ray queries unavailable, {}", e.what());
+        }
+        if (!bloomFailed && traced == pass.Frame && marker.Settings.View == rt::Debug::Off && geometry->Bloom.Strength > 0)
+        {
+            try
+            {
+                const auto snapshot = gpu::Pass::Open(backend, pass, true);
+                if (snapshot && snapshot->Colour.View)
+                {
+                    if (!bloom)
+                        bloom = std::make_unique<raster::Bloom>(*snapshot, directory / "raster");
+                    bloom->Record(*snapshot, pass, geometry->Bloom);
+                    bloomed = pass.Frame;
+                }
+            }
+            catch (const std::exception& error)
+            {
+                bloomFailed = true;
+                foundry::Logger::Warn("bloom: {}", error.what());
+            }
         }
     }
 

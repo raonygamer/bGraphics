@@ -4,7 +4,7 @@ A lamp can have a textured case, an additive cone, a pool of light in a baked at
 
 ## Campaign exposure
 
-Run `python3 -B tools/lighting/ambient.py /path/to/Black_USA` to reproduce the inputs in `Lighting.cpp`. The offline pass samples unique P8 texels at triangle centroids using the last UV pair of class 1 and 8 vertices. It skips degenerate charts and the DXT1 Bridge backdrop. Pooled samples give each mission one exposure across its streaming boundaries.
+Run `python3 -B tools/lighting/ambient.py /path/to/Black_USA` to reproduce the campaign estimates in `assets/lighting/`. The offline pass samples unique P8 texels at triangle centroids using the last UV pair of class 1 and 8 vertices. It skips degenerate charts and the DXT1 Bridge backdrop. Pooled samples give each mission one exposure across its streaming boundaries.
 
 The numbers estimate the response of a neutral grey surface in the subtractive material shader, `max(0, 1 - 2 * rgb) * alpha`. Averaging the 15th through 40th luminance percentiles estimates shade. Subtracting that from the 75th through 95th estimates directional contrast. Lamps and interior lighting still influence these bands. These values do not measure physical irradiance.
 
@@ -117,3 +117,23 @@ The 42 units contain 5,391 authored panes. Two panes in the same window may brea
 | Vratska Dockyard | 1,127 |
 | Graznei Bridge | 76 |
 | Spetriniv Gulag | 607 |
+
+## Live lighting profiles
+
+F7 → Ray Tracing edits the current unit. The Lights list sorts fixtures by distance when opened. Reopen it after moving. Each lamp has an ID within its unit. Adjust its gain, colour, radius and position, choose point or directed emission, or move it to the camera. A directed source also has azimuth, elevation and an inner half angle. Disable a light to keep its values. Add at Camera starts a white point source at the current view origin.
+
+The next captured frame uses the current edits. The renderer refreshes affected lighting history without rebuilding the level acceleration structures. Bloom changes do not invalidate tracing history. A unit transition invalidates the old subtab selection. Go back to the root to edit the new unit. Session edits survive streaming out and back in.
+
+Each packaged file in `assets/lighting/` supplies a version 1 profile for one of the 42 campaign units. User overrides live under `mods/data/bgraphics/lighting/level_03_unit_01.json` for Naszran Foundry unit 1, with the corresponding two-digit numbers for other units. Files use the disc level number and one-based unit number.
+
+| Field | Meaning |
+| --- | --- |
+| `sky` | RGB ambient fill, source colour, strength, moon flag and angles in degrees. Azimuth runs from +X toward +Z, elevation toward +Y. Null angles use the resident sky mesh when present. |
+| `medium` | Relative density, scattering and absorption per metre, and Henyey–Greenstein anisotropy from −0.9 to 0.9. Positive values favour forward scattering. The medium is homogeneous within the active unit. |
+| `lights` | Null reconstructs fixtures from the player's level geometry. Save after lighting loads to materialize the complete list. An array replaces that unit's fixtures. An empty array deliberately removes them. Dynamic lights still follow the game. |
+| Each light | World position in metres, RGB colour, linear strength, optional enabled flag, range, direction and cone_cosine. A zero direction is omnidirectional. Nonzero directions are normalized. Keep tube and spacing data for fluorescent fittings. |
+| `bloom` | Optional post-process strength, highlight threshold and filter radius. Zero strength skips the image capture and filter. Bloom uses resolved scene colour before the HUD. |
+
+Save Unit writes a temporary file and replaces the writable override only on success. Reload Unit validates the override off the frame thread and keeps the current settings on error. Restore Defaults applies the package settings and reconstructed fixtures in memory. Save explicitly to persist the reset.
+
+The volume pass uses single scattering. Extinction is density times the sum of the two coefficients. The renderer attenuates the eye segment with exponential transmittance, samples visibility to the sky source, and integrates each local source over its intersection with the view ray. Light on surfaces and in the air comes from the same emitters. Authored gradient shapes help infer fixture axes during loading. They supply no additional radiance to the volume pass. Smoke particles rendered by the game do not provide a 3D density field.

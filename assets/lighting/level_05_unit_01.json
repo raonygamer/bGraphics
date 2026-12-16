@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "level": 5,
+  "unit": 1,
+  "sky": {
+    "ambient": [
+      0.05554,
+      0.05602,
+      0.05806
+    ],
+    "colour": [
+      1.0,
+      0.92725338,
+      0.89407188
+    ],
+    "strength": 0.60154,
+    "moon": false,
+    "angles": [
+      164,
+      20
+    ]
+  },
+  "medium": {
+    "density": 1,
+    "scattering": 0.003,
+    "absorption": 0.009,
+    "anisotropy": 0.25
+  },
+  "bloom": {
+    "strength": 0,
+    "threshold": 0.75,
+    "radius": 1
+  },
+  "lights": null
+}

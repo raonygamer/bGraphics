@@ -27,6 +27,7 @@ namespace foundry
 
 namespace graphics::raster
 {
+    class Bloom;
     class Renderer;
     class Surfaces;
 }
@@ -168,6 +169,9 @@ namespace graphics::scene
         raster::LightSet enabled;                                                    ///< Active lights before the first-person pass.
         std::vector<Camera::Vector> attachments;                                     ///< World pivots of attached fires and explosions.
         raster::Options shading;                                                     ///< Current raster settings.
+        std::unique_ptr<raster::Bloom> bloom;                                        ///< Optical filter allocated only on demand.
+        std::uint64_t bloomed = UINT64_MAX;                                          ///< Last use of the optical filter.
+        bool bloomFailed = false;                                                    ///< Do not retry a failed optional pipeline every frame.
         std::unique_ptr<raster::Renderer> rasterizer;                                ///< Device resources for screen effects.
         std::uint64_t shaded = UINT64_MAX;                                           ///< Last frame with raster enhancements.
         std::atomic<bool> rasterFailed = { false };                                  ///< Raster programs failed to initialize.

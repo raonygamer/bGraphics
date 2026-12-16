@@ -15,7 +15,7 @@ cbuffer Illumination : register(b2)
     uint4 GroundGrid;
     uint4 VolumeGrid;
     uint4 Trace;
-    uint4 Air;
+    float4 Air; // sigma_s, sigma_t, moving foliage, scattering anisotropy
     float4 Filter; // history at rest, history in motion, bounce reach, reuse permission
     float4 Specular; // strength, distance, roughness, hit history valid
     float4 WindLow;

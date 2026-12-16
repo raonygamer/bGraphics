@@ -80,7 +80,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         weight += w;
     }
 #ifdef VOLUME
-    return float4(sum.rgb / max(weight, 1e-12), 1);
+    // The destination contains the surface radiance. Apply Beer-Lambert
+    // transmittance once at the full-resolution endpoint of the same ray.
+    const float transmission = exp(-Air.y * z * length(viewRay(pixel)));
+    return float4(sum.rgb / max(weight, 1e-12), transmission);
 #else
     // A surface on one side of a silhouette may have just half the
     // reconstruction footprint. Keep its radiance until support runs out.

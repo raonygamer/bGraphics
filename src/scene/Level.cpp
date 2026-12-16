@@ -145,7 +145,7 @@ namespace graphics::scene
         }
     }
 
-    void Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires)
+    void Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires, const Camera::Vector& camera)
     {
         const auto* world = black::World::Get();
         if (!world)
@@ -191,20 +191,39 @@ namespace graphics::scene
             if (now.Address)
                 foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);
+            if (lights && current.Units[i])
+                editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);
             resident[i] = now;
             changed = true;
         }
         if (changed)
-        {
             ++current.Revision;
+        const Area area = { mission, world->Unit };
+        const bool edited = editor.Select(area, { camera[0], camera[1], camera[2] });
+        const bool relit = changed || edited || mission != current.LevelID || world->Unit != current.Unit;
+        const auto* environment = editor.Find(area);
+        const auto bloom = environment ? environment->Bloom : Lens{};
+        if (relit)
+        {
+            ++current.LightRevision;
+            current.Sky = environment ? std::optional(environment->Sky) : std::nullopt;
+            current.Air = environment ? environment->Air : Medium{};
             current.Lights.clear();
             if (lights)
             {
                 std::vector<Fixture> fixtures;
-                for (const auto& unit : current.Units)
-                    if (unit)
+                for (std::size_t i = 0; i < resident.size(); ++i)
+                {
+                    const auto& unit = current.Units[i];
+                    if (!unit)
+                        continue;
+                    const auto* profile = editor.Find({ mission, resident[i].Number });
+                    if (profile && !profile->Infer)
+                        profile->Append(fixtures);
+                    else
                         for (const auto& fixture : unit->Fixtures)
                             fixture.Add(fixtures);
+                }
                 current.Lights.reserve(fixtures.size() * 2);
                 Emitter::Build(fixtures, current.Lights);
             }
@@ -216,8 +235,9 @@ namespace graphics::scene
             CaptureCasters(slot, fires);
         // Both buffers can stay resident across a handover. Publish the new
         // lighting selection without rebuilding the acceleration structures.
-        if (changed || mission != current.LevelID || world->Unit != current.Unit || casters != current.Casters)
+        if (relit || bloom != current.Bloom || casters != current.Casters)
         {
+            current.Bloom = bloom;
             current.LevelID = mission;
             current.Unit = world->Unit;
             current.Casters.swap(casters);
@@ -237,6 +257,7 @@ namespace graphics::scene
 
     void Level::Clear()
     {
+        editor.Select({}, {});
         resident = {};
         shapes = {};
         current.LevelID = UINT8_MAX;

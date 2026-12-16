@@ -39,10 +39,9 @@ float draw(uint seed)
 
 float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
 {
-    const uint bank = Air.w;
-    const uint limit = bank + Options.w;
+    const uint limit = Options.w;
     const uint seed = hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w);
-    uint cursor = bank;
+    uint cursor = 0;
     uint count = 0, support = 0, chosen = 0;
     float total = 0, density = 0;
     Emitter source;
@@ -52,7 +51,7 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
         // Strong contributors and all live sources keep exact shadows.
         if (target <= 0 || target > .04)
             continue;
-        support = hash(support ^ (cursor - bank));
+        support = hash(support ^ cursor);
         ++count;
         total += target;
         if (draw(seed ^ cursor) * total < target)
@@ -85,7 +84,7 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
             const float4 guide = Previous.Load(int3(q, 0));
             if (abs(guide.w - old.z) > .02 + .01 * old.z || dot(unpackNormal(guide.xy), normal) < .97)
                 continue;
-            uint address = bank + candidate.index;
+            uint address = candidate.index;
             if (!nextEmitter(address, address + 1, origin, origin, source))
                 continue;
             const float target = importance(origin, normal, source);
@@ -96,18 +95,18 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
             votes += 1;
             if (draw(seed ^ (0x80000000u + i)) * total < mass)
             {
-                chosen = bank + candidate.index;
+                chosen = candidate.index;
                 density = target;
             }
         }
     }
-    Reservoir result = { chosen - bank, total / (votes * density), support, Trace.w + 1 };
+    Reservoir result = { chosen, total / (votes * density), support, Trace.w + 1 };
     reservoirs[sampleSlot(cell, Trace.w)] = result;
 
     // No visibility or colour crosses frames. Trace the winner again against
     // this frame's geometry, alongside the exact strong and transient lights.
     float3 sum = 0;
-    cursor = bank;
+    cursor = 0;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
     {
         const bool selected = cursor == chosen + 1;

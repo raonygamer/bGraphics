@@ -95,12 +95,11 @@ namespace graphics::rt
     VkPipeline Programs::Composite(Stage stage, const gpu::Pass& pass, bool show)
     {
         const bool debug = stage == Stage::DebugView || stage == Stage::Specular || stage == Stage::ForegroundSpecular || stage == Stage::RoughResolve || stage == Stage::ReflectionResolve;
-        const bool additive = stage == Stage::Haze || stage == Stage::HazeMasked;
-        const bool surface = stage == Stage::Relight || stage == Stage::RelightMasked || stage == Stage::Foreground;
+        const bool surface = stage == Stage::Haze || stage == Stage::HazeMasked || stage == Stage::Relight || stage == Stage::RelightMasked || stage == Stage::Foreground;
         const VkPipelineColorBlendAttachmentState colour = {
             .blendEnable = show ? VK_FALSE : VK_TRUE,
-            .srcColorBlendFactor = debug ? VK_BLEND_FACTOR_SRC_ALPHA : (additive || surface ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO),
-            .dstColorBlendFactor = debug ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : (additive ? VK_BLEND_FACTOR_ONE : (surface ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_SRC_COLOR)),
+            .srcColorBlendFactor = debug ? VK_BLEND_FACTOR_SRC_ALPHA : (surface ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO),
+            .dstColorBlendFactor = debug ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : (surface ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_SRC_COLOR),
             .colorBlendOp = VK_BLEND_OP_ADD,
             .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
             .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,

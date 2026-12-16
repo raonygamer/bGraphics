@@ -107,7 +107,6 @@ namespace graphics
                 Row::Range("rt_reflection_roughness", label("bgraphics/rt_reflection_roughness", "ROUGHNESS"), 50, 0, 100, 10, "%"),
                 Row::Range("rt_reflection_distance", label("bgraphics/rt_reflection_distance", "DISTANCE"), 60, 10, 120, 10, " M"),
                 Row::Toggle("rt_global_illumination", label("bgraphics/rt_global_illumination", "GLOBAL ILLUMINATION")),
-                Row::Toggle("rt_light_shafts", label("bgraphics/rt_light_shafts", "LIGHT SHAFTS")),
                 Row::Toggle("rt_volumetric_lighting", label("bgraphics/rt_volumetric_lighting", "VOLUMETRIC LIGHTING")),
                 Row::Choice("rt_ao_rays", label("bgraphics/rt_ao_rays", "RAYS PER SAMPLE"), { "AUTO", "1", "2", "3", "4", "5", "6", "7", "8" }),
                 Row::Toggle("rt_share_rays", label("bgraphics/rt_share_rays", "SHARE GI RAYS")),
@@ -342,7 +341,6 @@ namespace graphics
         reflections.SetDetails(std::move(specular));
         tracing->Add(std::move(reflections), 35);
         tracing->Add(page.MakeRow(Volumetric), 40);
-        tracing->Add(page.MakeRow(RayShafts), 50);
         auto svgf = page.MakeRow(SVGF);
         auto denoiser = std::make_shared<foundry::ui::options::OptionPage>();
         denoiser->Title = svgf.GetLabel();
@@ -390,7 +388,7 @@ namespace graphics
             return row;
         if (row == Lightmaps)
             return TracedLightmaps;
-        return page.IsEnabled(RayShafts) && page.Value(DebugView) == 0 ? TracedLightshafts : row;
+        return page.IsEnabled(Volumetric) && page.Value(DebugView) == 0 ? TracedLightshafts : row;
     }
 
     void Settings::Apply()
@@ -416,7 +414,6 @@ namespace graphics
             .ReflectionRoughness = .01f * page.Value(ReflectionRoughness),
             .ReflectionDistance = static_cast<float>(page.Value(ReflectionDistance)),
             .Indirect = page.IsEnabled(Indirect),
-            .Shafts = page.IsEnabled(RayShafts),
             .Volume = page.IsEnabled(Volumetric),
             .Rays = static_cast<std::uint32_t>(page.Value(HemisphereRays)),
             .ShareRays = page.IsEnabled(ShareRays),
@@ -443,9 +440,7 @@ namespace graphics
             if (rays.Indirect)
                 raster.Bounce = 0;
             if (rays.Volume)
-                raster.Fog = 0;
-            if (rays.Shafts)
-                raster.Shafts = 0;
+                raster.Fog = raster.Shafts = 0;
         }
         effects.Configure(raster);
         effects.Configure(rays, page.IsEnabled(LightingSetting(Lightshafts)));
@@ -515,11 +510,11 @@ namespace graphics
             return page.IsEnabled(Shaders) && effects.CanShade() && page.Value(Preset) != 3;
         if (row > Preset && AllowsTracing() && effects.Available() && page.IsEnabled(RayTracing) && page.Value(DebugView) == 0)
         {
-            if (page.IsEnabled(RayShadows) && (row == Shadows || row == Lights || row == Fog || (row >= Resolution && row <= Coverage && (page.IsEnabled(RayShafts) || !page.IsEnabled(ShaftsEnabled)))))
+            if (page.IsEnabled(RayShadows) && (row == Shadows || row == Lights || row == Fog || (row >= Resolution && row <= Coverage && (page.IsEnabled(Volumetric) || !page.IsEnabled(ShaftsEnabled)))))
                 return false;
             if (page.IsEnabled(Indirect) && (row == Bounce || row == Spread || row == Samples))
                 return false;
-            if ((page.IsEnabled(Volumetric) && row == Fog) || (page.IsEnabled(RayShafts) && (row == Shafts || (row >= Smooth && row <= Extent))))
+            if (page.IsEnabled(Volumetric) && (row == Fog || row == Shafts || (row >= Smooth && row <= Extent)))
                 return false;
         }
         if (row >= Preset)
@@ -534,7 +529,7 @@ namespace graphics
             return effects.CanGenerate() && page.Value(Upscaler) != 0;
         if (row >= Upscaler)
             return effects.CanReconstruct() && (row == Upscaler || page.Value(Upscaler) != 0);
-        if ((row == Quality || row == JitterCache) && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric) && !page.IsEnabled(RayShafts))
+        if ((row == Quality || row == JitterCache) && !page.IsEnabled(Occlusion) && !page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect) && !page.IsEnabled(Volumetric))
             return false;
         if ((row == Strength || row == Radius || row == HemisphereRays) && !page.IsEnabled(Occlusion))
             return false;

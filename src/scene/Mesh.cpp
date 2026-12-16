@@ -52,8 +52,8 @@ namespace graphics::scene
                 if (lighting)
                 {
                     Placements(header);
-                    Fixture::AddLamps(mesh.Fixtures, mesh.Beams, housings);
-                    Fixture::Aim(mesh.Fixtures, mesh.Beams);
+                    Fixture::AddLamps(mesh.Fixtures, beams, housings);
+                    Fixture::Aim(mesh.Fixtures, beams);
                     std::ranges::sort(mesh.Shafts);
                     std::ranges::sort(mesh.Illumination);
                 }
@@ -130,7 +130,7 @@ namespace graphics::scene
                     count = std::max(count, Triangles(draw));
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
-                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &mesh.Beams, constants.Colour[3], sheet);
+                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &beams, constants.Colour[3], sheet);
                 const auto physical = stream.GetAddress() & 0x0fffffff;
                 if (gradient == Fixture::Gradient::Shaft)
                     mesh.Shafts.push_back(physical);
@@ -228,7 +228,7 @@ namespace graphics::scene
                         for (const auto& source : local)
                             source.Add(output.Lights);
                 }
-                if (!mesh.Beams.empty() || output.Lights.size() == 1)
+                if (!beams.empty() || output.Lights.size() == 1)
                     FindFaces(address, model, output);
             }
 
@@ -253,7 +253,7 @@ namespace graphics::scene
                         Model(it->Model, model->second);
                     const auto& fitting = model->second;
                     if (fitting.Low != fitting.High)
-                        for (auto& beam : mesh.Beams)
+                        for (auto& beam : beams)
                             beam.FitProjector(fitting.Low, fitting.High, placement.Matrix);
                     for (auto light : fitting.Lights)
                     {
@@ -491,6 +491,7 @@ namespace graphics::scene
             bool surfaces;                                            ///< Read opaque geometry for rays or shadow maps.
             bool coverage;                                            ///< Read optional opacity data.
             bool lighting;                                            ///< Extract per-unit fixture metadata.
+            std::vector<Fixture> beams;                               ///< Temporary evidence used to recover emitter axes.
             std::vector<Fixture::Point> housings;                     ///< Static lamp vertices used only during extraction.
             std::vector<Fixture::Vertex> glows;                       ///< Gradient stream scratch space.
             std::vector<black::ModelPart> parts;                      ///< Part table of the current model.

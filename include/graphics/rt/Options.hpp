@@ -48,7 +48,6 @@ namespace graphics::rt
         float ReflectionRoughness = .5f;  ///< Spread of reflected radiance.
         float ReflectionDistance = 60.f;  ///< Maximum specular path in metres.
         bool Indirect = false;            ///< Gather light bounced off nearby surfaces.
-        bool Shafts = false;              ///< Trace directional beams.
         bool Volume = false;              ///< Integrate scattering through lit air.
 
         std::uint32_t Rays = 0;           ///< Hemisphere samples per receiver, zero for the preset.
@@ -89,7 +88,7 @@ namespace graphics::rt
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept
         {
-            return Reflects() || (Enabled && View == Debug::Off && (Shadows || Indirect || Volume || Shafts));
+            return Reflects() || (Enabled && View == Debug::Off && (Shadows || Indirect || Volume));
         }
 
         /// @return Whether drawn models are needed for visibility queries.
@@ -98,7 +97,7 @@ namespace graphics::rt
             if (!Enabled)
                 return false;
             if (View == Debug::Alignment || View == Debug::Geometry)
-                return Shadows || Indirect || Reflections || Volume || Shafts || (Occlusion && Tracing != Mode::Static);
+                return Shadows || Indirect || Reflections || Volume || (Occlusion && Tracing != Mode::Static);
             return Lighting() || (Occlusion && Tracing != Mode::Static);
         }
 

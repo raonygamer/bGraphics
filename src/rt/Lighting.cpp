@@ -32,7 +32,7 @@ namespace graphics::rt
             UInt4 Ground;                       ///< Width, height, stride and history availability.
             UInt4 Volume;                       ///< Dimensions and history for the scattering integral.
             UInt4 Trace;                        ///< Direct, indirect, quality and temporal sequence.
-            UInt4 Air;                          ///< Volume and shaft switches, wind and beam tree size.
+            Vector Air;                         ///< Scattering, extinction, wind flag and phase anisotropy.
             Vector Filter;                      ///< Diffuse age limits, bounce reach and reuse switch.
             Vector Specular;                    ///< Strength, maximum path, roughness and valid hit history.
             Vector WindMinimum;                 ///< Earliest displaced vertex over one refresh cycle.
@@ -83,26 +83,24 @@ namespace graphics::rt
     /// Two generations of incident radiance with the receiving surface and view for reprojection.
     struct LightField
     {
-        VkExtent2D Full;                         ///< Actual world viewport.
-        UInt4 Grid;                              ///< Sampling lattice in pixels.
-        std::array<gpu::Image, 2> Light;         ///< RGB and effective sample count.
-        std::array<gpu::Image, 2> Guide;         ///< Normal, moment or visibility and depth, or air scattering guide.
-        gpu::Buffer Reservoirs;                  ///< Per-receiver direct candidate and its weight in two generations.
-        bool ReservoirFailure = false;           ///< Retry only when replacing the field.
-        gpu::Buffer Probes;                      ///< Two independent generations of hashed world-space irradiance.
-        bool ProbeFailure = false;               ///< Avoid retrying a failed allocation on every draw.
-        gpu::Image Direct;                       ///< Direct illumination outside the diffuse filter.
-        raster::Lighting::Sun Sky = {};          ///< Sky that lit the previous frame.
-        Vector Minimum = {};                     ///< Prior lower extent of animated geometry and presence flag.
-        Vector Maximum = {};                     ///< Prior upper extent of animated geometry.
-        Vector Filter = {};                      ///< Settings used to accumulate diffuse light.
-        std::uint64_t Last = UINT64_MAX;         ///< Last submitted frame.
-        std::uint64_t Revision = 0;              ///< Streamed geometry generation.
-        VkSampleCountFlagBits Samples = {};      ///< Underlying raster coverage.
-        unsigned Index = 0;                      ///< Next output.
-        unsigned Mode = 0;                       ///< Enabled effects and quality.
-        std::uint64_t BeamRevision = UINT64_MAX; ///< Stream generation used for the shaft tree.
-        std::vector<scene::Emitter> Beams;       ///< Atmospheric tree for the current streamed units.
+        VkExtent2D Full;                    ///< Actual world viewport.
+        UInt4 Grid;                         ///< Sampling lattice in pixels.
+        std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
+        std::array<gpu::Image, 2> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
+        gpu::Buffer Reservoirs;             ///< Per-receiver direct candidate and its weight in two generations.
+        bool ReservoirFailure = false;      ///< Retry only when replacing the field.
+        gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
+        bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
+        gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
+        raster::Lighting::Sun Sky = {};     ///< Sky that lit the previous frame.
+        Vector Minimum = {};                ///< Prior lower extent of animated geometry and presence flag.
+        Vector Maximum = {};                ///< Prior upper extent of animated geometry.
+        Vector Filter = {};                 ///< Settings used to accumulate diffuse light.
+        std::uint64_t Last = UINT64_MAX;    ///< Last submitted frame.
+        std::uint64_t Revision = 0;         ///< Streamed geometry generation.
+        VkSampleCountFlagBits Samples = {}; ///< Underlying raster coverage.
+        unsigned Index = 0;                 ///< Next output.
+        unsigned Mode = 0;                  ///< Enabled effects and quality.
 
         /// @param device Storage owner.
         /// @param commands Initializes the table on a new history generation.
@@ -204,7 +202,9 @@ namespace graphics::rt
             low[3] = 1;
         }
         wind[info.Frame % wind.size()] = patch;
-        parameters.Air = { options.Volume, options.Shafts, low[3] != 0, 0 };
+        const auto& medium = data.Air;
+        const float density = options.Volume ? medium.Density : 0;
+        parameters.Air = { density * medium.Scattering, density * (medium.Absorption + medium.Scattering), low[3], medium.Anisotropy };
         const bool cache = options.Tracing != Mode::Full;
         const bool diffuse = options.DenoiseGI();
         parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };
@@ -227,6 +227,8 @@ namespace graphics::rt
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
+            // Changing the medium affects attenuation on the source segment too.
+            mode |= unsigned(options.Volume) << 24;
             // The static cutout coverage in the direct cache depends on the source disk.
             if (&field == &surface && options.Shadows)
                 mode |= unsigned(std::round(100 * options.ShadowSoftness)) << 7;
@@ -234,7 +236,7 @@ namespace graphics::rt
                 mode |= 8;
             grid = t.Grid;
             const Vector filter = &field == &surface && options.Indirect ? parameters.Filter : Vector{};
-            if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision && t.Mode == mode && t.Samples == pass.Samples && prior.Depth == camera.Depth && sun.SameSource(t.Sky))
+            if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.LightRevision && t.Mode == mode && t.Samples == pass.Samples && prior.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
                 grid[3] = 1;
@@ -257,22 +259,7 @@ namespace graphics::rt
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
         if (resample && (!probes || surface->Probes.Handle))
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, cells);
-        prepare(air, AirSteps[options.Quality], unsigned(options.Volume) | (unsigned(options.Shafts) << 1), parameters.Volume, cache);
-        if (air && options.Shafts && air->BeamRevision != data.Revision)
-        {
-            std::vector<scene::Fixture> strips;
-            for (const auto& unit : data.Units)
-                if (unit)
-                    strips.append_range(unit->Beams);
-            air->Beams.clear();
-            scene::Emitter::Build(strips, air->Beams);
-            air->BeamRevision = data.Revision;
-        }
-        else if (air && !options.Shafts && air->BeamRevision != UINT64_MAX)
-        {
-            std::vector<scene::Emitter>().swap(air->Beams);
-            air->BeamRevision = UINT64_MAX;
-        }
+        prepare(air, AirSteps[options.Quality], unsigned(parameters.Air[1] > 0), parameters.Volume, cache);
         const bool specular = options.Reflects() && !options.DeferredReflections && mask && pass.Colour.View;
         // The cache encodes distances from .002 through 120 m and reserves
         // the final two material codes for cutouts and transient instances.
@@ -314,10 +301,10 @@ namespace graphics::rt
         {
             auto& hits = *reflections;
             frame.Reflections = reflections;
-            if (hits.Last != UINT64_MAX && hits.Last + 1 == info.Frame && hits.Revision == data.Revision && hits.Plants == actors.PlantRevision && hits.Distance == options.ReflectionDistance && prior.Depth == camera.Depth)
+            if (hits.Last != UINT64_MAX && hits.Last + 1 == info.Frame && hits.Revision == data.LightRevision && hits.Plants == actors.PlantRevision && hits.Distance == options.ReflectionDistance && prior.Depth == camera.Depth)
                 parameters.Specular[3] = 1;
             hits.Last = info.Frame;
-            hits.Revision = data.Revision;
+            hits.Revision = data.LightRevision;
             hits.Plants = actors.PlantRevision;
             hits.Distance = options.ReflectionDistance;
         }
@@ -385,9 +372,7 @@ namespace graphics::rt
         }
         if (!frame.Lights)
             frame.Lights = std::make_unique<gpu::LightBuffer>();
-        const auto beams = air ? std::span<const scene::Emitter>(air->Beams) : std::span<const scene::Emitter>();
-        parameters.Air[3] = static_cast<unsigned>(beams.size());
-        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes, beams);
+        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes);
         parameters.Counts[1] = static_cast<unsigned>(changes.size());
         previousLights = lights.Sources;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
@@ -434,7 +419,7 @@ namespace graphics::rt
             if (history)
                 t.Index ^= 1;
             t.Last = info.Frame;
-            t.Revision = data.Revision;
+            t.Revision = data.LightRevision;
             t.Samples = pass.Samples;
             t.Sky = sun;
             t.Minimum = current.Minimum;

@@ -2,6 +2,7 @@
 
 #include <foundry/debug/CollisionScene.hpp>
 #include <graphics/scene/Emitter.hpp>
+#include <graphics/scene/LightEditor.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/Poses.hpp>
 #include <unordered_map>
@@ -16,6 +17,10 @@ namespace graphics::scene
     /// Both streaming slots as observed on the title thread at a pass boundary.
     struct Geometry
     {
+        std::optional<SkyLight> Sky;                      ///< Environment of the active unit.
+        Lens Bloom;                                       ///< Optical response independent of the lighting cache.
+        Medium Air;                                       ///< Optical properties along view rays.
+        std::uint64_t LightRevision = 0;                  ///< Includes edits without changing the mesh generation.
         std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
         std::vector<Emitter> Lights;                      ///< Static light tree shared by shader passes.
         std::vector<RigidPart> Casters;                   ///< Active parts of burning props, including those outside the camera.
@@ -29,8 +34,11 @@ namespace graphics::scene
     {
     public:
         /// @param source Guest memory owner.
-        explicit Level(const bjit::guest::Machine& source) :
-            machine(source)
+        /// @param assets Packaged lighting profiles.
+        /// @param data Local overrides.
+        Level(const bjit::guest::Machine& source, const std::filesystem::path& assets, const std::filesystem::path& data) :
+            machine(source),
+            editor(assets, data)
         {
         }
 
@@ -41,7 +49,8 @@ namespace graphics::scene
         /// @param beams Classify original beam streams even without enhanced lighting.
         /// @param reflections Retain diffuse texels for specular hits.
         /// @param fires Live attachment pivots in world space.
-        void Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires);
+        /// @param camera World origin for the light editor.
+        void Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires, const Camera::Vector& camera);
 
         /// @return The complete title-thread snapshot, or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
@@ -81,6 +90,7 @@ namespace graphics::scene
         };
 
         const bjit::guest::Machine& machine;                                   ///< Source of checked reads.
+        LightEditor editor;                                                    ///< Title-thread profiles and debug controls.
         std::array<Identity, 2> resident = {};                                 ///< Last guest state copied from both slots.
         std::unordered_map<std::uint32_t, std::shared_ptr<const Skin>> strips; ///< Immutable strips keyed by resident model batch.
         std::vector<RigidPart> casters;                                        ///< Working set of active world transforms.
