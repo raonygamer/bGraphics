@@ -73,6 +73,15 @@ Texture2D<uint> Stencil : register(t4);
 
 static const float s_FadeStart = 60, s_FadeEnd = 120; // view depths over which the effect leaves the haze alone
 
+bool patterned(float2 pixel)
+{
+#ifdef WORLD_MASK
+    return (Stencil.Load(int3(pixel, 0)) & 0xf4u) == 4u;
+#else
+    return false;
+#endif
+}
+
 // No AO signal or refinement is needed where the composite has zero weight.
 bool occlusionDepth(float2 pixel, out float depth)
 {

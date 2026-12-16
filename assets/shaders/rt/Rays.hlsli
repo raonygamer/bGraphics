@@ -13,24 +13,43 @@ static uint queries, candidates;
 static float reuse;
 #endif
 
+// The raster alpha test has already selected a wire or slat. Read its
+// actual plane instead of testing the mask again at a different mip.
+float3 cardNormal(ByteAddressBuffer data, uint primitive)
+{
+    const uint2 offsets = data.Load2(0);
+    const uint3 vertices = data.Load3(offsets.y + primitive * 12) * 24 + offsets.x;
+    const float3 a = asfloat(data.Load3(vertices.x));
+    return cross(asfloat(data.Load3(vertices.y)) - a, asfloat(data.Load3(vertices.z)) - a);
+}
+
 // When adjacent samples see different surfaces, a camera-facing hemisphere
 // can point into the very floor that produced the depth sample. Intersect
 // only a short segment around that sample. Alpha cards and moving instances
 // have no corresponding triangle in the opaque unit streams.
-bool recoverNormal(float3 position, float depth, inout float3 normal)
+bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 {
     const float3 direction = normalize(position - cameraPosition());
     const float span = .002 + .0005 * depth;
     RayDesc ray = { position - span * direction, 0, direction, 2 * span };
-    static RayQuery<RAY_FLAG_CULL_NON_OPAQUE> query;
+    static RayQuery<RAY_FLAG_NONE> query;
 #ifdef METRICS
     ++queries;
 #endif
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    query.TraceRayInline(Scene, card ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_CULL_NON_OPAQUE, card ? 4 : 1, ray);
     while (query.Proceed()) {}
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
     const uint unit = query.CommittedInstanceID();
+    if (card && (unit == 3 || unit == 4))
+    {
+        const uint face = query.CommittedPrimitiveIndex();
+        const float3 n = unit == 3 ? cardNormal(Masks[0], face) : cardNormal(Masks[1], face);
+        if (dot(n, n) <= 0)
+            return false;
+        normal = normalize(dot(n, direction) > 0 ? -n : n);
+        return true;
+    }
     if (unit >= 2)
         return false;
     normal = faceNormal(unit, query.CommittedPrimitiveIndex(), direction);

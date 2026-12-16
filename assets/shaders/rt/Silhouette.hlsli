@@ -44,7 +44,7 @@ float silhouette(float2 pixel, float depth, out int2 neighbour, out float other)
 #ifdef WORLD_MASK
         const uint here = Stencil.Load(int3(p, 0));
         const uint there = Stencil.Load(int3(q, 0));
-        if ((there & 0xa0u) || ((here ^ there) & 0x58u))
+        if ((there & 0xa0u) || ((here ^ there) & 0x5cu))
             continue;
 #endif
         const float z = da > db ? a : b;

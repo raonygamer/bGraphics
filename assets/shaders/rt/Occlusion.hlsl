@@ -115,7 +115,7 @@ void main(uint3 id : SV_DispatchThreadID)
     [branch]
     if (trust < 1)
     {
-        recovered = recoverNormal(position, depth, receiver);
+        recovered = recoverNormal(position, depth, receiver, patterned(pixel));
         if (recovered)
             trust = 1;
     }

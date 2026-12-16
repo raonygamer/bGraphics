@@ -10,6 +10,7 @@ namespace graphics::scene
     namespace
     {
         constexpr std::uint8_t ReflectionMask = 0x04;       ///< Environment strength available in the colour snapshot.
+        constexpr std::uint8_t Pattern = ReflectionMask;    ///< Nonreflective static cutout. No environment mask on these draws.
         constexpr std::uint8_t Albedo = 0x08;               ///< Opaque colour awaiting traced illumination.
         constexpr std::uint8_t Grass = 0x10;                ///< Wind-driven clumps with no authored surface normals.
         constexpr std::uint8_t FirstPerson = 0x20;          ///< Visible pixels from the viewmodel list.
@@ -175,6 +176,8 @@ namespace graphics::scene
             reference |= FirstPerson;
         else if (actors && animated && cutout && stride == sizeof(Skin::Blade))
             reference |= Grass;
+        else if (actors && cutout && !animated && stride == sizeof(Canopy::Vertex) && !(reference & Reflective))
+            reference |= Pattern;
         state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo | ReflectionMask : 0)) };
         atmosphere.Reflective |= (reference & Reflective) != 0;
         atmosphere.Classified = true;

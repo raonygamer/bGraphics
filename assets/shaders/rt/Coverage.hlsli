@@ -32,7 +32,7 @@ float sampleOpacity(ByteAddressBuffer data, Texture2D<float> atlas, uint address
 
 float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, float2 bary, float footprint, bool wind, bool ambient)
 {
-    const uint base = primitive * 36;
+    const uint base = 8 + primitive * 36;
     const float4 ab = asfloat(data.Load4(base));
     const uint4 face = data.Load4(base + 16);
     const uint dimensions = data.Load(base + 32);

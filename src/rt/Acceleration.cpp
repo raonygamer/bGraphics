@@ -251,7 +251,9 @@ namespace graphics::rt
         // Keep the three UV pairs and vertex opacities together. A candidate
         // reads one contiguous record instead of chasing three vertex offsets.
         const auto count = std::uint32_t(leaves.Indices.size() / 3);
-        const auto vertexOffset = count * 36u;
+        // Two offsets let the receiver query reuse the BLAS input vertices
+        // to recover the plane of a fence at an isolated depth sample.
+        const auto vertexOffset = 8u + count * 36u;
         const auto indexOffset = vertexOffset + std::uint32_t(leaves.Vertices.size() * sizeof(Vertex));
         const auto alphaOffset = indexOffset + std::uint32_t(leaves.Indices.size() * sizeof(std::uint32_t));
         const auto bytes = alphaOffset + leaves.Alpha.size();
@@ -268,7 +270,10 @@ namespace graphics::rt
         std::memcpy(buffer + vertexOffset, leaves.Vertices.data(), indexOffset - vertexOffset);
         if (!layout || layout != uploaded)
         {
-            auto* faces = static_cast<std::uint32_t*>(Data.Mapping);
+            auto* header = static_cast<std::uint32_t*>(Data.Mapping);
+            header[0] = vertexOffset;
+            header[1] = indexOffset;
+            auto* faces = header + 2;
             const auto atlas = device.Linear ? Atlas.Upload(device, commands, Data.Handle, alphaOffset, leaves) : std::span<const std::uint32_t>();
             for (std::size_t index = 0; index < leaves.Draws.size(); ++index)
             {
@@ -315,7 +320,8 @@ namespace graphics::rt
             if (Units[i])
             {
                 append(i, Units[i]->Triangles.Address, 1);
-                append(i + 3, Units[i]->Leaves.Triangles.Address, 1);
+                // Mask 4 isolates static cards already covered by a visible raster sample.
+                append(i + 3, Units[i]->Leaves.Triangles.Address, 1 | 4);
             }
         append(2, actors, 1);
         append(5, grass, 1);

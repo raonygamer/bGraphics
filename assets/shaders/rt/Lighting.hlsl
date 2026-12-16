@@ -541,7 +541,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 start = cameraPosition() + ray * depth;
     // At a subpixel rail the neighbouring depth can belong to the room.
     // Recover the actual receiving plane before projecting the light sample.
-    if (trust < 1 && recoverNormal(start, depth, normal))
+    if (trust < 1 && recoverNormal(start, depth, normal, patterned(pixel)))
         trust = 1;
     const float reach = Trace.y ? Filter.z : .04;
     const float limit = Trace.y ? max(1, Filter.x) : 1;
