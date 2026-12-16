@@ -271,7 +271,7 @@ namespace graphics::rt
             std::vector<scene::Emitter>().swap(air->Beams);
             air->BeamRevision = UINT64_MAX;
         }
-        const bool specular = options.Reflects() && mask && pass.Colour.View;
+        const bool specular = options.Reflects() && !options.DeferredReflections && mask && pass.Colour.View;
         // The cache encodes distances from .002 through 120 m and reserves
         // the final two material codes for cutouts and transient instances.
         const bool reuse = specular && options.Tracing == Mode::Cached && pass.Samples == VK_SAMPLE_COUNT_1_BIT && !pass.DepthSamples.View && !reflectionFailure &&
@@ -322,7 +322,7 @@ namespace graphics::rt
         // Pack one signal texel per sample. Reuse storage across frame slots
         // under the same compute/fragment dependency as the other light fields.
         const unsigned planes = pass.DepthSamples.View ? unsigned(pass.Samples) : 1;
-        const bool filterReflections = specular && options.ReflectionRoughness > 0 && full.height <= device.Properties.limits.maxImageDimension2D / planes;
+        const bool filterReflections = (specular || options.DeferredReflections) && options.ReflectionRoughness > 0 && full.height <= device.Properties.limits.maxImageDimension2D / planes;
         if (!filterReflections || radianceSize.width != full.width || radianceSize.height != full.height * planes)
         {
             radiance.reset();
@@ -446,7 +446,7 @@ namespace graphics::rt
             const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
             integrate(*surface, surface->Reservoirs.Handle ? sampled : regular);
         }
-        if (frame.Reflections || frame.Radiance)
+        if (specular && (frame.Reflections || frame.Radiance))
         {
             auto* hits = frame.Reflections.get();
             const auto* result = hits ? &hits->Hits[hits->Index] : nullptr;
@@ -469,6 +469,38 @@ namespace graphics::rt
         if (air)
             integrate(*air, Stage::Scattering);
         return diffuse ? &surface->Light[surface->Index ^ 1] : nullptr;
+    }
+
+    void Renderer::Foreground(const gpu::Pass& pass, const runner::render::PassInfo& info, bool relight, bool reflect)
+    {
+        auto& frame = frames.at(pass.Slot);
+        if (lastSlot != pass.Slot || !frame.Geometry || !frame.Geometry->Scene.Handle || !frame.Lights)
+            return;
+        const auto mask = pass.ReadStencil(info.Depth);
+        if (!mask)
+            return;
+        if (relight)
+            pass.Draw(programs.Get(Stage::Foreground, pass), programs.Layout, frame.Bind(pass, Stage::Foreground, { .Mask = mask }));
+        if (!reflect || !pass.Colour.View)
+            return;
+        const auto* signal = frame.Radiance.get();
+        const unsigned planes = pass.DepthSamples.View ? unsigned(pass.Samples) : 1;
+        if (!signal || radianceSize.width != info.Size.Width || radianceSize.height != info.Size.Height * planes)
+        {
+            pass.Draw(programs.Get(Stage::ForegroundSpecular, pass), programs.Layout, frame.Bind(pass, Stage::ForegroundSpecular, { .Mask = mask }));
+            return;
+        }
+        // The world resolve has consumed the temporary radiance. Never overwrite
+        // its cached intersections or the descriptor sets still in flight.
+        constexpr auto Compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        Order(pass.Commands, Compute | Fragment, Compute);
+        const auto set = frame.Bind(pass, Stage::ForegroundRays, { .Mask = mask, .Second = signal });
+        vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ForegroundRays, pass));
+        vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+        vkCmdDispatch(pass.Commands, (info.Size.Width + 7) / 8, (info.Size.Height + 7) / 8, planes);
+        Order(pass.Commands, Compute, Fragment);
+        pass.Draw(programs.Get(Stage::RoughResolve, pass), programs.Layout, frame.Bind(pass, Stage::ForegroundResolve, { .History = signal, .Mask = mask }));
     }
 
     void Renderer::DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask)

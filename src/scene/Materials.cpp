@@ -156,7 +156,7 @@ namespace graphics::scene
             reference = Glossy;
         else if (materials && (sphere || std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
             reference = Reflective;
-        if (actors && !failed.load(std::memory_order_relaxed))
+        if (actors && !failed.load(std::memory_order_relaxed) && !(deferred && deferredFailed.load(std::memory_order_relaxed)))
         {
             const auto receiver = surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
             if (receiver.Albedo)

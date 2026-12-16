@@ -129,7 +129,7 @@ namespace graphics::rt
         if (inputs.Mask)
             bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        const bool specular = stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
+        const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
         const VkDescriptorBufferInfo probes = { inputs.Probes, 0, VK_WHOLE_SIZE };
@@ -138,7 +138,7 @@ namespace graphics::rt
         const VkDescriptorBufferInfo reservoirs = { inputs.Reservoirs, 0, VK_WHOLE_SIZE };
         if (inputs.Reservoirs)
             bind(21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &reservoirs;
-        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || specular;
+        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::Foreground || specular;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
         {

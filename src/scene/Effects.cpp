@@ -62,8 +62,16 @@ namespace graphics::scene
         /// Ordered boundaries of the first-person list on the recording thread.
         enum class Layer : std::uint8_t
         {
-            World,     ///< Project through the level camera.
-            Foreground ///< Screen-relative geometry.
+            World,      ///< Project through the level camera.
+            Foreground, ///< Screen-relative geometry.
+            Deferred    ///< First-person list drawn after the world blur.
+        };
+
+        /// The reload blur draws the viewmodel after the world lighting pass.
+        struct LateView
+        {
+            bool Relight; ///< Restore incident light on diffuse receivers.
+            bool Reflect; ///< Use the late coverage mask for reflections.
         };
 
         /// @param effect Effect in any of the three live lists.
@@ -205,13 +213,26 @@ namespace graphics::scene
                 host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&layer, 1)));
             };
             if (viewmodel)
+            {
+                viewFrame = *black::GameTimer::Frame;
                 Capture(false);
+            }
+            const bool late = mark && submittedActors == viewFrame && requested.View == rt::Debug::Off && (shading.Relight || shading.TraceReflections);
             if (mark)
-                select(Layer::Foreground);
+                select(late ? Layer::Deferred : Layer::Foreground);
             original(list);
             collecting = false;
             if (mark)
+            {
                 select(Layer::World);
+                // In an ordinary frame LateWorld still follows this list. During
+                // the reload blur the game already composited the world before it.
+                if (late)
+                {
+                    const LateView view = { shading.Relight, shading.TraceReflections };
+                    host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&view, 1)));
+                }
+            }
             if (lateWorld && !shading.TracePanes)
                 Capture(true);
         });
@@ -323,8 +344,22 @@ namespace graphics::scene
         }
         if (bytes.size() == sizeof(Layer))
         {
-            foreground = bytes.front() == std::byte(Layer::Foreground);
+            deferred = bytes.front() == std::byte(Layer::Deferred);
+            foreground = deferred || bytes.front() == std::byte(Layer::Foreground);
             return {};
+        }
+        if (bytes.size() == sizeof(LateView))
+        {
+            if (!atmosphere.Classified || deferredFailed.load(std::memory_order_relaxed))
+                return {};
+            LateView view;
+            std::memcpy(&view, bytes.data(), sizeof(view));
+            view.Reflect &= atmosphere.Reflective;
+            if (!view.Relight && !view.Reflect)
+                return {};
+            packet.resize(sizeof(view));
+            std::memcpy(packet.data(), &view, sizeof(view));
+            return packet;
         }
         if (bytes.size() < sizeof(Marker) || (bytes.size() - sizeof(Marker)) % sizeof(Emitter))
             return bytes;
@@ -333,7 +368,9 @@ namespace graphics::scene
         if (marker.ActorsReady || !marker.Snapshot)
             recordedLevel.reset();
         marker.Atmosphere = atmosphere;
-        if (!atmosphere.Reflective && marker.Settings.View == rt::Debug::Off)
+        if (atmosphere.Reflective)
+            marker.Settings.DeferredReflections = false;
+        else if (!marker.Settings.DeferredReflections && marker.Settings.View == rt::Debug::Off)
             marker.Settings.Reflections = false;
         atmosphere = {};
         // The early marker can run raster effects and FSR before the first-person
@@ -398,6 +435,11 @@ namespace graphics::scene
         if (live)
             submittedActors = frame;
         Marker marker = { snapshot, *worldCamera, reconstruction, shading, {}, actorsReady, requested };
+        // A pending list may be the only glossy geometry in the frame.
+        // Keep the light data but skip the empty world reflection pass.
+        if (live && viewFrame != frame && shading.TraceReflections && requested.View == rt::Debug::Off && !deferredFailed.load(std::memory_order_relaxed))
+            if (const auto* display = black::Display::Get())
+                marker.Settings.DeferredReflections = display->Viewmodel.Count != 0;
         host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
         enabled.Sources.clear();
     }
@@ -460,6 +502,26 @@ namespace graphics::scene
 
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
     {
+        if (data.size() == sizeof(LateView))
+        {
+            if (!renderer || !pass.BackBuffer || !pass.Depth || traced != pass.Frame || deferredFailed.load(std::memory_order_relaxed) || !Available())
+                return;
+            LateView late;
+            std::memcpy(&late, data.data(), sizeof(late));
+            const auto view = runner::render::vulkan::Pass::Open(backend, pass, late.Reflect);
+            if (!view)
+                return;
+            try
+            {
+                renderer->Foreground(*view, pass, late.Relight, late.Reflect);
+            }
+            catch (const std::exception& error)
+            {
+                deferredFailed.store(true, std::memory_order_relaxed);
+                foundry::Logger::Warn("rt: using original late foreground materials, {}", error.what());
+            }
+            return;
+        }
         if (data.size() < sizeof(Marker) || (data.size() - sizeof(Marker)) % sizeof(Emitter))
             return;
         Marker marker = {};
@@ -473,7 +535,7 @@ namespace graphics::scene
         const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
         if (!first && !trace)
             return;
-        auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects());
+        auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections);
         if (!recording)
             return;
         drawn = pass.Frame;

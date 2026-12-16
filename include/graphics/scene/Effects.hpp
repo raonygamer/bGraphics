@@ -135,11 +135,13 @@ namespace graphics::scene
         /// @param bytes Settings and camera for this draw list.
         /// @return Packet including the fog and surface coverage for this view.
         std::span<const std::byte> RecordMarker(std::span<const std::byte> bytes) noexcept override;
-        std::unique_ptr<raster::Surfaces> surfaces; ///< Materials owned for the recording lifetime.
-        raster::Environment atmosphere;             ///< GPU-thread observations since the previous marker.
-        std::vector<std::byte> packet;              ///< Storage for a completed marker until the renderer copies it.
-        bool foreground = false;                    ///< Recording the viewmodel list, independent of world list order.
-        bool observing = false;                     ///< Owns the GPU scene observer slot.
+        std::unique_ptr<raster::Surfaces> surfaces;   ///< Materials owned for the recording lifetime.
+        raster::Environment atmosphere;               ///< GPU-thread observations since the previous marker.
+        std::vector<std::byte> packet;                ///< Storage for a completed marker until the renderer copies it.
+        bool deferred = false;                        ///< The current viewmodel follows the world lighting marker.
+        std::atomic<bool> deferredFailed = { false }; ///< Preserve the original late materials if their pipeline fails.
+        bool foreground = false;                      ///< Recording the viewmodel list, independent of world list order.
+        bool observing = false;                       ///< Owns the GPU scene observer slot.
         /// @param actorsReady Whether all world actors have contributed to the depth target.
         void Capture(bool actorsReady);
         /// @param backend Playback backend after waiting on this frame's completion slot.
@@ -187,6 +189,7 @@ namespace graphics::scene
         rt::Options requested;                      ///< Settings on the title thread.
         std::optional<Camera> worldCamera;          ///< Projection that produced the world depth buffer.
         std::uint32_t worldFrame = UINT32_MAX;      ///< Title tick that owns the captured projection.
+        std::uint32_t viewFrame = UINT32_MAX;       ///< Title tick containing the most recent viewmodel list.
         std::uint32_t submittedActors = UINT32_MAX; ///< Last title tick with a completed actor list.
         std::uint32_t submitted = UINT32_MAX;       ///< Last title tick submitted.
         std::uint64_t reconstructed = UINT64_MAX;   ///< Last frame with temporal reconstruction requested.

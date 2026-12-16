@@ -38,17 +38,18 @@ namespace graphics::rt
 
         Mode Tracing = Mode::Static; ///< World and actor sampling policy.
 
-        bool JitterCache = true;         ///< Reuse stable receivers across subpixel projection changes.
-        bool Shadows = false;            ///< Trace visibility to directional and nearby lights.
-        float ShadowSoftness = .5f;      ///< Normalised sky emitter radius.
-        bool Resample = false;           ///< Reuse local light candidates on dense receivers.
-        bool Reflections = false;        ///< Trace opaque reflective materials.
-        float ReflectionStrength = 1.f;  ///< Specular gain.
-        float ReflectionRoughness = .5f; ///< Spread of reflected radiance.
-        float ReflectionDistance = 60.f; ///< Maximum specular path in metres.
-        bool Indirect = false;           ///< Gather light bounced off nearby surfaces.
-        bool Shafts = false;             ///< Trace directional beams.
-        bool Volume = false;             ///< Integrate scattering through lit air.
+        bool JitterCache = true;          ///< Reuse stable receivers across subpixel projection changes.
+        bool Shadows = false;             ///< Trace visibility to directional and nearby lights.
+        float ShadowSoftness = .5f;       ///< Normalised sky emitter radius.
+        bool Resample = false;            ///< Reuse local light candidates on dense receivers.
+        bool Reflections = false;         ///< Trace opaque reflective materials.
+        bool DeferredReflections = false; ///< The only possible receivers follow the world blur.
+        float ReflectionStrength = 1.f;   ///< Specular gain.
+        float ReflectionRoughness = .5f;  ///< Spread of reflected radiance.
+        float ReflectionDistance = 60.f;  ///< Maximum specular path in metres.
+        bool Indirect = false;            ///< Gather light bounced off nearby surfaces.
+        bool Shafts = false;              ///< Trace directional beams.
+        bool Volume = false;              ///< Integrate scattering through lit air.
 
         std::uint32_t Rays = 0;           ///< Hemisphere samples per receiver, zero for the preset.
         bool ShareRays = false;           ///< Reuse new diffuse intersections for colocated AO samples.

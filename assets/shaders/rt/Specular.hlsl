@@ -215,6 +215,10 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     const int2 p = int2(position.xy);
     const uint mask = Stencil.Load(int3(p, 0));
+#ifdef FOREGROUND
+    if (!(mask & 0x20u))
+        return 0;
+#endif
     // The viewmodel can receive the world reflection but is absent from the TLAS.
     const bool glass = (mask & 0xc0u) == 0xc0u;
     if (!(mask & 0x40u))

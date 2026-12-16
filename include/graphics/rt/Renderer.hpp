@@ -30,6 +30,12 @@ namespace graphics::rt
         /// @param lens Original projection before subpixel jitter.
         void Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
+        /// @param pass Same submission after a deferred first-person draw.
+        /// @param info Attachments containing the late model and its stencil.
+        /// @param relight Replace the model's original illumination.
+        /// @param reflect Include its reflective materials.
+        void Foreground(const gpu::Pass& pass, const runner::render::PassInfo& info, bool relight, bool reflect);
+
     private:
         /// @param pass Active device recording.
         /// @param frame Completed slot to prepare.

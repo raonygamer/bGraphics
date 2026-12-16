@@ -291,6 +291,7 @@ namespace graphics::rt
             DrawAir(pass, frame, mask);
             return;
         }
+        const auto illuminatedScene = frame.Combined;
         if (options.Tracing == Mode::Static)
             frame.Combined = VK_NULL_HANDLE;
         const bool filter = options.DenoiseAO();
@@ -364,6 +365,7 @@ namespace graphics::rt
             t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;
+        frame.Combined = illuminatedScene;
         t.Parameters = options;
         t.Samples = pass.Samples;
     }

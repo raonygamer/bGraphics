@@ -57,7 +57,7 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi, bool measure)
     {
-        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "Scattering", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Fullscreen" };
+        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "Scattering", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "ForegroundRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Foreground", "ForegroundSpecular", "RoughResolve", "Fullscreen" };
         auto& handle = modules[{ stage, multi, measure }];
         if (handle)
             return handle;
@@ -93,9 +93,9 @@ namespace graphics::rt
 
     VkPipeline Programs::Composite(Stage stage, const gpu::Pass& pass, bool show)
     {
-        const bool debug = stage == Stage::DebugView || stage == Stage::Specular || stage == Stage::RoughResolve || stage == Stage::ReflectionResolve;
+        const bool debug = stage == Stage::DebugView || stage == Stage::Specular || stage == Stage::ForegroundSpecular || stage == Stage::RoughResolve || stage == Stage::ReflectionResolve;
         const bool additive = stage == Stage::Haze || stage == Stage::HazeMasked;
-        const bool surface = stage == Stage::Relight || stage == Stage::RelightMasked;
+        const bool surface = stage == Stage::Relight || stage == Stage::RelightMasked || stage == Stage::Foreground;
         const VkPipelineColorBlendAttachmentState colour = {
             .blendEnable = show ? VK_FALSE : VK_TRUE,
             .srcColorBlendFactor = debug ? VK_BLEND_FACTOR_SRC_ALPHA : (additive || surface ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO),
