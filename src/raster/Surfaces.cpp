@@ -176,6 +176,9 @@ namespace graphics::raster
                 draw.Fallback.Blend.WriteMask |= 8;
         }
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
+        // Only sphere-mapped models carry painted illumination in their
+        // base colour and reflection mask. Atlas and plain draws share this block.
+        uniforms.Reflection[3] = sphere && relight ? settings.BakedReduction : 0;
         uniforms.Material = { float(relight), float(mapped && !settings.ReplaceMaps), float(plain), float(mask) };
         Bind(draw, replacement);
         return { relight, mask };

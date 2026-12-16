@@ -79,7 +79,7 @@ namespace graphics::raster
         {
             Vector Lens;                 ///< Inverse projection and jittered centre.
             Vector Depth;                ///< Linear depth conversion and scene size.
-            Vector Reflection;           ///< Intensity, steps and maximum reach.
+            Vector Reflection;           ///< Intensity, steps, maximum reach and model shading reduction.
             Vector Fog;                  ///< Original horizon colour.
             std::array<Vector, 3> World; ///< View to world affine rows.
             Vector Waves;                ///< Time, amplitude, spatial scale and reflection strength.

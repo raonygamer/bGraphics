@@ -95,6 +95,7 @@ namespace graphics
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
                 Row::Toggle("rt_model_lods", label("bgraphics/rt_model_lods", "MODEL LODS")),
                 Row::Toggle("rt_original_lighting", label("bgraphics/rt_original_lighting", "ORIGINAL LIGHTING")),
+                Row::Range("rt_baked_shading", label("bgraphics/rt_baked_shading", "BAKED LIGHT REDUCTION"), 60, 0, 100, 10, "%"),
                 Row::Toggle("rt_original_reflections", label("bgraphics/rt_original_reflections", "ORIGINAL REFLECTIONS")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS")),
@@ -281,7 +282,8 @@ namespace graphics
         tracing->Add(page.MakeRow(JitterCache), 4);
         tracing->Add(page.MakeRow(ModelLODs), 5);
         tracing->Add(page.MakeRow(OriginalLighting), 6);
-        tracing->Add(page.MakeRow(OriginalReflections), 7);
+        tracing->Add(page.MakeRow(BakedShading), 7);
+        tracing->Add(page.MakeRow(OriginalReflections), 8);
         tracing->Add(std::move(effect), 10);
         auto shadows = page.MakeRow(RayShadows);
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
@@ -398,6 +400,7 @@ namespace graphics
             raster.TraceLights = true;
             raster.TraceReflections = rays.Reflects();
             raster.Relight = rays.View == rt::Debug::Off && (rays.Shadows || rays.Indirect) && !page.IsEnabled(OriginalLighting);
+            raster.BakedReduction = raster.Relight ? .01f * page.Value(BakedShading) : 0;
             raster.Unbaked = raster.Relight && !page.IsEnabled(LightingSetting(Lightmaps));
             raster.ReplaceMaps = raster.TraceReflections && !page.IsEnabled(OriginalReflections);
             if (rays.Shadows)
@@ -474,7 +477,9 @@ namespace graphics
             return false;
         if ((row == ReflectionStrength || row == ReflectionRoughness || row == ReflectionDistance) && !page.IsEnabled(RayReflections))
             return false;
-        if (row == OriginalLighting && (page.Value(DebugView) || (!page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect))))
+        if ((row == OriginalLighting || row == BakedShading) && (page.Value(DebugView) || (!page.IsEnabled(RayShadows) && !page.IsEnabled(Indirect))))
+            return false;
+        if (row == BakedShading && page.IsEnabled(OriginalLighting))
             return false;
         if (row == OriginalReflections && !page.IsEnabled(RayReflections))
             return false;

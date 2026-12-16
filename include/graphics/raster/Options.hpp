@@ -85,6 +85,7 @@ namespace graphics::raster
         bool TraceReflections = false; ///< Reserve opaque reflections for the ray pass.
         bool TracePanes = false;       ///< The late ray pass also covers breakable glass.
         bool Relight = false;          ///< Replace vertex lighting on models that receive traced irradiance.
+        float BakedReduction = 0;      ///< Attenuate shared colour and mask gradients on relit models.
         bool Unbaked = false;          ///< Remove atlas lighting on recognised scenery.
         bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.
         bool TraceLights = false;      ///< Particle and title lights feed the ray queries.

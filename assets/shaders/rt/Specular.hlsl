@@ -269,10 +269,10 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #ifdef ROUGH
     const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
     const float3 colour = radiance(origin, direction, hit);
-    // BLACK has gloss classes and coverage, not a microfacet texture.
-    // Project the lobe at the virtual hit. Reflections tighten near contact.
+    // The sphere-map mask carries painted lighting as well as reflectivity.
+    // Keep it out of the lobe width so a single surface has one finish.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
-    const float spread = Specular.z * (glass ? .05 : rough ? .15 : lerp(.13, .085, coverage));
+    const float spread = Specular.z * (glass ? .05 : rough ? .15 : .11);
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
     signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (uint(round(weight * 127)) << 21) |

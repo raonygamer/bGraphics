@@ -79,6 +79,19 @@ void main()
         colour += texture(environment, tertiary.xy / tertiary.w).rgb * diffuse.a;
 #else
     float mask = base.a;
+    // The shared sphere map uses base alpha as reflectivity. Some models
+    // repeat the painted highlights and shadows in both colour and alpha.
+    // Compress only their common contrast. Leave matte texels and independent
+    // colour detail alone, without sampling across UV seams.
+    if (reflection.w > 0.)
+    {
+        float value = dot(base.rgb, vec3(.25,.5,.25));
+        float low = min(value,mask);
+        float high = max(value,mask);
+        float exposure = clamp(.55,low,high) - .55;
+        float strength = reflection.w * smoothstep(.03,.24,low);
+        colour /= 1. + strength * max(exposure,-.25);
+    }
     if (material.x == 0.)
         colour *= diffuse.rgb;
     if (material.y != 0.)
