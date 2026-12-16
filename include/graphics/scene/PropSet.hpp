@@ -12,6 +12,7 @@ namespace graphics::scene
     {
         using Point = std::array<float, 3>; ///< Model-space coordinates in metres.
         std::uint32_t Stream = 0;           ///< Physical start of the position stream.
+        std::uint32_t Mask = UINT32_MAX;    ///< First triangle in unit coverage data, or UINT32_MAX for opaque geometry.
         std::vector<Point> Positions;       ///< Shared by all placements of the part.
         std::vector<std::uint32_t> Indices; ///< Non-degenerate triangle list.
         Point Centre = {};                  ///< Centre of the local bounding box.
@@ -38,6 +39,14 @@ namespace graphics::scene
         unsigned Slot() const noexcept
         {
             return ID >> 31;
+        }
+
+        /// @return 24-bit ray instance tag. Low bits identify a rigid prop, the next bit selects the unit and the remaining bits address its coverage records.
+        std::uint32_t Tag() const noexcept
+        {
+            if (Shape->Mask == UINT32_MAX)
+                return 7;
+            return 7 | (Slot() << 3) | ((Shape->Mask + 1) << 4);
         }
 
         /// @param transform Title's row-vector transformation in world space.

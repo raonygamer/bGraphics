@@ -41,10 +41,14 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
     const uint unit = query.CommittedInstanceID();
-    if (card && (unit == 3 || unit == 4))
+    if (card && (unit == 3 || unit == 4 || unit >= 16))
     {
-        const uint face = query.CommittedPrimitiveIndex();
-        const float3 n = unit == 3 ? cardNormal(Masks[0], face) : cardNormal(Masks[1], face);
+        uint face = query.CommittedPrimitiveIndex();
+        uint slot = unit;
+        resolveMask(slot, face);
+        float3 n = slot == 3 ? cardNormal(Masks[0], face) : cardNormal(Masks[1], face);
+        if (unit >= 16)
+            n = mul(n, (float3x3)query.CommittedWorldToObject3x4());
         if (dot(n, n) <= 0)
             return false;
         normal = normalize(dot(n, direction) > 0 ? -n : n);

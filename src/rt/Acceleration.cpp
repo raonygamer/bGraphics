@@ -298,7 +298,8 @@ namespace graphics::rt
             std::memcpy(buffer + alphaOffset, leaves.Alpha.data(), leaves.Alpha.size());
             uploaded = layout;
         }
-        Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
+        if (const auto terrain = leaves.WorldTriangles())
+            Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, terrain, temporary, layout != 0, true);
     }
 
     void World::Place(VkCommandBuffer commands, const std::shared_ptr<const scene::PropSet>& parts, std::deque<gpu::Buffer>& scratch)

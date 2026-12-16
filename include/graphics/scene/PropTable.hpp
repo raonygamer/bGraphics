@@ -16,6 +16,8 @@ namespace black
 
 namespace graphics::scene
 {
+    struct Mesh;
+
     /// Title-thread dictionary of immutable model parts and their live placements.
     class PropTable
     {
@@ -26,7 +28,8 @@ namespace graphics::scene
         /// @param machine Owner of the guest vertex and index streams.
         /// @param slot Resident unit with active placement pools.
         /// @param index Streaming slot in the world.
-        void Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index);
+        /// @param unit Coverage records of that unit, if loaded.
+        void Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index, const Mesh* unit);
 
         /// @param previous Most recently published pose.
         /// @return Immutable placement set shared until an object changes.

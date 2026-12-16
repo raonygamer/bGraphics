@@ -20,15 +20,17 @@ namespace graphics::scene
         {
         public:
             /// @param reflections Include textures at reflection resolution.
+            /// @param models Include placed cutout meshes in the ray scene.
             /// @param indirect Read surface colours for diffuse lighting.
             /// @param lights Extract local emitters and shafts.
             /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights, bool reflections) :
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights, bool reflections, bool models) :
                 surfaces(opaque),
                 coverage(shadows),
                 lighting(lights),
+                placed(models),
                 colours(indirect || reflections),
                 textured(reflections),
                 machine(source)
@@ -49,9 +51,12 @@ namespace graphics::scene
                     for (std::size_t i = 0; i < batches.size(); ++i)
                         Append(batches[i], zone.Batches + i);
                 }
+                if (placed)
+                    mesh.Cutouts.Placed = static_cast<std::uint32_t>(mesh.Cutouts.Draws.size());
+                if (lighting || placed)
+                    Placements(header);
                 if (lighting)
                 {
-                    Placements(header);
                     Fixture::AddLamps(mesh.Fixtures, beams, housings);
                     Fixture::Aim(mesh.Fixtures, beams);
                     std::ranges::sort(mesh.Shafts);
@@ -207,7 +212,13 @@ namespace graphics::scene
                 {
                     const auto& part = parts[i];
                     const auto& stream = streams[i];
-                    if (!model.Parameters || stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
+                    if (placed && stream.Stride == sizeof(Canopy::Vertex) && part.Material >= 0 && unsigned(part.Material) + sizeof(black::ModelMaterial) <= model.MaterialBytes)
+                    {
+                        black::ModelMaterial material = {};
+                        if (Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) && (material.Class == 0 || material.Class == 2) && (material.Flags & black::UnitMaterial::Cutout))
+                            PlacedCutout(model.Batches + i, stream, material);
+                    }
+                    if (!lighting || !model.Parameters || stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
                         continue;
                     std::uint8_t kind = 0;
                     if (!Read((model.Materials + part.Material).As<std::uint8_t>(), kind) || kind != 10 || !Array(stream.Draws, stream.Count, draws))
@@ -228,7 +239,7 @@ namespace graphics::scene
                         for (const auto& source : local)
                             source.Add(output.Lights);
                 }
-                if (!beams.empty() || output.Lights.size() == 1)
+                if (lighting && (!beams.empty() || output.Lights.size() == 1))
                     FindFaces(address, model, output);
             }
 
@@ -251,6 +262,8 @@ namespace graphics::scene
                     const auto [model, inserted] = cache.try_emplace(it->Model.GetAddress());
                     if (inserted)
                         Model(it->Model, model->second);
+                    if (!lighting)
+                        continue;
                     const auto& fitting = model->second;
                     if (fitting.Low != fitting.High)
                         for (auto& beam : beams)
@@ -451,46 +464,93 @@ namespace graphics::scene
                 return rgb;
             }
 
+            /// @param address Batch identity shared by all placements.
+            /// @param batch Local-space vertex stream and independent index ranges.
+            /// @param material Relocated shader and coverage map.
+            void PlacedCutout(GPointer<black::ModelBatch> address, const black::ModelBatch& batch, const black::ModelMaterial& material)
+            {
+                black::UnitTexture texture = {};
+                if (!batch.Physical || !Read(material.Texture, texture) || !Array(batch.Draws, batch.Count, draws, 256))
+                    return;
+                triangles.clear();
+                std::uint32_t vertices = 0;
+                for (const auto& draw : draws)
+                    vertices = std::max(vertices, Triangles(draw));
+                // Four low instance bits identify the part type and streaming
+                // slot. Zero in the remaining 20 bits means an opaque part.
+                if (!vertices || mesh.Cutouts.Indices.size() / 3 >= 0xfffff || mesh.Cutouts.Vertices.size() + vertices > 4u << 20 || mesh.Cutouts.Indices.size() + triangles.size() > 12u << 20)
+                    return;
+                const auto stream = GPointer<std::byte>((batch.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
+                // Model class 2 carries a packed normal where a zone stores
+                // vertex alpha. Both model layouts take opacity from the map.
+                Cutout(texture, stream, vertices, material.Texture.GetAddress(), true, address.GetAddress());
+            }
+
             /// @param texture Relocated texture header.
             /// @param stream Interleaved title vertices.
             /// @param count Referenced prefix of the vertex stream.
             /// @param address Physical mapping window of the texture.
             /// @param textureOnly Use the sampled opacity without vertex modulation.
+            /// @param batch Local model batch, or zero for static world geometry.
             /// @note Class 0 cutouts use alpha combiner 0xD8301010, selecting just the texture.
-            void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address, bool textureOnly)
+            void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address, bool textureOnly, std::uint32_t batch = 0)
             {
                 using namespace runner::nv2a;
                 auto& leaves = mesh.Cutouts;
                 const auto width = texture.Width, height = texture.Height;
-                const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
-                if (!format || !texture.Data || !width || !height || width > 2048 || height > 2048 || leaves.Alpha.size() + width * height > 16u * 1024 * 1024)
+                if (!width || !height || width > 2048 || height > 2048)
                     return;
-                const auto length = LevelBytes(*format, width, height, 1);
-                const auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address & 0xF0000000u));
-                if (!Array(data, length, bytes, 16u * 1024 * 1024))
+                auto plane = planes.find(address);
+                if (plane == planes.end())
+                {
+                    const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
+                    if (!format || !texture.Data || leaves.Alpha.size() + width * height > 16u * 1024 * 1024)
+                        return;
+                    const auto length = LevelBytes(*format, width, height, 1);
+                    const auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address & 0xF0000000u));
+                    if (!Array(data, length, bytes, 16u * 1024 * 1024))
+                        return;
+                    std::vector<std::uint32_t> pixels;
+                    DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
+                    if (pixels.size() != width * height)
+                        return;
+                    plane = planes.emplace(address, std::uint32_t(leaves.Alpha.size())).first;
+                    for (auto pixel : pixels)
+                        leaves.Alpha.push_back(std::byte(pixel >> 24));
+                    leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
+                }
+                if (!Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
                     return;
-                std::vector<std::uint32_t> pixels;
-                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
-                if (pixels.size() != width * height || !Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
-                    return;
-                mesh.MaskedStreams.push_back(stream.GetAddress() & 0x0fffffffu);
+                const auto source = stream.GetAddress() & 0x0fffffffu;
+                if (batch)
+                {
+                    auto shape = std::make_shared<PropMesh>();
+                    shape->Stream = source;
+                    shape->Mask = static_cast<std::uint32_t>(leaves.Indices.size() / 3);
+                    shape->Indices = triangles;
+                    const auto first = std::ranges::min(shape->Indices);
+                    if (!shape->Decode(std::span(bytes).subspan(first * sizeof(Canopy::Vertex)), sizeof(Canopy::Vertex)))
+                        return;
+                    mesh.MaskedParts.emplace(batch, std::move(shape));
+                }
+                else
+                    mesh.MaskedStreams.push_back(source);
                 const auto base = std::uint32_t(leaves.Vertices.size());
                 leaves.Vertices.resize(base + count);
                 std::memcpy(leaves.Vertices.data() + base, bytes.data(), bytes.size());
                 if (textureOnly)
                     for (std::uint32_t i = 0; i < count; ++i)
                         leaves.Vertices[base + i].Colour |= 0xff000000u;
-                leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), std::uint32_t(leaves.Alpha.size()), width, height });
+                leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), plane->second, width, height });
                 for (auto index : triangles)
                     leaves.Indices.push_back(base + index);
-                for (auto pixel : pixels)
-                    leaves.Alpha.push_back(std::byte(pixel >> 24));
-                leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
             }
 
             bool surfaces;                                            ///< Read opaque geometry for rays or shadow maps.
             bool coverage;                                            ///< Read optional opacity data.
             bool lighting;                                            ///< Extract per-unit fixture metadata.
+            bool placed;                                              ///< Extract alpha-tested model parts for instancing.
+            std::unordered_map<std::uint32_t, std::uint32_t> planes;  ///< Opacity plane offsets by relocated texture.
             std::vector<Fixture> beams;                               ///< Temporary evidence used to recover emitter axes.
             std::vector<Fixture::Point> housings;                     ///< Static lamp vertices used only during extraction.
             std::vector<Fixture::Vertex> glows;                       ///< Gradient stream scratch space.
@@ -511,8 +571,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models)
     {
-        return Reader(machine, triangles, shadows, indirect, lights, reflections).Extract(root);
+        return Reader(machine, triangles, shadows, indirect, lights, reflections, models).Extract(root);
     }
 }

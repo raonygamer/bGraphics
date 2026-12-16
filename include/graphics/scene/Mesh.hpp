@@ -2,10 +2,13 @@
 
 #include <graphics/black/UnitGeometry.hpp>
 #include <graphics/scene/Fixture.hpp>
+#include <graphics/scene/PropSet.hpp>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 /// Guest CPU environment.
@@ -23,7 +26,7 @@ namespace graphics::scene
         /// @note USA unit batches with stride 24 store diffuse alpha in the fourth colour byte.
         struct Vertex
         {
-            std::array<float, 3> Position; ///< World-space point.
+            std::array<float, 3> Position; ///< World-space point for zones or local position for model instances.
             std::uint32_t Colour;          ///< Packed diffuse and opacity.
             std::array<float, 2> UV;       ///< Repeating primary coordinates.
         };
@@ -43,6 +46,19 @@ namespace graphics::scene
         std::vector<std::uint32_t> Indices; ///< Triangle lists.
         std::vector<Range> Draws;           ///< Material ranges.
         std::vector<std::byte> Alpha;       ///< Word-aligned opacity planes.
+        std::uint32_t Placed = UINT32_MAX;  ///< First local-space draw. Live grass and terrain alone have no such suffix.
+
+        /// @return Patches that need no placement transform.
+        std::span<const Range> WorldDraws() const noexcept
+        {
+            return std::span(Draws).first(std::min<std::size_t>(Placed, Draws.size()));
+        }
+
+        /// @return Number of triangles for the world-space structure.
+        std::uint32_t WorldTriangles() const noexcept
+        {
+            return (Placed < Draws.size() ? Draws[Placed].First : std::uint32_t(Indices.size())) / 3;
+        }
     };
 
     /// Packed world-space vertices and opaque triangles for one resident unit.
@@ -51,26 +67,28 @@ namespace graphics::scene
         std::vector<std::array<float, 3>> Positions; ///< XYZ triples without material attributes.
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.
 
-        std::vector<std::uint32_t> Reflectance;        ///< Low 24 bits are diffuse RGB. The high byte selects a reflection map, or zero.
-        std::vector<std::array<float, 2>> Coordinates; ///< Repeating diffuse UVs indexed by the same vertices as Positions.
-        std::vector<std::uint32_t> Diffuse;            ///< Up to 255 mip descriptors followed by their BGRA texels.
-        std::vector<std::uint32_t> LayeredStreams;     ///< Solid baked surfaces drawn with source alpha blending.
-        std::vector<std::uint32_t> MaskedStreams;      ///< Already captured cutouts in physical memory.
-        Canopy Cutouts;                                ///< Only populated when a shadow pass requests coverage.
-        std::optional<std::array<float, 3>> Celestial; ///< Position of the sun or moon billboard.
-        bool Moon = false;                             ///< Select the cooler light.
-        std::vector<Fixture> Fixtures;                 ///< Light sources reconstructed from resident materials.
-        std::vector<std::uint32_t> Shafts;             ///< Physical streams of authored light beams.
-        std::vector<std::uint32_t> Illumination;       ///< Physical streams simulating local light on surfaces.
+        std::vector<std::uint32_t> Reflectance;                                         ///< Low 24 bits are diffuse RGB. The high byte selects a reflection map, or zero.
+        std::vector<std::array<float, 2>> Coordinates;                                  ///< Repeating diffuse UVs indexed by the same vertices as Positions.
+        std::vector<std::uint32_t> Diffuse;                                             ///< Up to 255 mip descriptors followed by their BGRA texels.
+        std::vector<std::uint32_t> LayeredStreams;                                      ///< Solid baked surfaces drawn with source alpha blending.
+        std::vector<std::uint32_t> MaskedStreams;                                       ///< Already captured cutouts in physical memory.
+        Canopy Cutouts;                                                                 ///< Only populated when a shadow pass requests coverage.
+        std::unordered_map<std::uint32_t, std::shared_ptr<const PropMesh>> MaskedParts; ///< Alpha-tested models by batch address.
+        std::optional<std::array<float, 3>> Celestial;                                  ///< Position of the sun or moon billboard.
+        bool Moon = false;                                                              ///< Select the cooler light.
+        std::vector<Fixture> Fixtures;                                                  ///< Light sources reconstructed from resident materials.
+        std::vector<std::uint32_t> Shafts;                                              ///< Physical streams of authored light beams.
+        std::vector<std::uint32_t> Illumination;                                        ///< Physical streams simulating local light on surfaces.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param reflections Include the material maps used by specular hits.
         /// @param indirect Cache surface albedo for bounce rays.
         /// @param lights Extract fixture and beam data.
         /// @param shadows Include material opacity.
+        /// @param models Retain local-space coverage for rigid instances.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models);
     };
 }

@@ -50,7 +50,7 @@ namespace graphics::rt
             auto& triangles = geometry[i];
             triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
             triangles.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-            triangles.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+            triangles.flags = mesh.Mask == UINT32_MAX ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
             triangles.geometry.triangles = {
                 .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
                 .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
@@ -120,8 +120,8 @@ namespace graphics::rt
         {
             auto& instance = instances.emplace_back();
             std::memcpy(instance.transform.matrix, part.Rows.data(), sizeof(instance.transform.matrix));
-            instance.instanceCustomIndex = 7;
-            instance.mask = 1;
+            instance.instanceCustomIndex = part.Tag();
+            instance.mask = part.Shape->Mask == UINT32_MAX ? 1 : 1 | 4;
             instance.accelerationStructureReference = address.at(part.Shape);
         }
     }

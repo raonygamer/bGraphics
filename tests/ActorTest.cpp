@@ -229,6 +229,38 @@ int main()
     canopy.Mask = mask;
     canopy.Cutoff = 129;
     const auto tree = std::span(&canopy, 1);
+    {
+        // Unit-space triangles start the buffer. Each instanced part
+        // addresses a suffix even if the terrain has no alpha test.
+        Canopy coverage;
+        coverage.Indices = { 1, 0, 2, 1, 2, 3, 4, 5, 6 };
+        coverage.Draws = { { 0, 6, 0, 2, 2 }, { 6, 3, 0, 2, 2 } };
+        if (coverage.WorldTriangles() != 3 || coverage.WorldDraws().size() != 2)
+            return 69;
+        coverage.Placed = 1;
+        if (coverage.WorldTriangles() != 2 || coverage.WorldDraws().size() != 1)
+            return 70;
+        coverage.Placed = 0;
+        if (coverage.WorldTriangles() || !coverage.WorldDraws().empty() || part.Tag() != 7)
+            return 71;
+        auto card = std::make_shared<PropMesh>(*shape);
+        card->Mask = 2;
+        RigidPart placed = { card, part.Rows, 1u << 31 };
+        if (placed.Tag() != 63)
+            return 72;
+        card->Mask = 0;
+        placed.ID = 0;
+        if (placed.Tag() != 23)
+            return 73;
+        const auto resident = std::make_shared<PropSet>(std::span(&placed, 1));
+        Actors objects;
+        objects.Assemble(tree, camera, 1.5f, resident);
+        if (!objects.Plants.Indices.empty() || !objects.Indices.empty())
+            return 74;
+        objects.Assemble({}, camera, 1.5f, resident);
+        if (objects.Changed || objects.Wind)
+            return 75;
+    }
     actors.Assemble(tree, camera, 1.5f);
     const auto still = actors.PlantRevision;
     if (!actors.Changed || actors.Moving == Actors::Grid{} || actors.Plants.Indices.empty())

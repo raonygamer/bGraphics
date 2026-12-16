@@ -75,7 +75,7 @@ namespace graphics::raster
             upload(Positions, mesh->Positions, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
             upload(Indices, mesh->Indices, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
             const auto& canopy = mesh->Cutouts;
-            if (canopy.Draws.empty())
+            if (canopy.WorldDraws().empty())
                 return;
             upload(Leaves, canopy.Vertices, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
             upload(Faces, canopy.Indices, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
@@ -159,7 +159,7 @@ namespace graphics::raster
                     vkCmdBindVertexBuffers(commands, 0, 1, &unit->Leaves.Handle, &Offset);
                     vkCmdBindIndexBuffer(commands, unit->Faces.Handle, 0, VK_INDEX_TYPE_UINT32);
                     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &unit->Set, 0, nullptr);
-                    for (const auto& patch : unit->Source->Cutouts.Draws)
+                    for (const auto& patch : unit->Source->Cutouts.WorldDraws())
                     {
                         const struct
                         {

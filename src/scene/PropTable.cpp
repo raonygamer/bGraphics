@@ -1,3 +1,4 @@
+#include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
 
 #include <algorithm>
@@ -57,7 +58,7 @@ namespace graphics::scene
         }
     }
 
-    void PropTable::Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index)
+    void PropTable::Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index, const Mesh* unit)
     {
         if (slot.State != black::UnitSlot::Ready || !slot.Active || !slot.Geometry)
             return;
@@ -79,7 +80,16 @@ namespace graphics::scene
                 const auto batch = model.Batches + bit;
                 const auto [it, inserted] = meshes.try_emplace(batch.GetAddress());
                 if (inserted)
-                    it->second = ReadPart(machine, batch, *(model.Materials + part.Material).As<const black::ModelMaterial>());
+                {
+                    if (unit)
+                    {
+                        const auto masked = unit->MaskedParts.find(batch.GetAddress());
+                        if (masked != unit->MaskedParts.end())
+                            it->second = masked->second;
+                    }
+                    if (!it->second)
+                        it->second = ReadPart(machine, batch, *(model.Materials + part.Material).As<const black::ModelMaterial>());
+                }
                 if (!it->second)
                     continue;
                 auto& placement = parts.emplace_back(it->second, Camera::Matrix{}, key | bit);

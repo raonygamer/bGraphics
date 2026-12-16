@@ -80,7 +80,7 @@ namespace graphics::scene
         for (std::size_t i = 0; i < resident.size(); ++i)
         {
             const auto& slot = world->Slots[i];
-            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows, reflections } : Identity{};
+            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows, reflections, rays } : Identity{};
             if (solid)
             {
                 auto active = boxes | std::views::filter([i](const Box& box)
@@ -108,9 +108,9 @@ namespace graphics::scene
             if (resident[i].Address != now.Address || resident[i].Number != now.Number || resident[i].LevelID != now.LevelID || !rays)
                 props.Release(i);
             shapes[i].clear();
-            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections) : nullptr;
+            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models) : nullptr;
             if (now.Address)
-                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.Draws.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
+                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} masked parts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->MaskedParts.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);
             if (lights && current.Units[i])
                 editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);
@@ -151,7 +151,7 @@ namespace graphics::scene
         }
         if (rays && !solid)
             for (unsigned i = 0; i < resident.size(); ++i)
-                props.Capture(machine, world->Slots[i], i);
+                props.Capture(machine, world->Slots[i], i, current.Units[i].get());
         auto casters = props.Publish(current.Casters);
         // Both buffers can stay resident across a handover. Publish the new
         // lighting selection without rebuilding the acceleration structures.

@@ -71,8 +71,20 @@ float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, f
     return sum / (1 + 2 * pairs);
 }
 
+// Rigid models share their streaming slot's metadata. Their local BLAS
+// primitive index starts at zero, irrespective of the coverage record base.
+void resolveMask(inout uint slot, inout uint primitive)
+{
+    if (slot >= 16)
+    {
+        primitive += (slot >> 4) - 1;
+        slot = 3 + ((slot >> 3) & 1);
+    }
+}
+
 float coverage(uint slot, uint primitive, float2 bary, float footprint, bool ambient = false)
 {
+    resolveMask(slot, primitive);
     // Constant descriptor indices also work without non-uniform indexing support.
     if (slot == 3)
         return coverage(Masks[0], Atlases[0], primitive, bary, footprint, false, ambient);

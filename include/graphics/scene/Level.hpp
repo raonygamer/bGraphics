@@ -73,6 +73,7 @@ namespace graphics::scene
             bool Beams = false;                             ///< Classify additive streams without building a light tree.
             bool Shadows = false;                           ///< Whether opacity planes were requested.
             bool Reflections = false;                       ///< Store UVs and diffuse maps with the unit.
+            bool Models = false;                            ///< Include alpha-tested rigid placements in ray queries.
             /// @param other Another observation of this slot.
             /// @return True until the game changes units.
             bool operator==(const Identity& other) const noexcept = default;

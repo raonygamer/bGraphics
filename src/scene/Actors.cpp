@@ -281,7 +281,7 @@ namespace graphics::scene
             {
                 if (instance.Foreground || instance.Geometry->GroundDetail || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
                     continue;
-                if (!masked && Props && instance.Geometry->Kind == Animation::Rigid && Props->Contains(instance.Stream))
+                if (Props && instance.Geometry->Kind == Animation::Rigid && Props->Contains(instance.Stream))
                     continue;
                 if (!accept(instance, WorldRows(instance.Transform, camera)))
                     return false;

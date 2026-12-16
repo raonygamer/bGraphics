@@ -59,6 +59,8 @@ namespace graphics::scene
     {
         using namespace runner::nv2a;
         const auto address = registers.Value(kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+        if (recordedLevel && recordedLevel->Casters && recordedLevel->Casters->Contains(address))
+            return {};
         if (recordedLevel)
             for (const auto& unit : recordedLevel->Units)
                 if (unit && std::ranges::find(unit->MaskedStreams, address) != unit->MaskedStreams.end())
