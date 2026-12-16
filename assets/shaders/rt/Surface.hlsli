@@ -64,7 +64,10 @@ float3 surfaceNormal(float2 pixel, uint index, float3 centre, out float trust)
     return normalize(lerp(-normalize(centre), normal, trust));
 }
 
-#ifdef WORLD_MASK
+#ifdef LIGHTING_MASK
+// Lighting uses t4 for the previous surface. Its current guide is an output.
+Texture2D<uint> Stencil : register(t3);
+#elif defined(WORLD_MASK)
 Texture2D<uint> Stencil : register(t4);
 #endif
 

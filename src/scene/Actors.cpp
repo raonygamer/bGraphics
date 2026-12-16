@@ -121,7 +121,11 @@ namespace graphics::scene
                 const float displacement = Project(pose.Wind, blade.Position) * (pose.Bend[3] - float(blade.Colour >> 24) / 255.f);
                 for (int axis = 0; axis < 3; ++axis)
                     vertex.Position[axis] = blade.Position[axis] + displacement * pose.Bend[axis];
-                vertex.Colour = 0xffffffff;
+                // The grass program outputs oD0.a from the palette index. The
+                // packed vertex alpha above is the wind weight, not opacity.
+                const float fade = (instance.Fade[0] - float(blade.Clump[0])) * instance.Fade[1];
+                const float alpha = instance.Fade[1] > 0 ? std::clamp(fade, 0.f, 1.f) : 1.f;
+                vertex.Colour = 0xffffffu | (std::uint32_t(alpha * 255.f + .5f) << 24);
                 vertex.UV = blade.UV;
             }
             else
@@ -165,9 +169,9 @@ namespace graphics::scene
         if (index == strips.size())
             strips.emplace_back();
         auto& strip = strips[index];
-        if (strip.Shape != instance.Geometry || strip.Mask != instance.Mask || strip.Count != instance.Count || strip.Cutoff != instance.Cutoff)
+        if (strip.Shape != instance.Geometry || strip.Mask != instance.Mask || strip.Count != instance.Count || strip.Fade != instance.Fade || strip.Cutoff != instance.Cutoff)
         {
-            strip = { instance.Geometry, instance.Mask, instance.Count, instance.Cutoff };
+            strip = { instance.Geometry, instance.Mask, instance.Count, instance.Fade, instance.Cutoff };
             PlantLayout = PlantRevision;
         }
         Plants.Draws.push_back({ first, std::uint32_t(Plants.Indices.size()) - first, offset, mask.Width, mask.Height, instance.Cutoff });

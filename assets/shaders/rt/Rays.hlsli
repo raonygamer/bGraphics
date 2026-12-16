@@ -68,7 +68,7 @@ float3 rayOrigin(float3 position, float3 normal, float depth)
 
 // The share of rays from a surface point that leave the occlusion radius without meeting the level. The
 // sequence is carried on from the given index, shifted differently for every seed.
-float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays, float sharedRay = -1)
+float openShare(float3 position, float3 normal, float depth, uint2 seed, uint first, uint rays, float sharedRay = -1, bool integrate = true)
 {
     RayDesc ray;
     ray.Origin = rayOrigin(position, normal, depth);
@@ -81,6 +81,7 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
     if (rays == 3)
         offset = min(2u, uint(randomPair(seed, first).x / (1 - .7548776662)));
     float open = max(0, sharedRay);
+    const float radius = integrate ? depth / (Viewport.w * abs(ProjectionXY.y)) : 0;
     for (uint i = uint(sharedRay >= 0); i < rays; ++i)
     {
         const uint sample = rays == 3 && sharedRay < 0 ? (offset + 3 - i) % 3 : i;
@@ -92,15 +93,19 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
         ++queries;
 #endif
         query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+        float clear = 1;
         while (query.Proceed())
         {
 #ifdef METRICS
             ++candidates;
 #endif
-            if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
+                continue;
+            clear *= 1 - coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), radius, true);
+            if (clear < 1. / 255.)
                 query.CommitNonOpaqueTriangleHit();
         }
-        open += query.CommittedStatus() == COMMITTED_NOTHING;
+        open += query.CommittedStatus() == COMMITTED_NOTHING ? clear : 0;
     }
     return open / rays;
 }

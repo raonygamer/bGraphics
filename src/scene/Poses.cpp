@@ -135,7 +135,7 @@ namespace graphics::scene
         return mesh;
     }
 
-    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept
+    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated) noexcept
     {
         if ((!motion && (foreground || (!mask && draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade)))) || !Animated(registers, draw, bool(mask)))
             return false;
@@ -170,6 +170,8 @@ namespace graphics::scene
                 pose.Wind[3] = constants[0][1];
                 pose.Bend = constants[4];
                 pose.Bend[3] = constants[0][0];
+                if (modulated && std::isfinite(constants[2][0]) && constants[2][1] > 0 && std::isfinite(constants[2][1]))
+                    instance.Fade = { constants[2][0], constants[2][1] };
             }
             std::copy_n(constants.begin() + ClipStart, pose.Clip.size(), pose.Clip.begin());
             if (instance.Geometry->Kind != Animation::Rigid)

@@ -30,7 +30,7 @@ float sampleOpacity(ByteAddressBuffer data, Texture2D<float> atlas, uint address
     return lerp(lower, upper, frac(texel.y));
 }
 
-float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, float2 bary, float footprint)
+float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, float2 bary, float footprint, bool wind, bool ambient)
 {
     const uint base = primitive * 36;
     const float4 ab = asfloat(data.Load4(base));
@@ -50,30 +50,35 @@ float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, f
     // can still shadow part of the source. Fixed, symmetric taps stay put
     // across jitter phases and do not cost additional BVH traversals.
     const float radius = footprint * exp2((float(density) - 32) / 16);
-    if (radius < .25)
-        return float(centre >= cutoff);
-    const float band = min(.5, radius * .32);
-    const float lo = cutoff - band, hi = cutoff + band;
+    // A zero alpha texel must stay open, even at a low cutoff. Otherwise
+    // several empty parts of overlapping cards form an opaque rectangle.
+    const float band = clamp(radius * .32, 1. / 510., .5);
+    const float lo = max(0., cutoff - band), hi = min(1., cutoff + band);
     float sum = smoothstep(lo, hi, centre);
+    // AO has several hemisphere samples already. Use the bilinear opacity
+    // at each intersection without taking the sun's additional mask taps.
+    if (ambient || radius < .25)
+        return sum;
     static const float2 disc[4] = { float2(.36,.15), float2(-.26,.58), float2(.73,-.35), float2(.41,.81) };
     const float2 stepUV = min(radius, 6.) / size;
-    for (uint i = 0; i < 4; ++i)
+    const uint pairs = wind ? 2 : 4;
+    for (uint i = 0; i < pairs; ++i)
     {
         const float2 offset = disc[i] * stepUV;
         sum += smoothstep(lo, hi, sampleAt.z * sampleOpacity(data, atlas, face.w, size, sampleAt.xy + offset));
         sum += smoothstep(lo, hi, sampleAt.z * sampleOpacity(data, atlas, face.w, size, sampleAt.xy - offset));
     }
-    return sum / 9;
+    return sum / (1 + 2 * pairs);
 }
 
-float coverage(uint slot, uint primitive, float2 bary, float footprint)
+float coverage(uint slot, uint primitive, float2 bary, float footprint, bool ambient = false)
 {
     // Constant descriptor indices also work without non-uniform indexing support.
     if (slot == 3)
-        return coverage(Masks[0], Atlases[0], primitive, bary, footprint);
+        return coverage(Masks[0], Atlases[0], primitive, bary, footprint, false, ambient);
     if (slot == 4)
-        return coverage(Masks[1], Atlases[1], primitive, bary, footprint);
-    return coverage(Masks[2], Atlases[2], primitive, bary, 0);
+        return coverage(Masks[1], Atlases[1], primitive, bary, footprint, false, ambient);
+    return coverage(Masks[2], Atlases[2], primitive, bary, footprint, true, ambient);
 }
 
 bool covered(uint slot, uint primitive, float2 bary)

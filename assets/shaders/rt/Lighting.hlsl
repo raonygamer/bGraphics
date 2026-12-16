@@ -385,7 +385,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
 #endif
         {
             const float pixelRadius = Sun.w > 0 ? depth * Grid.z / (Viewport.w * abs(ProjectionXY.y)) : 0;
-            blockerRange = blocker(receiver, Sun.xyz, s_Horizon, pixelRadius);
+            blockerRange = blocker(receiver, Sun.xyz, s_Horizon, pixelRadius, normal);
         }
 #ifdef RESAMPLE
         if (!exact)
@@ -537,8 +537,12 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const float depth = viewDepth(stored);
     float trust;
-    const float3 normal = normalize(worldDirection(surfaceNormal(pixel, 0, viewRay(pixel) * depth, trust)));
+    float3 normal = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
     const float3 start = cameraPosition() + ray * depth;
+    // At a subpixel rail the neighbouring depth can belong to the room.
+    // Recover the actual receiving plane before projecting the light sample.
+    if (trust < 1 && recoverNormal(start, depth, normal))
+        trust = 1;
     const float reach = Trace.y ? Filter.z : .04;
     const float limit = Trace.y ? max(1, Filter.x) : 1;
 #endif

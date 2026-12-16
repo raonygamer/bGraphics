@@ -7,9 +7,53 @@
 
 static const float s_Horizon = 180;
 
+// For a thin solid caster a point sample can cover an entire lighting
+// cell and then disappear on the next camera step. Test the projected
+// triangle against the receiver footprint before committing that sample.
+// Only sky rays near an edge use the extra visibility tests. This result
+// lives in the same direct-light cache as the centre ray.
+float solidShadow(float3 origin, float3 direction, float3 normal, float radius,
+                  uint unit, uint primitive, float2 bary, float distance, float clear)
+{
+    const uint first = primitive * 3;
+    const float3 a = vertexAt(unit, first);
+    const float3 u = vertexAt(unit, first + 1) - a;
+    const float3 v = vertexAt(unit, first + 2) - a;
+    const float area = abs(dot(cross(u, v), direction));
+    const float3 sides = float3(length(cross(direction, v)), length(cross(direction, u)),
+                                length(cross(direction, u - v)));
+    // Distances to the three edges in the plane perpendicular to the sun.
+    const float3 margin = area * float3(bary, 1 - bary.x - bary.y);
+    if (all(margin >= radius * sides))
+        return distance;
+
+    // Project a rotated four-point pattern onto the receiving plane.
+    // Include the centre. A neighbouring triangle on the same solid
+    // keeps full coverage, including on internal tessellation edges.
+    const float3 eye = origin - cameraPosition();
+    const float facing = dot(eye, normal);
+    if (abs(facing) < .12 * length(eye))
+        return distance;
+    const float3 x = ViewToWorld[0].xyz;
+    const float3 y = ViewToWorld[1].xyz;
+    const float3 dx = radius * (x - eye * (dot(x, normal) / facing));
+    const float3 dy = radius * (y - eye * (dot(y, normal) / facing));
+    uint misses = 0;
+    for (uint i = 0; i < 4; ++i)
+    {
+        const float3 offset = (i & 1) ? .25 * dx + .75 * dy : .75 * dx - .25 * dy;
+        RayDesc sub = { origin + ((i & 2) ? -offset : offset), .002, direction, s_Horizon };
+        RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> probe;
+        probe.TraceRayInline(Scene, RAY_FLAG_NONE, 1, sub);
+        while (probe.Proceed()) {}
+        misses += probe.CommittedStatus() == COMMITTED_NOTHING;
+    }
+    return misses ? clear * (.2 * misses) - 1 : distance;
+}
+
 // Opaque blockers carry positive distances. Negative values encode the
-// integrated coverage of cutouts along an otherwise clear sun ray.
-float blocker(float3 origin, float3 direction, float distance, float pixelRadius = 0)
+// integrated coverage of cutouts and subpixel solid edges.
+float blocker(float3 origin, float3 direction, float distance, float pixelRadius = 0, float3 normal = 0)
 {
     RayDesc ray = { origin, .002, direction, distance };
     // Private to this invocation. Sequential inlined calls can share one
@@ -32,7 +76,11 @@ float blocker(float3 origin, float3 direction, float distance, float pixelRadius
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return clear - 1;
-    return query.CommittedRayT();
+    const float gap = query.CommittedRayT();
+    if (pixelRadius > 0 && gap >= .025 && query.CommittedInstanceID() < 2)
+        return solidShadow(origin, direction, normal, pixelRadius, query.CommittedInstanceID(),
+                           query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(), gap, clear);
+    return gap;
 }
 
 bool visible(float3 origin, float3 direction, float distance)

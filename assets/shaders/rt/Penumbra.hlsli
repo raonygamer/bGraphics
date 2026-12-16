@@ -49,21 +49,25 @@ float penumbra(int2 cell, float4 guide)
     const float2 slope = scale * float2(dot(ViewToWorld[0].xyz, normal), -dot(ViewToWorld[1].xyz, normal));
     const float tolerance = rcp(.01 + depth * .004);
     float total = 0, count = 0;
+    float partial = 0;
     for (int y = -2; y <= 2; ++y)
         for (int x = -2; x <= 2; ++x)
         {
             const float2 tap = s_Blockers[centre + y * 14 + x];
             const float error = (tap.x - depth) * facing + tap.x * dot(slope, float2(x, y));
-            const float w = tap.x > 0 && tap.y > 0 ? saturate(1 - abs(error) * tolerance) : 0;
-            total += w * tap.y;
-            count += w;
+            const float w = tap.x > 0 ? saturate(1 - abs(error) * tolerance) : 0;
+            total += w * max(0, tap.y);
+            count += tap.y > 0 ? w : 0;
+            partial += w * saturate(-tap.y);
         }
     // Convolve the projected disk with the sampling footprint. Distant
     // crate shadows can span less than one cell even at maximum softness.
     // Keep a reconstruction footprint there and tighten it at contact.
     const float gap = total / max(.0001, count);
     const float projected = gap * Sun.w / max(.00001, depth * abs(scale.y));
-    const float footprint = lerp(.75, 1.45, smoothstep(0, .38, gap));
+    // Fractional hits carry coverage instead of a distance. Losing the
+    // last solid tap along a wire must not collapse the filter to contact.
+    const float footprint = lerp(.75, 1.45, max(smoothstep(0, .38, gap), saturate(partial)));
     const float radius = min(3., sqrt(projected * projected + footprint * footprint));
 
     float shadow = 0, weight = 0;

@@ -132,7 +132,7 @@ namespace graphics::scene
         const bool actors = actorsRequested.load(std::memory_order_relaxed);
         const auto stride = call.Pipeline.Bindings[0].Stride;
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
-        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr);
+        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010);
         if (!actors && !motion && !materials)
             return;
         if (materials && !foreground)

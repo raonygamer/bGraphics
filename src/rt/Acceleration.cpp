@@ -216,8 +216,8 @@ namespace graphics::rt
 
     void Acceleration::BuildTriangles(VkCommandBuffer commands, VkDeviceAddress positions, std::uint32_t vertices, VkDeviceAddress indices, std::uint32_t count, gpu::Buffer& temporary, bool changing, bool masked)
     {
-        // Fractional transmission must count each static cutout only once per ray.
-        const VkGeometryFlagsKHR cutout = changing ? 0u : VkGeometryFlagsKHR(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
+        // Fractional transmission must count each cutout only once per ray.
+        constexpr VkGeometryFlagsKHR cutout = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
         VkAccelerationStructureGeometryKHR geometry = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
             .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
@@ -286,8 +286,7 @@ namespace graphics::rt
                     face[6] = opacity;
                     face[7] = atlas.empty() ? alphaOffset + patch.Offset : atlas[index];
                     face[8] = patch.Width | (patch.Height << 12);
-                    if (!layout)
-                        face[8] |= Density(leaves, patch, i);
+                    face[8] |= Density(leaves, patch, i);
                 }
             }
             std::memcpy(buffer + indexOffset, leaves.Indices.data(), alphaOffset - indexOffset);

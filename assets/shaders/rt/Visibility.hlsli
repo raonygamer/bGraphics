@@ -46,7 +46,7 @@ float cachedShare(float3 position, float3 normal, float depth, uint2 seed, uint 
 #endif
     if (count < 60 && count + rays <= 63)
     {
-        open += uint(round(openShare(position, normal, depth, key, count, rays, sharedRay) * rays));
+        open += uint(round(openShare(position, normal, depth, key, count, rays, sharedRay, false) * rays));
         count += rays;
         uint observed;
         InterlockedCompareExchange(Samples[0][key.x], before, key.y | (count << 6) | open, observed);

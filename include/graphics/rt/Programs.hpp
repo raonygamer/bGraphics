@@ -68,10 +68,10 @@ namespace graphics::rt
 
         /// @param stage Program to run.
         /// @param pass Target format and sample count.
-        /// @param show Isolate the selected signal or instrument a compute dispatch.
+        /// @param variant Show a single signal or select the alternate compute program.
         /// @param share Specialize the diffuse and AO programs for sharing.
         /// @return A cached compute or full-screen pipeline.
-        VkPipeline Get(Stage stage, const gpu::Pass& pass, bool show = false, bool share = false);
+        VkPipeline Get(Stage stage, const gpu::Pass& pass, bool variant = false, bool share = false);
         bool SupportsReservoirs = false;                 ///< Space for direct lighting sample banks.
         bool SupportsProbes = false;                     ///< Extra compute storage binding available on this device.
         VkDescriptorSetLayout Bindings = VK_NULL_HANDLE; ///< Descriptor layout common to the pass sequence.
@@ -80,9 +80,9 @@ namespace graphics::rt
     private:
         /// @param stage Source program.
         /// @param multi Whether to read individual depth samples.
-        /// @param measure Include diagnostic counters in this compute program.
+        /// @param variant Select the surface stencil or diagnostic compute variant.
         /// @return Lazily loaded shader module.
-        VkShaderModule Load(Stage stage, bool multi, bool measure = false);
+        VkShaderModule Load(Stage stage, bool multi, bool variant = false);
         /// @param stage Fragment program.
         /// @param pass Render attachment and sample count.
         /// @param show Show the visibility buffer directly.

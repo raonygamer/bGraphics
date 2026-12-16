@@ -10,7 +10,7 @@ Texture2D<uint> Stencil : register(t4);
 #include "Silhouette.hlsli"
 #endif
 
-float4 resolveLight(float2 pixel, float z, bool albedo)
+float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
 {
 #ifndef VOLUME
     const float3 receiver = viewRay(pixel) * z;
@@ -53,7 +53,12 @@ float4 resolveLight(float2 pixel, float z, bool albedo)
         const float3 normal = unpackNormal(guide.xy);
         const float plane = dot(normal, delta) / (.005 + .002 * z);
         const float range = max(0, abs(depth - z) / (.02 + .05 * z) - 1);
-        const float support = rcp(1 + plane * plane + range * range);
+        // A clump consists of crossed blades, not a single horizontal
+        // plane. Weight nearby samples within the clump by distance to
+        // the blade, otherwise jitter isolates one bright tap at a time.
+        const float blade = (depth - z) / (.06 + min(.55, .015 * z));
+        const float support = grass ? saturate(normal.y) / (1 + blade * blade) :
+                                      rcp(1 + plane * plane + range * range);
         const float w = depth > 0 ? kernel.x * kernel.y * support * support : 0;
         sum.rgb += w * sample.rgb;
         // Occlusion of the sun is independent of the receiver's orientation.
@@ -84,7 +89,9 @@ float4 resolveLight(float2 pixel, float z, bool albedo)
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
     // The blend multiplies destination albedo by alpha, then adds the
     // same local and indirect radiance used by the remaining game draws.
-    const float diffuse = .19 + incident / max(weight, .375);
+    // Two-sided blades scatter over both faces. A lone sample is
+    // evidence of incident light, even at the fringe of a clump.
+    const float diffuse = .19 + (grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375));
     return float4(.21 * lighting / (1 + .65 * lighting), albedo ? diffuse : visibility);
 #endif
 }
@@ -98,6 +105,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint index = 0;
 #endif
     bool albedo = false;
+    bool grass = false;
 #ifdef WORLD_MASK
     const uint material = Stencil.Load(int3(position.xy, 0));
 #ifdef VOLUME
@@ -105,6 +113,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint exclude = 0x20u;
 #else
     albedo = (material & 0x08u) != 0;
+    grass = (material & 0x50u) == 0x10u;
     const uint exclude = albedo ? 0u : 0xa0u;
 #endif
     if (material & exclude)
@@ -112,19 +121,19 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     float stored = storedDepth(int2(position.xy), index);
 #ifdef VOLUME
-    return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)), false);
+    return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)), false, false);
 #else
     if (isSky(stored))
         discard;
     const float z = viewDepth(stored);
-    const float4 light = resolveLight(position.xy, z, albedo);
+    const float4 light = resolveLight(position.xy, z, albedo, grass);
 #ifndef MULTISAMPLED
     int2 neighbour;
     float other;
     const float weight = silhouette(position.xy, z, neighbour, other);
     [branch]
     if (weight > 0)
-        return lerp(light, resolveLight(neighbour + .5, other, albedo), weight);
+        return lerp(light, resolveLight(neighbour + .5, other, albedo, grass), weight);
 #endif
     return light;
 #endif

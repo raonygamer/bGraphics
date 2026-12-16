@@ -173,6 +173,15 @@ int main()
     actors.Assemble(plants, camera, 1.5f);
     if (actors.PlantLayout != blowing || actors.Plants.Vertices[0].Position == actors.Plants.Vertices[3].Position)
         return 39;
+    plants[1].Fade = { 10.f, .5f };
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != actors.PlantRevision || actors.Plants.Vertices[0].Colour >> 24 != 255 || actors.Plants.Vertices[3].Colour >> 24 != 128)
+        return 58;
+    const auto faded = actors.PlantLayout;
+    plants[1].Transform.Wind[0] = .5f;
+    actors.Assemble(plants, camera, 1.5f);
+    if (actors.PlantLayout != faded || actors.Plants.Vertices[4].Colour >> 24 != 128)
+        return 59;
     plants[0].Count = 4;
     actors.Assemble(plants, camera, 1.5f);
     if (actors.PlantLayout != actors.PlantRevision)

@@ -106,6 +106,7 @@ namespace graphics::scene
         bool Foreground = false;              ///< First-person model outside the world camera.
         Pose Transform;                       ///< Per-draw constants.
         std::array<float, 3> Position;        ///< World-space pivot used when associating frames.
+        std::array<float, 2> Fade = {};       ///< Last clump and inverse fade interval from c2.
     };
 
     /// Transfers skinned draws from the NV2A thread to the resolve pass.
@@ -118,8 +119,9 @@ namespace graphics::scene
         /// @param foreground Whether the model belongs to the first-person camera.
         /// @param motion Whether temporal reconstruction needs all draw types.
         /// @param mask Opacity for a masked ray instance.
+        /// @param modulated Whether the fragment program multiplies opacity by diffuse alpha.
         /// @return Whether the geometry matched a supported layout and has a recorded pose.
-        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask) noexcept;
+        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated) noexcept;
         /// Copies the surviving pane triangles before the title reuses its transient stream.
         /// @param frame Current recording frame.
         /// @param draw Indexed glass draw.

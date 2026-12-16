@@ -36,14 +36,20 @@ float silhouette(float2 pixel, float depth, out int2 neighbour, out float other)
         const float db = b > 0 ? abs(b - depth) : 0;
         // Reciprocal depth varies linearly on a plane, even at grazing angles.
         const float error = abs(a + b - 2 * a * b / depth);
-        if (max(da, db) <= threshold || error <= threshold)
+        // Resolve a single step only. At two steps the isolated sample
+        // belongs to a thin receiver and must keep its own illumination.
+        if (min(da, db) > threshold || max(da, db) <= threshold || error <= threshold)
             continue;
         const int2 q = p + (da > db ? -across : across);
 #ifdef WORLD_MASK
-        if (Stencil.Load(int3(q, 0)) & 0xa0u)
+        const uint here = Stencil.Load(int3(p, 0));
+        const uint there = Stencil.Load(int3(q, 0));
+        if ((there & 0xa0u) || ((here ^ there) & 0x58u))
             continue;
 #endif
         const float z = da > db ? a : b;
+        if (abs(adjacentDepth(2 * q - p) - z) > .03 + .013 * z)
+            continue;
         // A straight post can change coverage by a whole pixel in one
         // frame. Integrate the central lobe even along a straight edge.
         const float tolerance = .01 + min(.05 * z, .5 * abs(depth - z));

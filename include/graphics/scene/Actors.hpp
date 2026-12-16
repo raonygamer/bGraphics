@@ -56,6 +56,7 @@ namespace graphics::scene
             std::shared_ptr<const Skin> Shape;   ///< Vertex attributes and topology.
             std::shared_ptr<const Opacity> Mask; ///< Source of the opacity plane.
             std::uint32_t Count;                 ///< Strip prefix after distance culling.
+            std::array<float, 2> Fade;           ///< Clump opacity can change without shortening the strip.
             std::uint8_t Cutoff;                 ///< First passing opacity.
         };
 
