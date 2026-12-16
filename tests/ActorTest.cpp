@@ -370,12 +370,12 @@ int main()
             return 40;
     }
     using graphics::rt::Debug;
-    for (const auto view : { Debug::RawShadows, Debug::Shadows, Debug::Direct, Debug::Indirect, Debug::Scattering })
+    for (const auto view : { Debug::RawShadows, Debug::Shadows, Debug::Direct, Debug::Indirect, Debug::Scattering, Debug::Sunlight })
     {
         options = { .Enabled = true, .View = view, .Tracing = graphics::rt::Mode::Cached, .Shadows = true, .Reflections = true, .Indirect = true, .Volume = true };
         if (!options.Active() || !options.NeedsActors() || !options.Lighting() || options.Reflects() || options.Heatmap() || options.DenoiseAO() || options.DenoiseGI() != (view == Debug::Indirect))
             return 67;
-        options.Shadows = view > Debug::Direct;
+        options.Shadows = view == Debug::Indirect || view == Debug::Scattering;
         options.Indirect = view != Debug::Indirect;
         options.Volume = view != Debug::Scattering;
         if (options.Active() || options.NeedsActors() || options.Lighting())

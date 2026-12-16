@@ -43,8 +43,9 @@ namespace graphics::rt
         /// @param stage Program owning this set of bindings.
         /// @param inputs Sampled and storage views.
         /// @param step Constant index of the wavelet iteration.
+        /// @param replay Bind the last diagnostic resolve after translucent effects in its own set.
         /// @return Set for one dispatch or draw in this submission.
-        VkDescriptorSet Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step = 0);
+        VkDescriptorSet Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step = 0, bool replay = false);
         /// Recovers transient storage after bRunner's completion fence.
         void Reset();
         std::unique_ptr<LiveScene> Models;                    ///< Per-slot acceleration storage, only in full or cached mode.
@@ -63,7 +64,7 @@ namespace graphics::rt
         std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.
 
     private:
-        static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + 4; ///< Four extra wavelet iterations.
+        static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + 5; ///< Four extra wavelet iterations and one diagnostic replay.
         const RayDevice& rayDevice;                                                                 ///< Device samplers shared by all slots.
         VkDevice owner;                                                                             ///< Renderer device.
         VkDescriptorPool pool = VK_NULL_HANDLE;                                                     ///< All sets allocated once.

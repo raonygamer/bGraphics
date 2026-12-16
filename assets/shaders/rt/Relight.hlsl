@@ -12,6 +12,7 @@ static const uint s_Shadows = 11;
 static const uint s_Local = 12;
 static const uint s_Indirect = 13;
 static const uint s_Scattering = 14;
+static const uint s_Sunlight = 15;
 
 #ifndef VOLUME
 #include "Silhouette.hlsli"
@@ -79,7 +80,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         sum.w += shadow * (Options.x == s_Shadows ? 1 - blocked : 1 - .68 * loss);
         shadowWeight += shadow;
         // Unlit albedo receives the visible fraction of direct sunlight.
-        if (albedo && Trace.x)
+        if ((albedo || Options.x == s_Sunlight) && Trace.x)
         {
             const float sun = Tint.w - loss;
             incident += w * sun * saturate(dot(normal, Sun.xyz));
@@ -101,6 +102,8 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         return float4(visibility.xxx, 1);
     if (Options.x == s_Local || Options.x == s_Indirect)
         return float4(lighting, 1);
+    if (Options.x == s_Sunlight)
+        return float4(Tint.rgb * (incident / max(weight, .375)), 1);
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
     // The blend multiplies destination albedo by alpha, then adds the
     // same local and indirect radiance used by the remaining game draws.
@@ -132,7 +135,11 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint exclude = albedo ? 0u : 0xa0u;
 #endif
     if (material & exclude)
+    {
+        if (Options.x >= s_RawShadows)
+            return 0;
         discard;
+    }
 #endif
     float stored = storedDepth(int2(position.xy), index);
 #ifdef VOLUME

@@ -20,8 +20,16 @@ namespace graphics::rt
         Shadows,     ///< Reconstructed directional visibility on the receiver.
         Direct,      ///< Local light irradiance with occlusion.
         Indirect,    ///< Diffuse bounce radiance.
-        Scattering   ///< Radiance added by the participating medium.
+        Scattering,  ///< Radiance added by the participating medium.
+        Sunlight     ///< Directional irradiance after sky visibility and incidence.
     };
+
+    /// @param view Requested diagnostic channel.
+    /// @return Whether the channel requires directional or local visibility.
+    constexpr bool DirectView(Debug view) noexcept
+    {
+        return (view >= Debug::RawShadows && view <= Debug::Direct) || view == Debug::Sunlight;
+    }
 
     /// Reuse policy for world lighting and ambient visibility.
     enum class Mode : std::uint32_t
@@ -100,6 +108,7 @@ namespace graphics::rt
             case Debug::RawShadows:
             case Debug::Shadows:
             case Debug::Direct:
+            case Debug::Sunlight:
                 return Shadows;
             case Debug::Indirect:
                 return Indirect;

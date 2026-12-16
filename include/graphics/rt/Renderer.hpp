@@ -30,6 +30,11 @@ namespace graphics::rt
         /// @param lens Original projection before subpixel jitter.
         void Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
+        /// Resolves a lighting diagnostic again after the title's translucent effects.
+        /// @param backend Playback backend for the original attachments.
+        /// @param scene Colour source before the interface and reconstruction.
+        void BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene);
+
         /// @param pass Same submission after a deferred first-person draw.
         /// @param info Attachments containing the late model and its stencil.
         /// @param relight Replace the model's original illumination.
@@ -37,6 +42,16 @@ namespace graphics::rt
         void Foreground(const gpu::Pass& pass, const runner::render::PassInfo& info, bool relight, bool reflect);
 
     private:
+        /// Lighting fields owned by the current submission, valid through the interface boundary.
+        struct Diagnostic
+        {
+            runner::render::PassInfo Source = {}; ///< Original depth and colour attachment identities.
+            const gpu::Image* Guides = nullptr;   ///< Surface or volume guide at the selected frame index.
+            const gpu::Image* Signal = nullptr;   ///< Filtered light before the game's later passes.
+            bool Air = false;                     ///< Whether to use the scattering resolve.
+        };
+
+        Diagnostic diagnostic; ///< Empty outside lighting inspection.
         /// @param pass Active device recording.
         /// @param frame Completed slot to prepare.
         /// @param options Selected tracing mode and search radius.

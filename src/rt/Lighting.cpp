@@ -414,6 +414,11 @@ namespace graphics::rt
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
+                if (options.View >= Debug::RawShadows)
+                {
+                    diagnostic.Guides = &t.Guide[i];
+                    diagnostic.Signal = signal;
+                }
                 pass.Draw(programs.Get(apply, pass, options.View >= Debug::RawShadows), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
             }
             if (history)
@@ -497,6 +502,12 @@ namespace graphics::rt
         const auto& field = *frame.Air;
         const auto index = field.Light[1].Handle ? field.Index ^ 1 : 0;
         const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
+        if (diagnostic.Source.Color)
+        {
+            diagnostic.Guides = &field.Guide[index];
+            diagnostic.Signal = &field.Light[index];
+            diagnostic.Air = true;
+        }
         pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &field.Guide[index], .Signal = &field.Light[index], .Mask = mask }));
     }
 }

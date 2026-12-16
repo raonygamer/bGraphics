@@ -24,7 +24,8 @@ namespace graphics::fsr
         /// @param info Marked attachments.
         /// @param view Current camera.
         /// @param options User selections.
-        void Capture(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& view, Options options);
+        /// @param channel Signal being reconstructed. Changing channels discards the previous image.
+        void Capture(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& view, Options options, std::uint32_t channel);
         /// @param backend Active playback backend.
         /// @param scene Colour and jitter at scene density.
         /// @param target Destination for interface drawing.
@@ -47,6 +48,7 @@ namespace graphics::fsr
         std::shared_ptr<History> history;             ///< Last temporal signal set.
         runner::render::PassInfo captured = {};       ///< Earlier depth attachment this frame.
         scene::Camera camera = {};                    ///< Associated world transform.
+        std::uint32_t previousChannel = 0;            ///< Source signal associated with the last reconstruction.
         Options selected;                             ///< Quality at capture.
     };
 }

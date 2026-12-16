@@ -151,6 +151,9 @@ namespace graphics::scene
         /// @param pass Attachments at the marker.
         /// @param data Camera, settings and unit generation recorded on the title thread.
         void MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data) override;
+        /// @param backend Playback backend with the final scene available.
+        /// @param scene World target immediately before reconstruction or interface drawing.
+        void BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene) override;
         /// @param backend Active playback backend.
         /// @param source Scene before interface composition.
         /// @param target Interface render target.
@@ -170,6 +173,7 @@ namespace graphics::scene
         raster::Options shading;                                                     ///< Current raster settings.
         std::unique_ptr<raster::Bloom> bloom;                                        ///< Optical filter allocated only on demand.
         std::uint64_t bloomed = UINT64_MAX;                                          ///< Last use of the optical filter.
+        bool replayFailed = false;                                                   ///< Retain the original in-pass diagnostics when a late resolve fails.
         bool bloomFailed = false;                                                    ///< Do not retry a failed optional pipeline every frame.
         std::unique_ptr<raster::Renderer> rasterizer;                                ///< Device resources for screen effects.
         std::uint64_t shaded = UINT64_MAX;                                           ///< Last frame with raster enhancements.
@@ -181,6 +185,7 @@ namespace graphics::scene
         std::atomic<bool> unavailable = { false };                                   ///< Reconstruction failure on this device.
         std::atomic<bool> tracing = { false };                                       ///< Retain programs during pauses only while queries are enabled.
         GeometryQueue geometryQueue;                                                 ///< Shared ownership through the recording and playback markers.
+        std::uint64_t diagnosticFrame = UINT64_MAX;                                  ///< Scene colour belongs to a diagnostic channel until the interface begins.
         std::shared_ptr<const Geometry> recordedLevel;                               ///< Pinned for all material draws on the recording thread.
         /// @return The immutable scene for the current title frame, or null outside a level.
         std::shared_ptr<const Geometry> CaptureLevel();

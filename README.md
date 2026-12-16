@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.285` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.7.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.285` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.8.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -45,7 +45,7 @@ The ambient occlusion pass ports the static-world ray tracing experiment from [B
 * **Occlusion** shows filtered visibility before multiplication into the scene.
 * **Reflections** isolates the reflected colour before blending. It is available when reflections are enabled.
 * With AO on, **AO Traversal**, **AO Alpha Tests**, **AO Cache Hit**, **AO Rejection** and **AO Rays** show the work at each receiver. [Read the colour scales](docs/Visibility.md#ao-heatmaps).
-* **Raw Shadows** and **Shadows** compare directional visibility before and after reconstruction. White means the receiver sees the light. **Local Lights**, **Indirect Light** and **Scattering** isolate the corresponding radiance contributions.
+* **Raw Shadows** and **Shadows** compare directional visibility before and after reconstruction. White means the receiver sees the light. **Sunlight** shows the coloured, cosine-weighted contribution of the sun or moon on the receiver. **Local Lights**, **Indirect Light** and **Scattering** isolate the corresponding radiance contributions.
 
 Opaque rigid props use the component state and transforms of each active unit, including objects outside the camera frustum. Instances share one bottom-level acceleration structure per unique mesh until that unit unloads. Motion or damage changes the instances and invalidates the affected regions of the lighting cache. Rotating the camera alone leaves these placements intact. Alpha-tested model parts share opacity maps and UV records within the unit. Rays see through openings between wires and leaves, even after the raster draws leave the view.
 

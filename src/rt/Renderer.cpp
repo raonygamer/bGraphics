@@ -177,8 +177,29 @@ namespace graphics::rt
         }
     }
 
+    void Renderer::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
+    {
+        const auto& info = diagnostic.Source;
+        if (!diagnostic.Signal || info.Frame != scene.Frame || info.Color != scene.Source || info.Size != scene.Size)
+            return;
+        const auto active = std::exchange(diagnostic, {});
+        const auto pass = gpu::Pass::Open(backend, active.Source);
+        if (!pass || pass->Slot != lastSlot)
+            return;
+        auto& frame = frames.at(pass->Slot);
+        const auto mask = pass->ReadStencil(active.Source.Depth);
+        const auto stage = active.Air ? (mask ? Stage::HazeMasked : Stage::Haze) : (mask ? Stage::RelightMasked : Stage::Relight);
+        // The first resolve also covers frames without an interface. Borrow fresh
+        // attachments here and reuse the lighting field without tracing again.
+        const auto set = frame.Bind(*pass, stage, { .Guides = active.Guides, .Signal = active.Signal, .Mask = mask }, 0, true);
+        pass->Draw(programs.Get(stage, *pass, true), programs.Layout, set);
+    }
+
     void Renderer::Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
     {
+        diagnostic = {};
+        if (options.View >= Debug::RawShadows)
+            diagnostic.Source = info;
         lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
         frame.Reset();
@@ -282,7 +303,7 @@ namespace graphics::rt
                 lighting.Shadows = lighting.Indirect = lighting.Volume = false;
             if (inspect)
             {
-                lighting.Shadows = options.View <= Debug::Direct;
+                lighting.Shadows = DirectView(options.View);
                 lighting.Indirect = options.View == Debug::Indirect;
             }
             bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);

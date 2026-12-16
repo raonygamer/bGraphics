@@ -117,6 +117,12 @@ namespace graphics::scene
     {
         using namespace runner::render;
         auto& state = call.State;
+        if (diagnosticFrame == host.Renderer->GetFrameIndex())
+        {
+            call.Pipeline.Blend.WriteMask = 0;
+            call.Fallback.Blend.WriteMask = 0;
+            return;
+        }
         if (!state.DepthTest)
             return;
         if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, recordedLevel.get(), poses))

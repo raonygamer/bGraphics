@@ -90,7 +90,7 @@ namespace graphics
                 Row::Toggle("rt_enabled", label("bgraphics/ray_tracing", "RAY TRACING")),
                 Row::Choice("rt_quality", label("bgraphics/quality", "QUALITY"), { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
                 Row::Toggle("rt_ambient_occlusion", label("bgraphics/rt_ambient_occlusion", "AMBIENT OCCLUSION"), true),
-                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS", "AO TRAVERSAL", "AO ALPHA TESTS", "AO CACHE HIT", "AO REJECTION", "AO RAYS", "RAW SHADOWS", "SHADOWS", "LOCAL LIGHTS", "INDIRECT LIGHT", "SCATTERING" }),
+                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS", "AO TRAVERSAL", "AO ALPHA TESTS", "AO CACHE HIT", "AO REJECTION", "AO RAYS", "RAW SHADOWS", "SHADOWS", "LOCAL LIGHTS", "INDIRECT LIGHT", "SCATTERING", "SUNLIGHT" }),
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
@@ -215,7 +215,7 @@ namespace graphics
             page.Set(DebugView, 0);
         if ((index == FilterAO || index == SVGF) && !page.IsEnabled(index) && (view == rt::Debug::Rejection || view == rt::Debug::Reuse))
             page.Set(DebugView, 0);
-        if ((index == RayShadows && !page.IsEnabled(index) && view >= rt::Debug::RawShadows && view <= rt::Debug::Direct) ||
+        if ((index == RayShadows && !page.IsEnabled(index) && rt::DirectView(view)) ||
             (index == Indirect && !page.IsEnabled(index) && view == rt::Debug::Indirect) ||
             (index == Volumetric && !page.IsEnabled(index) && view == rt::Debug::Scattering))
             page.Set(DebugView, 0);
@@ -354,10 +354,10 @@ namespace graphics
         tracing->Add(std::move(svgf), 60);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
-            constexpr int Count = static_cast<int>(rt::Debug::Scattering) + 1;
+            constexpr int Count = static_cast<int>(rt::Debug::Sunlight) + 1;
             const auto available = [&](rt::Debug view)
             {
-                if (view >= rt::Debug::RawShadows && view <= rt::Debug::Direct)
+                if (rt::DirectView(view))
                     return page.IsEnabled(RayShadows);
                 if (view == rt::Debug::Indirect)
                     return page.IsEnabled(Indirect);
@@ -398,7 +398,7 @@ namespace graphics
             return row;
         if (row == Lightmaps)
             return TracedLightmaps;
-        return page.IsEnabled(Volumetric) && page.Value(DebugView) == 0 ? TracedLightshafts : row;
+        return page.IsEnabled(Volumetric) ? TracedLightshafts : row;
     }
 
     void Settings::Apply()

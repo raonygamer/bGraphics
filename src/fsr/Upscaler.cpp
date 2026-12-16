@@ -30,9 +30,12 @@ namespace graphics::fsr
             history.reset();
     }
 
-    void Upscaler::Capture(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& view, Options options)
+    void Upscaler::Capture(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& view, Options options, std::uint32_t channel)
     {
         programs.Begin(pass);
+        if (history && previousChannel != channel)
+            history->Last = UINT64_MAX;
+        previousChannel = channel;
         camera = view;
         selected = options;
         captured = info;

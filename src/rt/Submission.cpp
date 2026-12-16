@@ -55,14 +55,14 @@ namespace graphics::rt
         std::memcpy(static_cast<std::byte*>(constants.Mapping) + stride * index, data.data(), data.size());
     }
 
-    VkDescriptorSet Submission::Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step)
+    VkDescriptorSet Submission::Bind(const gpu::Pass& pass, Stage stage, const Inputs& inputs, std::uint32_t step, bool replay)
     {
         // A quality change can remove a wavelet or refinement pass. Keep each layout of active bindings
         // in its own set so an earlier output does not remain bound when another stage takes its place.
         const auto index = static_cast<std::uint32_t>(stage);
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
-        const auto set = sets.at(index + (index == wavelet ? step : iterations));
+        const auto set = replay ? sets.back() : sets.at(index + (index == wavelet ? step : iterations));
         std::array<VkWriteDescriptorSet, 22> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&

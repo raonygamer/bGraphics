@@ -129,13 +129,16 @@ namespace graphics::scene
         if (beamHook)
             context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
             {
-                if (!hideBeams && !shading.Relight)
+                // Keep the game's additive lighting sheets out of quantitative
+                // channels even if the normal composite retains baked lighting.
+                const bool inspect = requested.Active() && requested.View != rt::Debug::Off && Available();
+                if (!hideBeams && !shading.Relight && !inspect)
                     return;
                 using bjit::guest::Register;
                 const foundry::GPointer<const black::UnitMaterial> material(cpu.GetRegister(Register::EBP));
                 if (material->Class != 10)
                     return;
-                const bool illumination = shading.Relight && observing && Available() && CanShade();
+                const bool illumination = observing && (inspect || (shading.Relight && Available() && CanShade()));
                 if (!hideBeams && !illumination)
                     return;
                 if (levelFrame != *black::GameTimer::Frame)
@@ -277,7 +280,7 @@ namespace graphics::scene
     void Effects::Configure(rt::Options options, bool beams)
     {
         const bool wasHidden = hideBeams;
-        hideBeams = beamHook && !beams;
+        hideBeams = beamHook && (!beams || (options.Active() && options.View != rt::Debug::Off && Available()));
         if (!hideBeams && !options.Active() && (requested.Active() || wasHidden) && !shading.NeedsLevel())
             level.Clear();
         requested = options;
@@ -364,6 +367,12 @@ namespace graphics::scene
             return bytes;
         Marker marker;
         std::memcpy(&marker, bytes.data(), sizeof(marker));
+        // The NV2A observer receives only back-buffer scene draws. The title
+        // submits smoke and window glow after the ray pass. Keep their colour
+        // out of the signal without touching depth, UI or the next frame.
+        if (marker.Snapshot && marker.Settings.View != rt::Debug::Off && marker.Settings.Active() &&
+            (marker.ActorsReady || !marker.Settings.NeedsActors()) && Available())
+            diagnosticFrame = host.Renderer->GetFrameIndex();
         if (marker.ActorsReady || !marker.Snapshot)
             recordedLevel.reset();
         marker.Atmosphere = atmosphere;
@@ -500,6 +509,21 @@ namespace graphics::scene
             renderer.reset();
     }
 
+    void Effects::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
+    {
+        if (!renderer || traced != scene.Frame || replayFailed || !Available())
+            return;
+        try
+        {
+            renderer->BeforeInterface(backend, scene);
+        }
+        catch (const std::exception& error)
+        {
+            replayFailed = true;
+            foundry::Logger::Warn("rt: using the initial diagnostic resolve, {}", error.what());
+        }
+    }
+
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
     {
         if (data.size() == sizeof(LateView))
@@ -550,7 +574,7 @@ namespace graphics::scene
                 {
                     if (!upscaler)
                         upscaler = std::make_unique<fsr::Upscaler>(*recording, directory / "fsr");
-                    upscaler->Capture(*recording, pass, marker.Camera, marker.Upscaling);
+                    upscaler->Capture(*recording, pass, marker.Camera, marker.Upscaling, static_cast<std::uint32_t>(marker.Settings.View));
                     reconstructed = pass.Frame;
                 }
                 catch (const std::exception& error)
