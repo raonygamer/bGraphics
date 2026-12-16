@@ -61,6 +61,11 @@ namespace graphics::fsr::windows
 
     void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
     {
+        if (operations.pOutGetLastPresentCountFFXAPI)
+            outputRate.Sample([this]
+            {
+                return operations.pOutGetLastPresentCountFFXAPI(swapchain);
+            });
         ++submitted;
         const auto size = chainInfo.createInfo.imageExtent;
         if (HasFailed() || !signals || signals->Last != frame.Frame || signals->Output.width != size.width || signals->Output.height != size.height)

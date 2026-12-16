@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/fsr/Interpolation.hpp>
+#include <graphics/fsr/OutputRate.hpp>
 #include <runner/render/vulkan/Presentation.hpp>
 
 #include <condition_variable>
@@ -126,6 +127,7 @@ namespace graphics::fsr
         bool stopping = false;                                ///< Worker exit requested.
         VkResult acquisition = VK_SUCCESS;                    ///< Playback thread acquisition status.
         VkResult status = VK_SUCCESS;                         ///< Asynchronous WSI result, read only after Drain.
+        OutputRate outputRate;                                ///< Output including generated frames on this swapchain.
         std::uint64_t sources = 0;                            ///< Total source frames.
         std::uint64_t presents = 0;                           ///< Successful presentation requests.
     };

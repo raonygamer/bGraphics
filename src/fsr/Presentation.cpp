@@ -138,6 +138,10 @@ namespace graphics::fsr
         auto& self = *Current;
         // Draw the next pair while the presentation queue paces the previous one.
         self.Drain();
+        self.outputRate.Sample([&self]
+        {
+            return self.presents;
+        });
         if (self.acquisition != VK_SUCCESS)
             return self.acquisition;
         if (self.extra == UINT32_MAX)
@@ -240,6 +244,7 @@ namespace graphics::fsr
         }
         if (sources)
             foundry::Logger::Info("fsr: {} source frames, {} swapchain presents", sources, presents);
+        outputRate.Reset();
         sources = 0;
         presents = 0;
         status = VK_SUCCESS;

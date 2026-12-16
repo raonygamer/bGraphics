@@ -58,6 +58,7 @@ namespace graphics::fsr::windows
     {
         if (submitted && operations.pOutGetLastPresentCountFFXAPI)
             foundry::Logger::Info("fsr: {} source frames, {} swapchain presents", submitted, operations.pOutGetLastPresentCountFFXAPI(swapchain));
+        outputRate.Reset();
         submitted = 0;
         if (active)
             Configure(nullptr);

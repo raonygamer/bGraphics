@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/fsr/OutputRate.hpp>
 #include <graphics/fsr/windows/Provider.hpp>
 #include <runner/render/vulkan/Presentation.hpp>
 
@@ -81,6 +82,7 @@ namespace graphics::fsr::windows
         ffxCreateContextDescFrameGenerationHudless scene = {};                   ///< Optional UI extraction format.
         ffxCreateContextDescFrameGeneration create = {};                         ///< Effect dimensions and transfer function.
         ffxContext effect = nullptr;                                             ///< Interpolation context.
+        OutputRate outputRate;                                                   ///< Output including generated frames on this swapchain.
         std::uint64_t submitted = 0;                                             ///< Real frames supplied to the current swapchain.
         std::uint64_t serial = 0;                                                ///< Monotonic configuration and dispatch identifier.
         std::uint64_t last = UINT64_MAX;                                         ///< Last scene submitted for generation.
