@@ -154,26 +154,35 @@ namespace graphics::raster
         const bool plain = key.StageProgram == 1 && key.CombinerControl == 0x11101 && key.FinalInputs0 == 0x130C0300 && key.FinalInputs1 == 0x1C80 && key.ColorInputs[0] == 0xC8C40000 && key.AlphaInputs[0] == 0xD8301010;
         if (!atlas && (!(sphere || plain) || (stride != 24 && stride != 36)))
             return {};
-        // Tivliz's class 2 floor grime writes depth over the pillar tiles.
-        // Blend both albedos before shading, preserving the texture's opacity.
         const auto& blend = draw.Pipeline.Blend;
-        if (blend.Enable && !(plain && settings.Relight && stride == 24 && blend.SourceColor == BlendFactor::SourceAlpha && blend.DestinationColor == BlendFactor::InverseSourceAlpha))
-            return {};
         const bool relight = atlas ? settings.Unbaked : settings.Relight;
         const bool mapped = sphere || glossy;
         const auto replacement = atlas ? scenery : model;
         // BLACK writes RGB only on these opaque draws. Reuse the spare
         // alpha channel in the existing scene snapshot for specular coverage.
-        const bool mask = mapped && settings.TraceReflections && draw.Pipeline.Blend.WriteMask == 7 && draw.Pipeline.ColorFormat == Format::BGRA8;
+        const bool mask = mapped && settings.TraceReflections && blend.WriteMask == 7 && draw.Pipeline.ColorFormat == Format::BGRA8;
+        if (glossy && settings.TraceReflections && !mask)
+            return {};
+        if (blend.Enable)
+        {
+            // Class 2 grime blends both albedos. Class 8's final combiner
+            // (0x2080) supplies constant one, even on source-over draws.
+            const bool grime = plain && settings.Relight && stride == 24;
+            const bool opaqueGloss = glossy && mask && blend.ColorOperation == BlendOperation::Add;
+            if ((!grime && !opaqueGloss) || blend.SourceColor != BlendFactor::SourceAlpha || blend.DestinationColor != BlendFactor::InverseSourceAlpha)
+                return {};
+        }
         if (!replacement || (!relight && !mask && !(mapped && settings.ReplaceMaps)))
             return {};
         if (((atlas || sphere) && key.Textures[1] != TextureKind::Normalized2D) || (glossy && key.Textures[2] != TextureKind::Normalized2D))
             return {};
         if (mask)
         {
+            // Preserve opaque RGB when replacing constant one with the mask.
+            draw.Pipeline.Blend.Enable = false;
             draw.Pipeline.Blend.WriteMask |= 8;
             if (draw.Fallback.FragmentShader)
-                draw.Fallback.Blend.WriteMask |= 8;
+                draw.Fallback.Blend = draw.Pipeline.Blend;
         }
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
         // Only sphere-mapped models carry painted illumination in their

@@ -224,7 +224,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     if (!(mask & 0x40u))
         return 0;
     // The game modulates its sphere map with base texture alpha and
-    // its glossy scenery with interpolated vertex alpha. A single draw
+    // its glossy scenery with both texture and vertex alpha. A single draw
     // may cover polished, painted and completely matte surfaces.
     const float coverage = !glass && (mask & 4u) ? SceneColour.Load(int3(p, 0)).a : 1;
     if (coverage <= 0)
@@ -254,6 +254,13 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const bool rough = !glass && (mask & 0x10u) != 0;
     const float response = glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
     const float weight = saturate(Specular.x * trust * response * coverage);
+#ifdef ROUGH
+    // The resolve rejects zero-weight samples both at the centre and as
+    // neighbours. Skip the ray when the stored weight would round to zero.
+    const uint strength = uint(round(weight * 127));
+    if (!strength)
+        return 0;
+#endif
 #ifdef REUSE
     const uint2 xy = uint2(round(saturate(.5 * packNormal(normal) + .5) * 65535));
     const uint orientation = xy.x | (xy.y << 16);
@@ -275,7 +282,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float spread = Specular.z * (glass ? .05 : rough ? .15 : .11);
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
-    signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (uint(round(weight * 127)) << 21) |
+    signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (strength << 21) |
              (uint(round(min(radius * 4, 15))) << 28);
 #endif
 #ifdef REUSE

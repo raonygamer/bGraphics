@@ -21,10 +21,12 @@ namespace graphics::scene
 
         /// @param fragment Resolved material program.
         /// @return Whether the draw uses the class 8 lightmapped environment combiner.
-        /// @note Both Vratska unit 1 cobbles and plate floors use this third-stage reflection on a 36-byte stream.
+        /// @note Vratska's cobbles and plate floors use this program on a 36-byte stream.
+        /// The last two combiners multiply the environment by vertex alpha, then texture zero alpha.
         bool IsGlossy(const runner::shader::nv2a::FragmentShaderKey& fragment)
         {
-            return fragment.StageProgram == 0x421 && fragment.CombinerControl == 0x11104 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 && fragment.ColorInputs[0] == 0xC820C940 && fragment.ColorInputs[1] == 0xCCD90000 && fragment.ColorInputs[2] == 0xCAD40000;
+            return fragment.StageProgram == 0x421 && fragment.CombinerControl == 0x11104 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 &&
+                   fragment.ColorInputs[0] == 0xC820C940 && fragment.ColorInputs[1] == 0xCCD90000 && fragment.ColorInputs[2] == 0xCAD40000 && fragment.ColorInputs[3] == 0xCDD820CC;
         }
 
         /// @param fragment Resolved material program.
@@ -141,7 +143,6 @@ namespace graphics::scene
         bool layered = false;
         const bool glossy = stride == 36 && IsGlossy(fragment);
         const bool sphere = SphereMap(fragment);
-        const bool specular = reflections.load(std::memory_order_relaxed);
         if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
         {
             const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
@@ -152,8 +153,6 @@ namespace graphics::scene
         }
         if (!layered && !(actors && cutout) && (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill))
             reference = Transparent;
-        else if (specular && glossy)
-            reference = Glossy;
         else if (materials && (sphere || std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
             reference = Reflective;
         if (actors && !failed.load(std::memory_order_relaxed) && !(deferred && deferredFailed.load(std::memory_order_relaxed)))
@@ -162,7 +161,13 @@ namespace graphics::scene
             if (receiver.Albedo)
                 reference = (reference & ~Transparent) | Albedo;
             if (receiver.Mask)
+            {
+                // Unhandled scenery retains the game's material. Never trace
+                // the whole polygon at full coverage when its mask is missing.
+                if (glossy)
+                    reference = (reference & ~Transparent) | Glossy;
                 reference |= ReflectionMask;
+            }
         }
         if (foreground)
             reference |= FirstPerson;

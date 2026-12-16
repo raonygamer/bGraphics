@@ -307,7 +307,6 @@ namespace graphics::scene
         const bool wasCapturing = actorsRequested.load(std::memory_order_relaxed) || motionRequested.load(std::memory_order_relaxed);
         actorsRequested.store(actors, std::memory_order_relaxed);
         motionRequested.store(motion, std::memory_order_relaxed);
-        reflections.store(actors && requested.Reflects(), std::memory_order_relaxed);
         classify.store(masks || (actors && requested.Reflects()), std::memory_order_relaxed);
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {

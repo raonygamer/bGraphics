@@ -69,14 +69,15 @@ void main()
     vec4 base = texture(original, uv.xy / uv.w);
     vec3 colour = base.rgb;
 #ifdef SCENERY
-    float mask = diffuse.a;
+    // Class 8 modulates the environment twice, by vertex and texture alpha.
+    float mask = diffuse.a * base.a;
     if (material.x == 0.)
     {
         vec4 atlas = texture(layer, secondary.xy / secondary.w);
         colour = max(colour - atlas.rgb, vec3(0)) * atlas.a;
     }
     if (material.y != 0.)
-        colour += texture(environment, tertiary.xy / tertiary.w).rgb * diffuse.a;
+        colour += texture(environment, tertiary.xy / tertiary.w).rgb * mask;
 #else
     float mask = base.a;
     // The shared sphere map uses base alpha as reflectivity. Some models
