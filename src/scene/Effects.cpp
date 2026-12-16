@@ -82,7 +82,7 @@ namespace graphics::scene
         {
             if (!effect.Definition)
                 return false;
-            return lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time);
+            return lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time, foundry::GPointer<const black::ParticleEffect>::Of(&effect).GetAddress());
         }
 
         /// Collect world emitters before the title clips or rotates their individual sprites.
@@ -194,11 +194,12 @@ namespace graphics::scene
                 {
                     if (shading.CollectLights())
                     {
-                        enabled.Sources.clear();
+                        enabled.BeginEffects(world->Level, world->Timer.Time);
                         attachments.clear();
                         collecting = true;
                         if (particles && *particles)
                             CaptureEffects(**particles, enabled, world->Timer.Time, attachments);
+                        enabled.EndEffects();
                     }
                     const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
                     const raster::View data = { *worldCamera, shading, world->Timer.Time, geometry ? geometryQueue.Push(CaptureLevel()) : 0 };
@@ -292,6 +293,8 @@ namespace graphics::scene
         if (shading.NeedsLevel() && !options.NeedsLevel() && !requested.Active() && !hideBeams)
             level.Clear();
         options.TracePanes = glassHook && options.TraceReflections && Available();
+        if (shading.CollectLights() && !options.CollectLights())
+            enabled = {};
         if (surfaces)
             surfaces->Configure(options, host.GPUThread);
         shading = options;

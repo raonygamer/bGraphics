@@ -120,6 +120,37 @@ int main()
     // how many frames the camera saw. Ignore debris and inactive slots.
     lights.Sources.clear();
     const LightSet::Vector pivot = { 0, 0, 0, 1 };
+    // A culled fireball must follow the same clock as a continuously live
+    // one. Simulate a missing pool entry, a pause, reappearance and reuse.
+    LightSet tracked;
+    for (float time : { 2.075f, 2.2f, 2.2f, 2.35f, 2.8f, 3.5f })
+    {
+        tracked.BeginEffects(3, time);
+        if (time == 2.075f || time == 2.35f)
+            tracked.AddEffect(pivot, "EX_G_BARREL", 2, time, 7);
+        tracked.EndEffects();
+        LightSet live;
+        live.AddEffect(pivot, "EX_G_BARREL", 2, time);
+        if (tracked.Sources != live.Sources)
+            return 58;
+    }
+    tracked.BeginEffects(3, 4);
+    tracked.AddEffect(pivot, "EX_G_MINE", 4, 4, 7);
+    tracked.EndEffects();
+    tracked.BeginEffects(3, 4.3f);
+    tracked.AddEffect({ 10, 0, 0, 1 }, "EX_G_BARREL", 4.25f, 4.3f, 7);
+    tracked.EndEffects();
+    if (tracked.Sources.size() != 2)
+        return 59;
+    tracked.BeginEffects(3, 4.1f);
+    tracked.EndEffects();
+    if (!tracked.Sources.empty())
+        return 60;
+    tracked.AddEffect(pivot, "EX_G_MINE", 4, 4.1f, 7);
+    tracked.BeginEffects(4, 4.2f);
+    tracked.EndEffects();
+    if (!tracked.Sources.empty())
+        return 61;
     lights.AddEffect(pivot, "EX_G_GRD", 0, -.01f);
     lights.AddEffect(pivot, "EX_G_GRD", 0, 1.5f);
     lights.AddEffect(pivot, "EX_G_GRD", 0, NAN);

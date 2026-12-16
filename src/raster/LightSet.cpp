@@ -8,8 +8,9 @@ namespace graphics::raster
 {
     namespace
     {
-        constexpr float FireRange = 8.f; ///< Metres for a full-size fire.
-        constexpr float FireRed = 1.16f; ///< Peak colour channel at mean intensity.
+        constexpr float BlastDuration = 1.5f; ///< Same envelope for visible and retired sprites.
+        constexpr float FireRange = 8.f;      ///< Metres for a full-size fire.
+        constexpr float FireRed = 1.16f;      ///< Peak colour channel at mean intensity.
     }
 
     void LightSet::Insert(scene::Emitter source)
@@ -56,7 +57,29 @@ namespace graphics::raster
         Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } });
     }
 
-    bool LightSet::AddEffect(Vector origin, std::string_view name, float start, float time)
+    void LightSet::BeginEffects(unsigned level, float time)
+    {
+        Sources.clear();
+        if (mission != level || !(time >= clock) || !std::isfinite(time))
+            blasts.clear();
+        mission = level;
+        clock = time;
+        std::erase_if(blasts, [time](const Blast& blast)
+        {
+            return time - blast.Start >= BlastDuration;
+        });
+        for (auto& blast : blasts)
+            blast.Visible = false;
+    }
+
+    void LightSet::EndEffects()
+    {
+        for (const auto& blast : blasts)
+            if (!blast.Visible)
+                AddBlast(blast.Origin, blast.Scale, clock - blast.Start);
+    }
+
+    bool LightSet::AddEffect(Vector origin, std::string_view name, float start, float time, std::uint32_t slot)
     {
         // The title registers the fireball, debris and follow-up fire
         // together, each with its own scheduled start.
@@ -68,7 +91,7 @@ namespace graphics::raster
             AddFire(origin, name.starts_with("FL_W_FIR_S"), time);
             return true;
         }
-        if (age >= 1.5f || !name.starts_with("EX_"))
+        if (age >= BlastDuration || !name.starts_with("EX_"))
             return false;
 
         // EX_ also covers non-emissive debris such as glass and tyres.
@@ -83,6 +106,26 @@ namespace graphics::raster
         else if (name != "EX_G_GRD" && name != "EX_G_GRF" && name != "EX_G_RPG" && name != "EX_G_MINE" && name != "EX_G_BARREL" && name != "EX_G_BMETAL" && name != "EX_G_OXY")
             return false;
 
+        // Particle slots can disappear before their light has faded. A
+        // reappearing slot updates the same burst without restarting it.
+        if (slot)
+        {
+            const auto existing = std::ranges::find_if(blasts, [slot, start](const Blast& blast)
+            {
+                return blast.Slot == slot && blast.Start == start;
+            });
+            const Blast current = { origin, slot, start, scale, true };
+            if (existing != blasts.end())
+                *existing = current;
+            else if (blasts.size() < 128)
+                blasts.push_back(current);
+        }
+        AddBlast(origin, scale, age);
+        return true;
+    }
+
+    void LightSet::AddBlast(Vector origin, float scale, float age)
+    {
         // Use the same clock that advances the effect. The range stays fixed
         // during decay so the shadow of a stationary object stays put.
         constexpr float Attack = .075f, Release = .27f;
@@ -99,7 +142,6 @@ namespace graphics::raster
         burst.Colour = { power, power * (.4f + .24f * fade), power * (.1f + .2f * fade), .52f * scale };
         burst.Cone[3] = scene::Emitter::Explosion;
         Insert(burst);
-        return true;
     }
 
     void LightSet::AddFire(Vector origin, bool small, float time)
