@@ -138,10 +138,15 @@ namespace graphics::fsr
         auto& self = *Current;
         // Draw the next pair while the presentation queue paces the previous one.
         self.Drain();
-        self.outputRate.Sample([&self]
-        {
-            return self.presents;
-        });
+        // A missed acquisition can still be part of an interpolated interval.
+        // A missing scene, including a menu, ends that interval immediately.
+        if (self.recorded == UINT64_MAX)
+            self.outputRate.Reset();
+        else
+            self.outputRate.Sample(self.sources, [&self]
+            {
+                return self.presents;
+            });
         if (self.acquisition != VK_SUCCESS)
             return self.acquisition;
         if (self.extra == UINT32_MAX)

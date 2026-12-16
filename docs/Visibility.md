@@ -54,9 +54,9 @@ The slowest angle still spent 3.38 ms tracing surface light and 3.09 ms preparin
 
 ## Window beams and thin surfaces
 
-Class 10 gradient strips marked as light sheets describe the shape of light in the air. Treating each strip as a spotlight also illuminates surfaces outside the opening and introduces spurious shadows. The shaft pass instead uses the centres and radii of the two ends to fit a tapered volume. It traces visibility back to the bright end at the closest approach of the view ray. High and Ultra sample across the opening. The projected volume approximates the authored mesh, so an asymmetric strip can differ in silhouette.
+The game draws some of its lighting with additive meshes. We classify these streams once when the unit loads. Directed strips identify beam shapes and can help aim nearby lamps. The Lightshafts option controls whether the game still draws those beams. Original Lighting controls broad static gradients, including the oversized atmospheric sheets in Naszran Foundry. The local light fitting distance does not limit this classification. Small bulb halos and untagged sky geometry remain visible.
 
-The shaft tree occupies a separate range at the start of the light buffer. Direct and indirect lighting skip the range. A streamed unit change rebuilds it, and each frame slot uploads it once per revision. A change to a blocker inside a shaft invalidates the affected volume history.
+The traced volume uses the same light sources as surface lighting. Scattering, absorption and density determine the contribution along the view ray. Visibility toward a source limits its contribution where geometry blocks the light.
 
 The surface and air passes reconstruct lighting on the same pixel centres used for temporal reprojection. Thin fence wires can fall between all matching depth samples. Surface lighting fades toward the original surface as support falls. Air samples still contribute along the shared part of the view ray. The renderer applies ambient occlusion to surfaces before adding the scattered light.
 

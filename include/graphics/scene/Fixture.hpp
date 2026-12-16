@@ -70,7 +70,7 @@ namespace graphics::scene
         {
             Other,       ///< Local glows and unclassified geometry.
             Shaft,       ///< Directed beam.
-            Illumination ///< Broad static gradients simulating light on surfaces.
+            Illumination ///< Broad static gradients on surfaces or across the sky.
         };
 
         /// @param vertices Class 10 vertex stream.

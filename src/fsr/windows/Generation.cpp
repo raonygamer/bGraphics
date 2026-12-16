@@ -61,15 +61,11 @@ namespace graphics::fsr::windows
 
     void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
     {
-        if (operations.pOutGetLastPresentCountFFXAPI)
-            outputRate.Sample([this]
-            {
-                return operations.pOutGetLastPresentCountFFXAPI(swapchain);
-            });
-        ++submitted;
+        const auto sources = submitted++;
         const auto size = chainInfo.createInfo.imageExtent;
         if (HasFailed() || !signals || signals->Last != frame.Frame || signals->Output.width != size.width || signals->Output.height != size.height)
         {
+            outputRate.Reset();
             if (active)
                 Configure(nullptr);
             return;
@@ -80,6 +76,7 @@ namespace graphics::fsr::windows
             format = h.PictureFormat;
         if (effect && hudless != format)
         {
+            outputRate.Reset();
             if (active)
                 Configure(nullptr);
             Drain();
@@ -87,7 +84,10 @@ namespace graphics::fsr::windows
             effect = nullptr;
         }
         if ((!effect && !Create(format)) || !Configure(&h))
+        {
+            outputRate.Reset();
             return;
+        }
 
         const auto& camera = h.Previous;
         ffxDispatchDescFrameGenerationPrepareV2 prepare = {};
@@ -115,10 +115,18 @@ namespace graphics::fsr::windows
         const auto result = api.Dispatch(&effect, &prepare.header);
         if (result != FFX_API_RETURN_OK)
         {
+            outputRate.Reset();
             Fail("preparation", result);
             Configure(nullptr);
             return;
         }
+        if (prepare.reset)
+            outputRate.Reset();
+        else if (operations.pOutGetLastPresentCountFFXAPI)
+            outputRate.Sample(sources, [this]
+            {
+                return operations.pOutGetLastPresentCountFFXAPI(swapchain);
+            });
         last = h.Last;
     }
 

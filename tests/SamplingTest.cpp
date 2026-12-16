@@ -1,4 +1,5 @@
 #include <graphics/fsr/Options.hpp>
+#include <graphics/fsr/OutputRate.hpp>
 
 #include <cmath>
 
@@ -6,6 +7,12 @@
 int main()
 {
     using namespace graphics::fsr;
+    constexpr FrameCounts Previous = { 100, 180 };
+    static_assert(FrameCounts{ 190, 270 }.OutputSince(Previous) == 0);
+    static_assert(FrameCounts{ 145, 270 }.OutputSince(Previous) == 90);
+    static_assert(FrameCounts{ 145, 245 }.OutputSince(Previous) == 65);
+    static_assert(FrameCounts{ 50, 240 }.OutputSince(Previous) == 0);
+    static_assert(FrameCounts{ 145, 20 }.OutputSince(Previous) == 0);
     constexpr runner::render::Extent Input = { 640, 480 };
     constexpr runner::render::Extent Output = { 1280, 720 };
     if (Sample(0, Input, 432, Output).Resolve)

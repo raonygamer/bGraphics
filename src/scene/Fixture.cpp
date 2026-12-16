@@ -262,7 +262,7 @@ namespace graphics::scene
         bool beam = false;
         // Suppress only whole streams of broad gradients. A mixed batch can
         // contain the small halos of visible bulbs as well as surface lighting.
-        bool illumination = !groups.empty() && !model && !sheet && opacity > 0;
+        bool illumination = !groups.empty() && !model && opacity > 0;
         constexpr float GlowExtent = 1.25f;
         for (const auto& [key, indices] : groups)
         {
@@ -282,7 +282,10 @@ namespace graphics::scene
             }
             const auto extent = Difference(maximum, minimum);
             const auto size = std::ranges::max(extent);
-            illumination &= size > GlowExtent && size <= 80 && dim < bright;
+            // Foundry layers broad, uniformly coloured light sheets across the
+            // sky. These still add light beyond the local emitter fitting range.
+            // Keep untagged sky geometry and streams containing small halos.
+            illumination &= size > GlowExtent && (sheet || (size <= 80 && dim < bright));
             if (size < .06f || size > 80)
                 continue;
             Point top = {}, bottom = {}, capLow = maximum, capHigh = minimum;

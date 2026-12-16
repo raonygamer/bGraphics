@@ -223,6 +223,18 @@ int main()
     if (Fixture::Extract(pool, floor, { 1, 1, 1 }, false, bulbs) != Gradient::Other)
         return 54;
 
+    // A Foundry sky sheet exceeds the extent of a local emitter and has
+    // no vertex colour gradient. The same geometry without the tag is sky.
+    for (auto& vertex : std::span(pool).first<5>())
+        vertex.Position[0] *= 40;
+    std::vector<Fixture> wash;
+    if (Fixture::Extract(pool, floor, { 1, 1, 1 }, false, wash, nullptr, .09f, true) != Gradient::Illumination || !wash.empty())
+        return 58;
+    if (Fixture::Extract(pool, floor, { 1, 1, 1 }, false, wash) != Gradient::Other ||
+        Fixture::Extract(pool, floor, { 1, 1, 1 }, false, wash, nullptr, 0, true) != Gradient::Other ||
+        Fixture::Extract(pool, fan, { 1, 1, 1 }, false, wash, nullptr, .09f, true) != Gradient::Other)
+        return 59;
+
     const Fixture::Vertex strip[] = {
         { { -.1f, 4, 0 }, 1, 0xffffff, {} },
         { { .1f, 4, 0 }, 1, 0xffffff, {} },
