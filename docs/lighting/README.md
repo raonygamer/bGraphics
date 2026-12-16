@@ -19,7 +19,11 @@ The numbers estimate the response of a neutral grey surface in the subtractive m
 | Graznei Bridge | 32 | 88,529 | 0.13245, 0.13117, 0.13186 | 0.32358, 0.28650, 0.23651 |
 | Spetriniv Gulag | 38 | 103,549 | 0.05422, 0.05411, 0.05404 | 0.14267, 0.14000, 0.13474 |
 
-The renderer uses twice the shade response for ambient light. The peak directional channel sets intensity at 2× for daylight and 0.65× for the two night missions. These gains are exposure choices. The RGB ratios light bounces and reflected surfaces. The main colour blend accepts one ambient multiplier, so it uses shade luminance. Existing sun angles and the custom level fallback are unchanged.
+The renderer uses twice the shade response for ambient light. The peak directional channel sets intensity at 2× for daylight and 0.65× for the two night missions. These gains are exposure choices. The renderer combines RGB irradiance from these sources, visible lamps and bounces before applying it to diffuse albedo. A cosine-weighted diffuse ray escaping above the horizon samples a sky distribution normalized to the measured shade. Where GI is off or outside its support, the receiver uses this distribution's integral instead. The sun or moon has its own visibility ray. The sky angles remain estimates.
+
+The scene uses display-encoded UNORM textures. A gamma-two approximation makes multiplication by the square root of the linear gain equivalent to decoding the albedo, multiplying and encoding again. Both terms of the colour blend apply half that factor, allowing gains up to four in linear light without a colour copy. Dark materials stay dark under an intense lamp. Alpha still carries the reflection mask.
+
+The traced fixture tree treats light strength as intensity. Irradiance follows inverse square falloff, bounded at the effective source radius, and the diffuse response includes the Lambert factor of 1/π. The range limits the influence volume. The title's live lights supply their own attenuation. The scattering integral uses incident energy before the Lambert factor.
 
 ## Generate the catalog
 

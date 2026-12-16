@@ -62,24 +62,24 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
     if (query.CommittedStatus() == COMMITTED_NOTHING)
     {
         distance = s_Horizon;
-        if (direction.y <= 0)
-            return 0;
-        return Tint.rgb * (Tint.w * (.25 + .5 * direction.y));
+        return skyRadiance(direction);
     }
 
     distance = query.CommittedRayT();
-    if (query.CommittedRayT() > Filter.z)
-        return 0;
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
     float3 normal, albedo;
     material(unit, primitive, direction, normal, albedo);
+    // A distant surface still blocks the sky. Keep its diffuse response
+    // without launching secondary visibility queries outside bounce reach.
+    if (distance > Filter.z)
+        return albedo * albedo * Ambient.rgb;
     const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
     float3 incident = Ambient.rgb + indirectLights(hit, normal, seed);
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
         incident += Tint.rgb * (cosine * Tint.w);
-    return albedo * min(incident, 3);
+    return (albedo * albedo) * min(incident, 3);
 }
 
 // A negative radius denotes a radiance change at a steady flame. Refresh
@@ -166,7 +166,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
             if (visible(start + t * direction, Sun.xyz, s_Horizon))
                 exposure += 1;
         }
-        result += Tint.rgb * (Tint.w * phaseFunction(dot(direction, Sun.xyz)) * scatter * exposure / count);
+        result += Tint.rgb * (3.14159265 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * scatter * exposure / count);
     }
 
     // Use the same source shape, angular distribution, attenuation and
@@ -199,7 +199,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
                 float3 axis;
                 float radius;
                 const float radiance = falloff(start + direction * t, source, axis, radius);
-                const float weight = radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
+                const float weight = 3.14159265 * radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
                 energy += weight;
                 moment += t * weight;
             }

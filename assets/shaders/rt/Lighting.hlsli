@@ -21,7 +21,7 @@ cbuffer Illumination : register(b2)
     float4 WindLow;
     float4 WindHigh;
     uint4 Counts;
-    float4 Ambient; // RGB for traced surfaces and luminance for multiplicative blending
+    float4 Ambient; // RGB diffuse irradiance divided by pi
 };
 
 #ifdef VOLUME
@@ -58,4 +58,19 @@ float3 unpackNormal(float2 xy)
 float brightness(float3 rgb)
 {
     return dot(rgb, float3(.2126, .7152, .0722));
+}
+
+// The title stores colour textures in display space. Approximate its transfer
+// with gamma two. The equivalent display-space gain for linear irradiance E
+// is sqrt(E), independent of albedo. The blend computes 2 * src * dst.
+float4 diffuseGain(float3 irradiance)
+{
+    return float4(.5 * sqrt(clamp(irradiance, 0., 4.)), 1);
+}
+
+// Overcast sky distribution. Its cosine-weighted integral over the upper
+// hemisphere divided by pi is Ambient. The solar disk is sampled separately.
+float3 skyRadiance(float3 direction)
+{
+    return direction.y > 0 ? Ambient.rgb * ((3. / 7.) * (1 + 2 * direction.y)) : 0;
 }

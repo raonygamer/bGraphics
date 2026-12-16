@@ -114,7 +114,9 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
         weight *= pow(alignment, source.colour.w);
     }
     weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
-    weight /= max(.1, dot(source.shape.xyz, float3(1, distance, squared)));
+    const float radius = source.cone.w <= -1 ? source.colour.w : 0;
+    const float radiusSquared = max(squared, radius * radius);
+    weight /= max(.01, dot(source.shape.xyz, float3(1, distance, radiusSquared)));
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 

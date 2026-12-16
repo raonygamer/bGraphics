@@ -71,7 +71,7 @@ uint2 intersection(float3 origin, float3 direction)
 
 float3 radiance(float3 origin, float3 direction, uint2 sample)
 {
-    const float3 sky = Tint.rgb * Tint.w * (.15 + .45 * saturate(direction.y));
+    const float3 sky = sqrt(skyRadiance(direction));
     if (sample.x == 0)
         return sky;
 
@@ -88,7 +88,7 @@ float3 radiance(float3 origin, float3 direction, uint2 sample)
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
         light += Tint.rgb * (cosine * Tint.w);
-    const float3 colour = saturate(albedo * light);
+    const float3 colour = saturate(albedo * sqrt(light));
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
 

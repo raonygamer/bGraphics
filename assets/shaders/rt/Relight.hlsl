@@ -104,13 +104,16 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         return float4(lighting, 1);
     if (Options.x == s_Sunlight)
         return float4(Tint.rgb * (incident / max(weight, .375)), 1);
-    // Add diffuse radiance independently of the already shaded colour in the UNORM target.
-    // The blend multiplies destination albedo by alpha, then adds the
-    // same local and indirect radiance used by the remaining game draws.
-    // Two-sided blades scatter over both faces. A lone sample is
-    // evidence of incident light, even at the fringe of a clump.
-    const float diffuse = Ambient.w + (grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375));
-    return float4(.21 * lighting / (1 + .65 * lighting), albedo ? diffuse : visibility);
+    // Unmodified game draws already carry their own ambient and direct
+    // shading. Only the replacement materials expose the original albedo.
+    if (!albedo)
+        return diffuseGain(visibility * visibility + lighting);
+    // Each side of a two-sided blade scatters half the intercepted flux.
+    const float sun = grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375);
+    // A cosine-weighted bounce already includes diffuse skylight. Use the
+    // sky integral as a fallback outside the range and support of that trace.
+    const float coverage = Trace.y ? saturate(weight / .375) * (1 - smoothstep(80, 140, z)) : 0;
+    return diffuseGain(Ambient.rgb * (1 - coverage) + lighting + Tint.rgb * sun);
 #endif
 }
 

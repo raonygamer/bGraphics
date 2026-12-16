@@ -31,5 +31,5 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         if (cosine > 0 && visible(origin, Sun.xyz, s_Horizon))
             incident = Tint.w * cosine;
     }
-    return float4(.21 * light / (1 + .65 * light), Ambient.w + incident);
+    return diffuseGain(Ambient.rgb + light + Tint.rgb * incident);
 }

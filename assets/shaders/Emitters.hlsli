@@ -52,6 +52,14 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
             source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
             source.colour.w = 1;
         }
+#ifdef LIGHTING
+        // The tree contains inferred and edited fixtures. Convert intensity
+        // to irradiance divided by pi using inverse square falloff. Range
+        // limits the query independently of power. Live lights carry their
+        // own attenuation coefficients in the title's diffuse units.
+        if (cursor <= Options.w)
+            source.shape.xyz = float3(0, 0, 3.14159265);
+#endif
         return true;
     }
     return false;
