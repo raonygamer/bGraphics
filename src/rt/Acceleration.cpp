@@ -301,6 +301,27 @@ namespace graphics::rt
         Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, count, temporary, layout != 0, true);
     }
 
+    void World::Place(VkCommandBuffer commands, const std::shared_ptr<const scene::PropSet>& parts, std::deque<gpu::Buffer>& scratch)
+    {
+        if (parts == Parts)
+            return;
+        Placements.clear();
+        if (parts)
+        {
+            Placements.reserve(parts->Parts.size());
+            auto remaining = std::span(parts->Parts);
+            for (unsigned i = 0; i < Units.size(); ++i)
+            {
+                const auto end = std::ranges::upper_bound(remaining, i, {}, &scene::RigidPart::Slot);
+                if (Units[i] && end != remaining.begin())
+                    Units[i]->Models.Append(commands, { remaining.begin(), end }, scratch, Placements);
+                remaining = remaining.subspan(end - remaining.begin());
+            }
+        }
+        Parts = parts;
+        ++Pose;
+    }
+
     std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass, VkDeviceAddress glass) const
     {
         std::uint32_t count = 0;

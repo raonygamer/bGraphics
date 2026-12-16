@@ -1,0 +1,40 @@
+#pragma once
+
+#include <graphics/black/UnitGeometry.hpp>
+#include <graphics/scene/PropSet.hpp>
+#include <unordered_map>
+
+namespace bjit::guest
+{
+    class Machine;
+}
+
+namespace black
+{
+    struct UnitSlot;
+}
+
+namespace graphics::scene
+{
+    /// Title-thread dictionary of immutable model parts and their live placements.
+    class PropTable
+    {
+    public:
+        /// @param slot Index of a released streaming slot.
+        void Release(unsigned slot);
+
+        /// @param machine Owner of the guest vertex and index streams.
+        /// @param slot Resident unit with active placement pools.
+        /// @param index Streaming slot in the world.
+        void Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index);
+
+        /// @param previous Most recently published pose.
+        /// @return Immutable placement set shared until an object changes.
+        std::shared_ptr<const PropSet> Publish(const std::shared_ptr<const PropSet>& previous);
+
+    private:
+        using Dictionary = std::unordered_map<std::uint32_t, std::shared_ptr<const PropMesh>>; ///< One mesh per batch address.
+        std::array<Dictionary, 2> shapes;                                                      ///< Released independently when a unit streams out.
+        std::vector<RigidPart> parts;                                                          ///< Work space reused across observations.
+    };
+}

@@ -80,6 +80,18 @@ namespace black
         float Distance;                 ///< Visibility range.
     };
 
+    /// The model dictionary uses eight-byte shader records, even for the final part.
+    /// Unlike the zone format there is no following lightmap or diffuse pointer.
+    struct ModelMaterial
+    {
+        std::uint8_t Class;            ///< Shader family.
+        std::uint8_t Flags;            ///< Opacity and blending flags shared with zone draws.
+        Padding<2> Unknown2;           ///< Material metadata.
+        GPointer<UnitTexture> Texture; ///< Surface or cutout.
+    };
+
+    static_assert(sizeof(ModelMaterial) == 8 && offsetof(ModelMaterial, Texture) == 4);
+
     /// @note Model batches share the last 28 bytes of a zone batch.
     struct ModelBatch
     {
@@ -128,6 +140,9 @@ namespace black
         GPointer<Matrix> Frames;                        ///< Bind poses.
         GPointer<std::int32_t> Parents;                 ///< Parent indices, with -1 at a root.
         std::uint32_t FrameCount;                       ///< Number of joint matrices.
+        Padding<8> Unknown60;                           ///< Component metadata.
+        std::uint8_t StateCount;                        ///< Number of damage states.
+        std::uint8_t ComponentCount;                    ///< Number of component records.
     };
 
     /// @note USA 0x1D1020 reads the live component before testing its bounds.
@@ -138,6 +153,18 @@ namespace black
         Padding<4> Unknown8; ///< State flags.
     };
 
+    /// @note USA 0x1CA5DC tests the model enable flag before the frustum test.
+    ///       The signed state at 0x1CA5EC selects the part mask read at 0x1CA6E8.
+    struct CompactModel
+    {
+        Padding<0x70> Unknown0;            ///< Spatial registration.
+        UnitModel::Matrix Root;            ///< World pose supplied to the renderer at 0x1CA798.
+        Padding<0x13D - 0xB0> UnknownB0;   ///< Physics and model bindings.
+        std::uint8_t Enabled;              ///< Whether the object has a visible representation.
+        Padding<0x1A4 - 0x13E> Unknown13E; ///< Simulation data.
+        std::int32_t State;                ///< Current damage state, negative when absent.
+    };
+
     /// Live render state within a resident compound prop.
     /// @note USA 0x1D106A selects a joint or the alternate root at +0x140.
     ///        The draw mask at +0x180 excludes individual offscreen parts.
@@ -145,7 +172,9 @@ namespace black
     {
         Padding<0x70> Unknown0;                       ///< Spatial registration.
         UnitModel::Matrix Root;                       ///< Current world transform.
-        Padding<0x140 - 0xB0> UnknownB0;              ///< Physics and model bindings.
+        Padding<0x13D - 0xB0> UnknownB0;              ///< Physics and model bindings.
+        std::uint8_t Enabled;                         ///< Model enable flag read at 0x1D0F8C.
+        Padding<2> Unknown13E;                        ///< Other model flags.
         UnitModel::Matrix Body;                       ///< Alternate transform for physical bodies.
         Padding<0x19C - 0x180> Unknown180;            ///< Draw mask and local pose.
         GPointer<const UnitModel::Matrix> Transforms; ///< World pose of each joint.
@@ -156,7 +185,10 @@ namespace black
         std::uint8_t Count;                           ///< Number of live component records.
     };
 
+    static_assert(offsetof(UnitModel, StateCount) == 0x68 && offsetof(UnitModel, ComponentCount) == 0x69);
     static_assert(sizeof(ModelState) == 0xD0 && offsetof(UnitModel, States) == 0x48 && sizeof(PropComponent) == 12);
+    static_assert(offsetof(CompactModel, Enabled) == 0x13D && offsetof(CompactModel, State) == 0x1A4);
+    static_assert(offsetof(CompoundModel, Enabled) == 0x13D);
     static_assert(offsetof(CompoundModel, Transforms) == 0x19C && offsetof(CompoundModel, Count) == 0x1F5);
 
     /// Relocated model bundle in a unit.

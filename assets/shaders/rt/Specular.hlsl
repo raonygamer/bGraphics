@@ -316,7 +316,7 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     const uint unit = record.w >> 29;
-    const uint code = unit < 2 ? (record.w << 1) | unit : (unit == 2 || unit == 5 ? 0xfffffu : 0xffffeu);
+    const uint code = unit < 2 ? (record.w << 1) | unit : (unit == 2 || unit == 5 || unit == 7 ? 0xfffffu : 0xffffeu);
     // The 16 possible exponents between .002 and 120 m leave 16 mantissa
     // bits. Zero is outside the valid interval and identifies sky.
     const uint bits = record.z & 0x7fffffffu;

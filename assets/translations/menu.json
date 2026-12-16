@@ -112,7 +112,7 @@
     "bgraphics/quality/help": "Sets how closely the renderer samples surfaces and shafts. Higher presets also increase automatic AO quality and GPU cost.",
     "bgraphics/rt_ambient_occlusion": "AMBIENT OCCLUSION",
     "bgraphics/rt_ambient_occlusion/help": "Traces short rays around each surface to darken corners, seams and contact points. It can detect obstacles outside the view.",
-    "bgraphics/debug_view/help": "Geometry shows what rays can hit. Alignment compares those hits with the drawn scene. AO views show visibility, reuse and ray cost.",
+    "bgraphics/debug_view/help": "Geometry marks resident props in purple and moving draws in orange. Compare raw and filtered shadows, local lights, indirect light and scattering.",
     "bgraphics/occlusion_strength/help": "Changes how dark contact shadows appear. Reduce it if creases look black without changing how far rays travel.",
     "bgraphics/occlusion_radius/help": "Sets how far AO rays travel. Short rays emphasise small gaps. Longer rays let larger, more distant objects darken a surface.",
     "bgraphics/trace_mode/help": "Cached reuses stable lighting. Full retraces visibility each frame. Level limits AO to static scenery and leaves moving objects out.",

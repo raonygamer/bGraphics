@@ -259,7 +259,7 @@ namespace graphics::rt
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
         if (resample && (!probes || surface->Probes.Handle))
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, cells);
-        prepare(air, AirSteps[options.Quality], unsigned(parameters.Air[1] > 0), parameters.Volume, cache);
+        prepare(air, AirSteps[options.Quality], unsigned((parameters.Air[1] > 0 && options.View == Debug::Off) || options.View == Debug::Scattering), parameters.Volume, cache);
         const bool specular = options.Reflects() && !options.DeferredReflections && mask && pass.Colour.View;
         // The cache encodes distances from .002 through 120 m and reserves
         // the final two material codes for cutouts and transient instances.
@@ -414,7 +414,7 @@ namespace graphics::rt
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
-                pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
+                pass.Draw(programs.Get(apply, pass, options.View >= Debug::RawShadows), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
             }
             if (history)
                 t.Index ^= 1;

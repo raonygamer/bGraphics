@@ -271,7 +271,7 @@ namespace graphics::scene
         return SamePose(Rows, rows);
     }
 
-    void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked, std::span<const RigidPart> parts)
+    void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked)
     {
         auto& previous = masked ? leaves : opaque;
         // Keep one stable order even if only a subset of the parts was drawn.
@@ -281,25 +281,10 @@ namespace graphics::scene
             {
                 if (instance.Foreground || instance.Geometry->GroundDetail || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
                     continue;
-                const auto rows = WorldRows(instance.Transform, camera);
-                if (instance.Geometry->Kind == Animation::Rigid && std::ranges::any_of(parts, [&](const RigidPart& part)
-                {
-                    return instance.Count == part.Shape->Indices.size() && SamePose(rows, part.Rows) && instance.Geometry->Indices == part.Shape->Indices && instance.Geometry->Vertices == part.Shape->Vertices;
-                }))
+                if (!masked && Props && instance.Geometry->Kind == Animation::Rigid && Props->Contains(instance.Stream))
                     continue;
-                if (!accept(instance, rows))
+                if (!accept(instance, WorldRows(instance.Transform, camera)))
                     return false;
-            }
-            if (!parts.empty())
-            {
-                Instance rigid = {};
-                for (const auto& part : parts)
-                {
-                    rigid.Geometry = part.Shape;
-                    rigid.Count = static_cast<std::uint32_t>(part.Shape->Indices.size());
-                    if (!accept(rigid, part.Rows))
-                        return false;
-                }
             }
             return true;
         };
@@ -387,7 +372,44 @@ namespace graphics::scene
         offsets.clear();
     }
 
-    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius, std::span<const RigidPart> parts)
+    void Actors::UpdateProps(const std::shared_ptr<const PropSet>& parts, float radius)
+    {
+        if (Props == parts)
+            return;
+        const auto previous = Props ? std::span(Props->Parts) : std::span<const RigidPart>();
+        const auto currentParts = parts ? std::span(parts->Parts) : std::span<const RigidPart>();
+        const auto invalidate = [&](const RigidPart& part)
+        {
+            Point low, high;
+            part.Bounds(low, high);
+            Include(low, high);
+            if (radius > 0)
+                Exclude(Moving, low, high, radius);
+        };
+        // Retained instances participate in the cached scene. Only invalidate
+        // the old and new extents of a part that actually changed in the game.
+        std::size_t before = 0, after = 0;
+        while (before < previous.size() || after < currentParts.size())
+        {
+            if (after == currentParts.size() || (before < previous.size() && previous[before].ID < currentParts[after].ID))
+                invalidate(previous[before++]);
+            else if (before == previous.size() || previous[before].ID > currentParts[after].ID)
+                invalidate(currentParts[after++]);
+            else
+            {
+                if (previous[before] != currentParts[after])
+                {
+                    invalidate(previous[before]);
+                    invalidate(currentParts[after]);
+                }
+                ++before;
+                ++after;
+            }
+        }
+        Props = parts;
+    }
+
+    void Actors::Assemble(std::span<const Instance> instances, const Camera& camera, float radius, const std::shared_ptr<const PropSet>& parts)
     {
         Changed = false;
         if (radius > 0)
@@ -395,7 +417,8 @@ namespace graphics::scene
             Nearby.fill(0);
             Moving.fill(0);
         }
-        AssembleBatch(instances, camera, radius, false, parts);
+        UpdateProps(parts, radius);
+        AssembleBatch(instances, camera, radius, false);
         if (radius > 0)
         {
             const auto last = Sway;

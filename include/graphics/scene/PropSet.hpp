@@ -1,0 +1,69 @@
+#pragma once
+
+#include <graphics/scene/Camera.hpp>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace graphics::scene
+{
+    /// Immutable local-space triangles from one part of a resident unit model.
+    struct PropMesh
+    {
+        using Point = std::array<float, 3>; ///< Model-space coordinates in metres.
+        std::uint32_t Stream = 0;           ///< Physical start of the position stream.
+        std::vector<Point> Positions;       ///< Shared by all placements of the part.
+        std::vector<std::uint32_t> Indices; ///< Non-degenerate triangle list.
+        Point Centre = {};                  ///< Centre of the local bounding box.
+        Point Half = {};                    ///< Half extents of the local bounding box.
+
+        /// @param indices One independent indexed draw.
+        /// @param strip Whether successive triangles share two vertices.
+        void Append(std::span<const std::uint16_t> indices, bool strip);
+
+        /// @param vertices Packed vertices covering the smallest referenced index range.
+        /// @param stride Byte distance between successive positions.
+        /// @return Whether positions and indices were validated and rebased.
+        bool Decode(std::span<const std::byte> vertices, unsigned stride);
+    };
+
+    /// One current placement of a part, independent of the raster draw list.
+    struct RigidPart
+    {
+        std::shared_ptr<const PropMesh> Shape; ///< Shared geometry from the resident dictionary.
+        Camera::Matrix Rows;                   ///< Three model-to-world dot products.
+        std::uint32_t ID;                      ///< Slot, pool, object index and part number, in that order.
+
+        /// @return Index of the owning streaming slot.
+        unsigned Slot() const noexcept
+        {
+            return ID >> 31;
+        }
+
+        /// @param transform Title's row-vector transformation in world space.
+        /// @return Whether the transform is finite and invertible.
+        bool SetPose(const Camera::Matrix& transform) noexcept;
+
+        /// @param low Minimum of the transformed bounding box.
+        /// @param high Maximum of the transformed bounding box.
+        void Bounds(PropMesh::Point& low, PropMesh::Point& high) const noexcept;
+
+        /// @param other Part in another snapshot.
+        /// @return Whether the same placement still occupies the same space.
+        bool operator==(const RigidPart& other) const = default;
+    };
+
+    /// A pose snapshot published only on placement, damage or motion changes.
+    struct PropSet
+    {
+        std::vector<RigidPart> Parts;       ///< Live instances ordered by ID.
+        std::vector<std::uint32_t> Streams; ///< Sorted, unique sources already represented in Parts.
+
+        /// @param parts Live model parts in pool order.
+        explicit PropSet(std::span<const RigidPart> parts);
+
+        /// @param stream Physical vertex array address.
+        /// @return Whether the draw is already represented by a live model.
+        bool Contains(std::uint32_t stream) const noexcept;
+    };
+}

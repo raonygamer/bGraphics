@@ -78,20 +78,17 @@ namespace graphics::scene
         /// @param effect Effect in any of the three live lists.
         /// @param lights Destination shared by raster and ray lighting.
         /// @param time Simulation clock shared by all emitters.
-        /// @return Whether the effect lights its parent object.
-        bool CaptureEffect(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
+        void CaptureEffect(const black::ParticleEffect& effect, raster::LightSet& lights, float time)
         {
-            if (!effect.Definition)
-                return false;
-            return lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time, foundry::GPointer<const black::ParticleEffect>::Of(&effect).GetAddress());
+            if (effect.Definition)
+                lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time, foundry::GPointer<const black::ParticleEffect>::Of(&effect).GetAddress());
         }
 
         /// Collect world emitters before the title clips or rotates their individual sprites.
         /// @param system Current title effect pools.
         /// @param lights Destination for the frame, with no borrowed effect data.
         /// @param time Simulation clock shared by all emitters.
-        /// @param attachments World pivots before applying the light height.
-        void CaptureEffects(const black::ParticleSystem& system, raster::LightSet& lights, float time, std::vector<Camera::Vector>& attachments)
+        void CaptureEffects(const black::ParticleSystem& system, raster::LightSet& lights, float time)
         {
             if (system.Playing && system.PlayingCount <= system.Capacity && system.Capacity <= system.Transient.size())
                 for (unsigned i = 0; i < system.PlayingCount; ++i)
@@ -107,8 +104,8 @@ namespace graphics::scene
                 for (unsigned i = 0; i < system.Count; ++i)
                 {
                     const auto slot = system.Active[i];
-                    if (slot < system.Attached.size() && CaptureEffect(system.Attached[slot], lights, time))
-                        attachments.push_back(system.Attached[slot].Position);
+                    if (slot < system.Attached.size())
+                        CaptureEffect(system.Attached[slot], lights, time);
                 }
             for (const auto& unit : system.Units)
                 if (unit.Instances)
@@ -196,10 +193,9 @@ namespace graphics::scene
                     if (shading.CollectLights())
                     {
                         enabled.BeginEffects(world->Level, world->Timer.Time);
-                        attachments.clear();
                         collecting = true;
                         if (particles && *particles)
-                            CaptureEffects(**particles, enabled, world->Timer.Time, attachments);
+                            CaptureEffects(**particles, enabled, world->Timer.Time);
                         enabled.EndEffects();
                     }
                     const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
@@ -405,8 +401,7 @@ namespace graphics::scene
         if (levelFrame == frame)
             return level.Get();
         const bool rays = requested.Active() && Available();
-        const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
-        level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires, worldCamera ? worldCamera->ViewToWorld[3] : Camera::Vector{});
+        level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), worldCamera ? worldCamera->ViewToWorld[3] : Camera::Vector{});
         levelFrame = frame;
         return level.Get();
     }

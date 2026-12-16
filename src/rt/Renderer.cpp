@@ -195,7 +195,8 @@ namespace graphics::rt
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
         if (options.Tracing != Mode::Cached)
             cacheFailed = false;
-        bool cached = mask && options.View != Debug::Reflections && options.DenoiseAO() && options.View != Debug::Geometry && options.View != Debug::Alignment && options.Tracing == Mode::Cached && !cacheFailed;
+        const bool inspect = options.View >= Debug::RawShadows;
+        bool cached = mask && options.DenoiseAO() && options.Tracing == Mode::Cached && !cacheFailed;
         if (options.NeedsActors())
         {
             auto original = camera;
@@ -205,7 +206,8 @@ namespace graphics::rt
                 panes.clear();
             actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);
             instances.clear();
-            if (!actors.Indices.empty() || !actors.Plants.Indices.empty() || !panes.empty())
+            world->Place(pass.Commands, data.Casters, frame.Scratch);
+            if (!actors.Indices.empty() || !actors.Plants.Indices.empty() || !panes.empty() || !world->Placements.empty())
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
@@ -278,9 +280,16 @@ namespace graphics::rt
             lighting.ShareRays = share;
             if (options.View == Debug::Reflections)
                 lighting.Shadows = lighting.Indirect = lighting.Volume = false;
-            bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
-            if (options.View == Debug::Reflections)
+            if (inspect)
             {
+                lighting.Shadows = options.View <= Debug::Direct;
+                lighting.Indirect = options.View == Debug::Indirect;
+            }
+            bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
+            if (options.View == Debug::Reflections || inspect)
+            {
+                if (options.View == Debug::Scattering)
+                    DrawAir(pass, frame, mask);
                 targets.reset();
                 return;
             }

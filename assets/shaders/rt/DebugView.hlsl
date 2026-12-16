@@ -17,6 +17,8 @@ float4 vertex(uint id : SV_VertexID) : SV_Position
 
 float4 shadeGeometry(RayDesc ray, uint unit, uint primitive)
 {
+    if (unit == 7)
+        return float4(.65, .28, .95, 1); // persistent rigid placement
     if (unit == 2)
         return float4(1, .5, .24, 1);
     if (unit > 2)

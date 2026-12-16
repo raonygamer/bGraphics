@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.5 LANGUAGES C CXX)
+project(bGraphics VERSION 0.26.6 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -23,6 +23,7 @@ add_library(graphics STATIC
     src/scene/Emitter.cpp
     src/scene/Poses.cpp
     src/scene/Actors.cpp
+    src/scene/PropSet.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
@@ -64,6 +65,8 @@ add_library(bGraphics SHARED
     src/fsr/History.cpp
     src/scene/Mesh.cpp
     src/scene/Level.cpp
+    src/scene/PropTable.cpp
+    src/rt/ModelLibrary.cpp
     src/scene/LightEditor.cpp
     src/Settings.cpp
     src/antialiasing/SMAA.cpp

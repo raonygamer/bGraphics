@@ -6,6 +6,13 @@ Texture2D<float4> Light : register(t5);
 Texture2D<uint> Stencil : register(t4);
 #endif
 
+// The diagnostic modes consume the same buffers as the final composite.
+static const uint s_RawShadows = 10;
+static const uint s_Shadows = 11;
+static const uint s_Local = 12;
+static const uint s_Indirect = 13;
+static const uint s_Scattering = 14;
+
 #ifndef VOLUME
 #include "Silhouette.hlsli"
 #endif
@@ -66,9 +73,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float d = (depth - z) / (.01 + .007 * z);
         const float shadow = depth > 0 ? max(w, kernel.x * kernel.y / (1 + d * d)) : 0;
         // With filtering off the raw range is zero for a clear ray.
-        const float blocked = Sun.w > 0 ? sample.w : float((Trace.y ? sample.w : guide.z) > 0);
+        const float rangeToBlocker = Trace.y ? sample.w : guide.z;
+        const float blocked = Sun.w > 0 ? sample.w : (rangeToBlocker > 0 ? 1 : -rangeToBlocker);
         const float loss = Trace.x ? blocked * Tint.w * (1 - smoothstep(80, 140, depth)) : 0;
-        sum.w += shadow * (1 - .68 * loss);
+        sum.w += shadow * (Options.x == s_Shadows ? 1 - blocked : 1 - .68 * loss);
         shadowWeight += shadow;
         // Unlit albedo receives the visible fraction of direct sunlight.
         if (albedo && Trace.x)
@@ -83,12 +91,16 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // The destination contains the surface radiance. Apply Beer-Lambert
     // transmittance once at the full-resolution endpoint of the same ray.
     const float transmission = exp(-Air.y * z * length(viewRay(pixel)));
-    return float4(sum.rgb / max(weight, 1e-12), transmission);
+    return float4(sum.rgb / max(weight, 1e-12), Options.x == s_Scattering ? 0 : transmission);
 #else
     // A surface on one side of a silhouette may have just half the
     // reconstruction footprint. Keep its radiance until support runs out.
     const float3 lighting = sum.rgb / max(weight, .375);
     const float visibility = 1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
+    if (Options.x == s_Shadows)
+        return float4(visibility.xxx, 1);
+    if (Options.x == s_Local || Options.x == s_Indirect)
+        return float4(lighting, 1);
     // Add diffuse radiance independently of the already shaded colour in the UNORM target.
     // The blend multiplies destination albedo by alpha, then adds the
     // same local and indirect radiance used by the remaining game draws.
@@ -127,7 +139,18 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     return resolveLight(position.xy, min(100, isSky(stored) ? 100 : viewDepth(stored)), false, false);
 #else
     if (isSky(stored))
+    {
+        if (Options.x >= s_RawShadows)
+            return float4(0, 0, 0, 1);
         discard;
+    }
+    if (Options.x == s_RawShadows)
+    {
+        const int2 cell = int2(position.xy) / Grid.z;
+        const float4 guide = Guide.Load(int3(cell, 0));
+        const float clear = guide.w <= 0 || guide.z > 0 ? 0 : 1 + guide.z;
+        return float4(clear.xxx, 1);
+    }
     const float z = viewDepth(stored);
     const float4 light = resolveLight(position.xy, z, albedo, grass);
 #ifndef MULTISAMPLED

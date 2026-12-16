@@ -7,7 +7,7 @@ namespace graphics::rt
     enum class Debug : std::uint32_t
     {
         Off,         ///< Darken the original picture.
-        Geometry,    ///< Trace the static scene with one tint per unit.
+        Geometry,    ///< Trace the scene with one tint per geometry source.
         Alignment,   ///< Compare raster depth against the closest ray hit.
         Occlusion,   ///< Show the filtered visibility.
         Reflections, ///< Show reflected radiance on traced surfaces.
@@ -15,7 +15,12 @@ namespace graphics::rt
         Candidates,  ///< Cutout tests in AO traversal.
         Reuse,       ///< Fraction of the visibility estimate supplied by the cache.
         Rejection,   ///< Decision made when reprojecting ambient visibility.
-        Rays         ///< AO queries issued per signal texel.
+        Rays,        ///< AO queries issued per signal texel.
+        RawShadows,  ///< Unfiltered directional visibility on the actual ray grid.
+        Shadows,     ///< Reconstructed directional visibility on the receiver.
+        Direct,      ///< Local light irradiance with occlusion.
+        Indirect,    ///< Diffuse bounce radiance.
+        Scattering   ///< Radiance added by the participating medium.
     };
 
     /// Reuse policy for world lighting and ambient visibility.
@@ -64,7 +69,7 @@ namespace graphics::rt
         /// @return Whether to instrument the ambient visibility pass.
         bool Heatmap() const noexcept
         {
-            return Enabled && Occlusion && View >= Debug::Traversal && (View != Debug::Rejection || DenoiseAO());
+            return Enabled && Occlusion && View >= Debug::Traversal && View <= Debug::Rays && (View != Debug::Rejection || DenoiseAO());
         }
 
         /// @return Whether the scene snapshot and specular rays are needed.
@@ -76,19 +81,33 @@ namespace graphics::rt
         /// @return Whether visibility needs temporal and spatial passes.
         bool DenoiseAO() const noexcept
         {
-            return Enabled && Occlusion && SVGF && FilterAO;
+            return Enabled && Occlusion && SVGF && FilterAO && (View == Debug::Off || View == Debug::Occlusion || (View >= Debug::Traversal && View <= Debug::Rays));
         }
 
         /// @return Whether to separate direct light from filtered diffuse illumination.
         bool DenoiseGI() const noexcept
         {
-            return Lighting() && Indirect && SVGF && FilterGI;
+            return Enabled && Indirect && SVGF && FilterGI && (View == Debug::Off || View == Debug::Indirect);
         }
 
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept
         {
-            return Reflects() || (Enabled && View == Debug::Off && (Shadows || Indirect || Volume));
+            if (!Enabled)
+                return false;
+            switch (View)
+            {
+            case Debug::RawShadows:
+            case Debug::Shadows:
+            case Debug::Direct:
+                return Shadows;
+            case Debug::Indirect:
+                return Indirect;
+            case Debug::Scattering:
+                return Volume;
+            default:
+                return Reflects() || (View == Debug::Off && (Shadows || Indirect || Volume));
+            }
         }
 
         /// @return Whether drawn models are needed for visibility queries.
@@ -98,13 +117,13 @@ namespace graphics::rt
                 return false;
             if (View == Debug::Alignment || View == Debug::Geometry)
                 return Shadows || Indirect || Reflections || Volume || (Occlusion && Tracing != Mode::Static);
-            return Lighting() || (Occlusion && Tracing != Mode::Static);
+            return Lighting() || (View < Debug::RawShadows && Occlusion && Tracing != Mode::Static);
         }
 
         /// @return Whether any consumer needs the acceleration structure.
         bool Active() const noexcept
         {
-            return Lighting() || (Enabled && (Occlusion || View == Debug::Geometry || View == Debug::Alignment));
+            return Lighting() || (Enabled && View < Debug::RawShadows && (Occlusion || View == Debug::Geometry || View == Debug::Alignment));
         }
     };
 }

@@ -153,6 +153,7 @@ namespace graphics::scene
                     return true;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
+            instance.Stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
             instance.Mask = std::move(mask);
             if (instance.Mask)
             {

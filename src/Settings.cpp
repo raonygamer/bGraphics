@@ -90,7 +90,7 @@ namespace graphics
                 Row::Toggle("rt_enabled", label("bgraphics/ray_tracing", "RAY TRACING")),
                 Row::Choice("rt_quality", label("bgraphics/quality", "QUALITY"), { "LOW", "MEDIUM", "HIGH", "ULTRA" }, 1),
                 Row::Toggle("rt_ambient_occlusion", label("bgraphics/rt_ambient_occlusion", "AMBIENT OCCLUSION"), true),
-                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS", "AO TRAVERSAL", "AO ALPHA TESTS", "AO CACHE HIT", "AO REJECTION", "AO RAYS" }),
+                Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS", "AO TRAVERSAL", "AO ALPHA TESTS", "AO CACHE HIT", "AO REJECTION", "AO RAYS", "RAW SHADOWS", "SHADOWS", "LOCAL LIGHTS", "INDIRECT LIGHT", "SCATTERING" }),
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
                 Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
@@ -211,9 +211,13 @@ namespace graphics
         if (selecting)
             return;
         const auto view = static_cast<rt::Debug>(page.Value(DebugView));
-        if (index == Occlusion && !page.IsEnabled(Occlusion) && (view == rt::Debug::Occlusion || view >= rt::Debug::Traversal))
+        if (index == Occlusion && !page.IsEnabled(Occlusion) && (view == rt::Debug::Occlusion || (view >= rt::Debug::Traversal && view <= rt::Debug::Rays)))
             page.Set(DebugView, 0);
         if ((index == FilterAO || index == SVGF) && !page.IsEnabled(index) && (view == rt::Debug::Rejection || view == rt::Debug::Reuse))
+            page.Set(DebugView, 0);
+        if ((index == RayShadows && !page.IsEnabled(index) && view >= rt::Debug::RawShadows && view <= rt::Debug::Direct) ||
+            (index == Indirect && !page.IsEnabled(index) && view == rt::Debug::Indirect) ||
+            (index == Volumetric && !page.IsEnabled(index) && view == rt::Debug::Scattering))
             page.Set(DebugView, 0);
         if (index == RayReflections && !page.IsEnabled(RayReflections) && page.Value(DebugView) == static_cast<int>(rt::Debug::Reflections))
             page.Set(DebugView, 0);
@@ -350,9 +354,15 @@ namespace graphics
         tracing->Add(std::move(svgf), 60);
         tracing->Add(page.MakeRow(DebugView, [this](std::int32_t current, int direction)
         {
-            constexpr int Count = static_cast<int>(rt::Debug::Rays) + 1;
+            constexpr int Count = static_cast<int>(rt::Debug::Scattering) + 1;
             const auto available = [&](rt::Debug view)
             {
+                if (view >= rt::Debug::RawShadows && view <= rt::Debug::Direct)
+                    return page.IsEnabled(RayShadows);
+                if (view == rt::Debug::Indirect)
+                    return page.IsEnabled(Indirect);
+                if (view == rt::Debug::Scattering)
+                    return page.IsEnabled(Volumetric);
                 if (view == rt::Debug::Reflections)
                     return page.IsEnabled(RayReflections);
                 if (view == rt::Debug::Rejection || view == rt::Debug::Reuse)

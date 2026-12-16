@@ -44,6 +44,7 @@ namespace graphics::rt
 
         std::optional<Glass> glass;      ///< Allocated only when panes are present.
         const RayDevice& owner;          ///< Device owning every allocation.
+        std::uint64_t pose = 0;          ///< Rigid placement generation included in this slot.
         std::uint64_t revision = 0;      ///< Opaque batch built into this completion slot.
         std::uint64_t plantRevision = 0; ///< Cutout batch built into this completion slot.
         std::weak_ptr<World> level;      ///< Streamed structures referenced by the last combined build.

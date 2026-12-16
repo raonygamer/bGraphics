@@ -64,6 +64,7 @@ int main()
     mesh->Vertices.resize(sizeof(vertices));
     std::memcpy(mesh->Vertices.data(), vertices.data(), sizeof(vertices));
     item.Geometry = mesh;
+    item.Stream = 0x4070;
     item.Count = mesh->Indices.size();
 
     Instance model = item;
@@ -119,21 +120,36 @@ int main()
     if (!actors.Changed || !actors.Indices.empty())
         return 14;
 
-    const Camera::Matrix rows = { { { 0, 0, 1, -4 }, { 0, -1, 0, 2 }, { 1, 0, 0, 1 }, {} } };
-    const std::array parts = { RigidPart{ std::make_shared<Skin>(*mesh), rows } };
+    // Two independent strips must not form bridge triangles. The first
+    // referenced vertex need not be zero, even on a tightly packed stream.
+    auto shape = std::make_shared<PropMesh>();
+    shape->Stream = item.Stream;
+    shape->Append(std::array<std::uint16_t, 5>{ 5, 5, 6, 7, 8 }, true);
+    shape->Append(std::array<std::uint16_t, 3>{ 8, 7, 5 }, false);
+    if (!shape->Decode(std::as_bytes(std::span(vertices)), sizeof(Skin::Item)) || shape->Indices != std::vector<std::uint32_t>{ 1, 0, 2, 1, 2, 3, 3, 2, 0 })
+        return 60;
+    const Camera::Matrix transform = { { { 0, 0, 1, 0 }, { 0, -1, 0, 0 }, { 1, 0, 0, 0 }, { -4, 2, 1, 1 } } };
+    RigidPart part = { shape, {}, 3 };
+    if (part.SetPose({}) || !part.SetPose(transform))
+        return 65;
+    const auto parts = std::make_shared<PropSet>(std::span(&part, 1));
     actors.Assemble(props, camera, 1.5f, parts);
-    if (actors.Positions.size() != vertices.size() || actors.Indices.size() != 6)
-        return 31;
+    if (!actors.Changed || !actors.Indices.empty() || !actors.Moving[0] || actors.Minimum != Actors::Point{ -4, 1, 1 } || actors.Maximum != Actors::Point{ -3, 2, 2 })
+        return 61;
     const auto offscreen = actors.Revision;
     actors.Assemble({}, camera, 1.5f, parts);
-    if (actors.Changed || actors.Revision != offscreen || !actors.Nearby[0])
-        return 32;
+    if (actors.Changed || actors.Revision != offscreen || actors.Moving[0] || actors.Props != parts)
+        return 62;
     actors.Assemble(props, camera, 1.5f, parts);
     if (actors.Changed || actors.Revision != offscreen)
-        return 33;
+        return 63;
+    part.Rows[0][3] += 16;
+    actors.Assemble(props, camera, 1.5f, std::make_shared<PropSet>(std::span(&part, 1)));
+    if (!actors.Changed || actors.Minimum[0] != -4 || actors.Maximum[0] != 13 || actors.Revision != offscreen || actors.Props->Parts[0].Shape != shape)
+        return 66;
     actors.Assemble({}, camera, 1.5f);
-    if (!actors.Changed || actors.Revision == offscreen || !actors.Indices.empty())
-        return 34;
+    if (!actors.Changed || actors.Minimum[0] != 12 || actors.Revision != offscreen || actors.Props)
+        return 64;
 
     auto grass = std::make_shared<Skin>();
     grass->Kind = Animation::Grass;
@@ -320,6 +336,18 @@ int main()
         options.Occlusion = false;
         if (options.Heatmap() || options.Active())
             return 40;
+    }
+    using graphics::rt::Debug;
+    for (const auto view : { Debug::RawShadows, Debug::Shadows, Debug::Direct, Debug::Indirect, Debug::Scattering })
+    {
+        options = { .Enabled = true, .View = view, .Tracing = graphics::rt::Mode::Cached, .Shadows = true, .Reflections = true, .Indirect = true, .Volume = true };
+        if (!options.Active() || !options.NeedsActors() || !options.Lighting() || options.Reflects() || options.Heatmap() || options.DenoiseAO() || options.DenoiseGI() != (view == Debug::Indirect))
+            return 67;
+        options.Shadows = view > Debug::Direct;
+        options.Indirect = view != Debug::Indirect;
+        options.Volume = view != Debug::Scattering;
+        if (options.Active() || options.NeedsActors() || options.Lighting())
+            return 68;
     }
     options = { .Enabled = true, .Tracing = graphics::rt::Mode::Cached, .Indirect = true };
     if (!options.DenoiseAO() || !options.DenoiseGI())

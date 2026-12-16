@@ -3,6 +3,7 @@
 #include <array>
 #include <deque>
 #include <graphics/gpu/Resources.hpp>
+#include <graphics/rt/ModelLibrary.hpp>
 #include <graphics/rt/OpacityAtlas.hpp>
 #include <graphics/scene/Level.hpp>
 
@@ -102,7 +103,8 @@ namespace graphics::rt
         /// @param device Renderer device.
         explicit Unit(const RayDevice& device) :
             Triangles(device),
-            Leaves(device)
+            Leaves(device),
+            Models(device)
         {
         }
 
@@ -111,6 +113,7 @@ namespace graphics::rt
         std::uint32_t IndexOffset = 0;           ///< First index in bytes from the start of Data.
         Acceleration Triangles;                  ///< Opaque triangle acceleration.
         Foliage Leaves;                          ///< Material cutouts.
+        ModelLibrary Models;                     ///< Shared local geometry of the unit's model dictionary.
     };
 
     /// World-space instances retained independently of the guest's streaming buffers.
@@ -130,14 +133,22 @@ namespace graphics::rt
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
         using Entries = std::array<VkAccelerationStructureInstanceKHR, 7>; ///< Two units and actors with optional cutouts, plus transparent panes.
 
+        /// @param commands Current drawing queue recording.
+        /// @param parts Ordered placement snapshot of both units.
+        /// @param scratch Temporary build inputs for newly seen parts.
+        void Place(VkCommandBuffer commands, const std::shared_ptr<const scene::PropSet>& parts, std::deque<gpu::Buffer>& scratch);
+
         /// @param instances Instance table for the combined scene.
         /// @param grass Address of wind-displaced cutouts or zero.
         /// @param actors Address of this frame's opaque models or zero.
         /// @param glass Address of the live pane triangles or zero.
         /// @return Number of instances written.
         std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0, VkDeviceAddress glass = 0) const;
-        std::uint64_t Revision = 0;                 ///< Unit membership used for this build.
-        std::array<std::shared_ptr<Unit>, 2> Units; ///< Geometry in instance ID order.
-        Acceleration Scene;                         ///< Top-level structure referencing the live units.
+        std::uint64_t Revision = 0;                                 ///< Unit membership used for this build.
+        std::uint64_t Pose = 0;                                     ///< Placement generation used by the combined structures.
+        std::shared_ptr<const scene::PropSet> Parts;                ///< Last published poses.
+        std::vector<VkAccelerationStructureInstanceKHR> Placements; ///< Rigid transforms shared by the completion slots.
+        std::array<std::shared_ptr<Unit>, 2> Units;                 ///< Geometry in instance ID order.
+        Acceleration Scene;                                         ///< Top-level structure referencing the live units.
     };
 }

@@ -167,7 +167,6 @@ namespace graphics::scene
         raster::LightSet resolvedLights;                                             ///< Same light snapshot for both boundaries of a recorded frame.
         std::uint64_t resolvedFrame = UINT64_MAX;                                    ///< Recording frame owning the resolved lights.
         raster::LightSet enabled;                                                    ///< Active lights before the first-person pass.
-        std::vector<Camera::Vector> attachments;                                     ///< World pivots of attached fires and explosions.
         raster::Options shading;                                                     ///< Current raster settings.
         std::unique_ptr<raster::Bloom> bloom;                                        ///< Optical filter allocated only on demand.
         std::uint64_t bloomed = UINT64_MAX;                                          ///< Last use of the optical filter.

@@ -155,11 +155,11 @@ namespace graphics::scene
                 {
                     const auto& part = parts[i];
                     const auto& stream = streams[i];
-                    if (part.Frame != 255 || part.Material < 0 || unsigned(part.Material) + sizeof(black::UnitMaterial) > model.MaterialBytes || stream.Stride != 24)
+                    if (part.Frame != 255 || part.Material < 0 || unsigned(part.Material) + sizeof(black::ModelMaterial) > model.MaterialBytes || stream.Stride != 24)
                         continue;
-                    black::UnitMaterial material = {};
+                    black::ModelMaterial material = {};
                     black::UnitTexture texture = {};
-                    if (!Read((model.Materials + part.Material).As<black::UnitMaterial>(), material) || (material.Class != 0 && material.Class != 2) || !Read(material.Texture, texture))
+                    if (!Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) || (material.Class != 0 && material.Class != 2) || !Read(material.Texture, texture))
                         continue;
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
                     const bool tubes = name == "LobbyStripLight" && fitting.Lights.size() == 1 && fitting.Lights.front().Axis != Fixture::Point{};

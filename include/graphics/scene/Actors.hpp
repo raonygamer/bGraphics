@@ -2,6 +2,7 @@
 
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/Poses.hpp>
+#include <graphics/scene/PropSet.hpp>
 
 namespace graphics::scene
 {
@@ -13,6 +14,7 @@ namespace graphics::scene
         std::vector<Point> Positions;                    ///< Skinned and rigid positions shared by triangles.
         std::vector<std::uint32_t> Indices;              ///< Non-degenerate strip triangles.
         Canopy Plants;                                   ///< Masked geometry in the current world pose.
+        std::shared_ptr<const PropSet> Props;            ///< Resident rigid instances used by the combined structure.
         Point Minimum = {};                              ///< Lower extent of changed solids.
         Point Maximum = {};                              ///< Upper extent of changed solids.
         Point WindLow = {};                              ///< Minimum vertex of wind-driven geometry.
@@ -30,9 +32,13 @@ namespace graphics::scene
         /// @param camera Unjittered camera used by the vertex programs.
         /// @param radius Trace reach for cache exclusion, or zero for uncached tracing.
         /// @param parts Live opaque parts that can cast shadows outside the view.
-        void Assemble(std::span<const Instance> instances, const Camera& camera, float radius, std::span<const RigidPart> parts = {});
+        void Assemble(std::span<const Instance> instances, const Camera& camera, float radius, const std::shared_ptr<const PropSet>& parts = {});
 
     private:
+        /// @param parts Immutable placements ordered by pool and part.
+        /// @param radius Ambient reach for cache invalidation.
+        void UpdateProps(const std::shared_ptr<const PropSet>& parts, float radius);
+
         /// Visibility and transform of a model on the preceding frame.
         struct Solid
         {
@@ -69,8 +75,7 @@ namespace graphics::scene
         /// @param camera Unjittered world transform.
         /// @param radius Radius of influence for cached visibility.
         /// @param masked Assemble the coverage-tested batch.
-        /// @param parts Authoritative world transforms for the opaque batch.
-        void AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked, std::span<const RigidPart> parts = {});
+        void AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked);
 
         /// @param instance Opaque model or character.
         /// @param rows Model to world affine transform.
