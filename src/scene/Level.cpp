@@ -145,13 +145,13 @@ namespace graphics::scene
         }
     }
 
-    std::uint64_t Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires)
+    void Level::Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires)
     {
         const auto* world = black::World::Get();
         if (!world)
         {
             Clear();
-            return 0;
+            return;
         }
         bool changed = false;
         auto& tools = foundry::GetRuntime().GetMissionTools();
@@ -221,10 +221,9 @@ namespace graphics::scene
             current.LevelID = mission;
             current.Unit = world->Unit;
             current.Casters.swap(casters);
-            published.store(std::make_shared<Geometry>(current));
+            snapshot = std::make_shared<Geometry>(current);
         }
         casters.clear();
-        return current.Revision;
     }
 
     bool Level::IsGradientHidden(std::uint32_t physical, bool shafts, bool illumination) const
@@ -246,6 +245,6 @@ namespace graphics::scene
         current.Casters.clear();
         current.Lights.clear();
         strips.clear();
-        published.store(nullptr);
+        snapshot.reset();
     }
 }

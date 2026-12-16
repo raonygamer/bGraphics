@@ -5,6 +5,7 @@
 #include <graphics/raster/Options.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Camera.hpp>
+#include <graphics/scene/GeometryQueue.hpp>
 #include <graphics/scene/Level.hpp>
 #include <graphics/scene/Poses.hpp>
 #include <runner/Context.hpp>
@@ -175,12 +176,14 @@ namespace graphics::scene
         std::unique_ptr<fsr::Upscaler> upscaler;                                     ///< Playback state for the active frame slots.
         std::atomic<bool> unavailable = { false };                                   ///< Reconstruction failure on this device.
         std::atomic<bool> tracing = { false };                                       ///< Retain programs during pauses only while queries are enabled.
-        /// @return Current unit revision for the title draw and renderer.
-        std::uint64_t CaptureLevel();
+        GeometryQueue geometryQueue;                                                 ///< Shared ownership through the recording and playback markers.
+        std::shared_ptr<const Geometry> recordedLevel;                               ///< Pinned for all material draws on the recording thread.
+        /// @return The immutable scene for the current title frame, or null outside a level.
+        std::shared_ptr<const Geometry> CaptureLevel();
         bool glassHook = false;                     ///< Verified the point after the title submits its intact panes.
         bool beamHook = false;                      ///< Material dispatch and return sites verified.
         bool hideBeams = false;                     ///< Suppress matched streams in the current settings.
-        std::uint32_t beamFrame = UINT32_MAX;       ///< Most recent check before an additive batch.
+        std::uint32_t levelFrame = UINT32_MAX;      ///< Last capture shared by the world and both pass boundaries.
         rt::Options requested;                      ///< Settings on the title thread.
         std::optional<Camera> worldCamera;          ///< Projection that produced the world depth buffer.
         std::uint32_t worldFrame = UINT32_MAX;      ///< Title tick that owns the captured projection.

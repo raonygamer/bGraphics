@@ -56,8 +56,8 @@ namespace graphics::scene
     {
         using namespace runner::nv2a;
         const auto address = registers.Value(kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
-        if (const auto geometry = level.Get())
-            for (const auto& unit : geometry->Units)
+        if (recordedLevel)
+            for (const auto& unit : recordedLevel->Units)
                 if (unit && std::ranges::find(unit->MaskedStreams, address) != unit->MaskedStreams.end())
                     return {};
         const auto stage = TextureStageState::Capture(registers, 0);
@@ -114,7 +114,7 @@ namespace graphics::scene
         auto& state = call.State;
         if (!state.DepthTest)
             return;
-        if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, level, poses))
+        if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, recordedLevel.get(), poses))
         {
             // Keep the albedo bit. The transmitted surface still needs its own
             // lighting before the reflection is composited at the pane depth.
@@ -145,8 +145,8 @@ namespace graphics::scene
         if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
         {
             const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
-            if (const auto geometry = level.Get())
-                for (const auto& unit : geometry->Units)
+            if (recordedLevel)
+                for (const auto& unit : recordedLevel->Units)
                     if (unit && std::ranges::find(unit->LayeredStreams, address) != unit->LayeredStreams.end())
                         layered = true;
         }

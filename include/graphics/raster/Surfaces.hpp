@@ -14,7 +14,7 @@ namespace runner::nv2a
 
 namespace graphics::scene
 {
-    class Level;
+    struct Geometry;
     class Poses;
 }
 
@@ -23,9 +23,10 @@ namespace graphics::raster
     /// Data captured before the first world list and consumed in GPU recording order.
     struct View
     {
-        scene::Camera Camera; ///< Projection without temporal sampling.
-        Options Shading;      ///< Immutable settings for this frame.
-        float Time;           ///< Level time in seconds.
+        scene::Camera Camera;   ///< Projection without temporal sampling.
+        Options Shading;        ///< Immutable settings for this frame.
+        float Time;             ///< Level time in seconds.
+        std::uint64_t Snapshot; ///< Scene ticket consumed before the first world draw.
     };
 
     /// Material programs drawing on the game's original geometry.
@@ -44,7 +45,7 @@ namespace graphics::raster
         void Configure(const Options& options, runner::nv2a::GPUThread* worker);
         /// @param view Camera data ahead of the draw list.
         /// @param level Geometry available to the ray pass.
-        void Begin(View view, const scene::Level& level) noexcept;
+        void Begin(View view, const scene::Geometry* level) noexcept;
 
         /// Which material channels the lighting pass can use for this draw.
         struct Receiver
@@ -68,7 +69,7 @@ namespace graphics::raster
         /// @param level Immutable source of celestial lighting.
         /// @param poses Live glass geometry handed to the tracing pass.
         /// @return Whether this draw needs the glass receiver stencil bit.
-        bool Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Level& level, scene::Poses& poses) noexcept;
+        bool Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept;
 
     private:
         using Vector = scene::Camera::Vector; ///< One shader constant register.

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <foundry/debug/CollisionScene.hpp>
 #include <graphics/scene/Emitter.hpp>
 #include <graphics/scene/Mesh.hpp>
@@ -42,13 +41,12 @@ namespace graphics::scene
         /// @param beams Classify original beam streams even without enhanced lighting.
         /// @param reflections Retain diffuse texels for specular hits.
         /// @param fires Live attachment pivots in world space.
-        /// @return Revision of the geometry available to this draw.
-        std::uint64_t Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires);
+        void Capture(bool rays, bool shadows, bool indirect, bool lights, bool beams, bool reflections, std::span<const Camera::Vector> fires);
 
-        /// @return Most recent complete snapshot or null before the first level.
+        /// @return The complete title-thread snapshot, or null before the first level.
         std::shared_ptr<const Geometry> Get() const noexcept
         {
-            return published.load();
+            return snapshot;
         }
 
         /// @param physical Vertex stream offset in the active unit.
@@ -89,6 +87,6 @@ namespace graphics::scene
         std::vector<foundry::debug::BoxState> boxes;                           ///< Solid fixtures read on the title thread.
         std::array<std::vector<foundry::debug::BoxState>, 2> shapes;           ///< Fixed and movable snapshots.
         Geometry current;                                                      ///< Cached snapshot on the title thread.
-        std::atomic<std::shared_ptr<const Geometry>> published;                ///< Last fully captured geometry.
+        std::shared_ptr<const Geometry> snapshot;                              ///< Last fully captured geometry.
     };
 }

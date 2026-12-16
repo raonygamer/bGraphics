@@ -17,6 +17,7 @@ add_library(graphics STATIC
     src/raster/LightSet.cpp
     src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
+    src/scene/GeometryQueue.cpp
     src/scene/Fixture.cpp
     src/scene/Emitter.cpp
     src/scene/Poses.cpp
@@ -105,5 +106,8 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsLocalLightTests tests/LocalLightTest.cpp)
     target_link_libraries(bGraphicsLocalLightTests PRIVATE graphics)
     add_test(NAME graphics-local-lights COMMAND bGraphicsLocalLightTests)
-    add_dependencies(bGraphicsTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_executable(bGraphicsGeometryQueueTests tests/GeometryQueueTest.cpp)
+    target_link_libraries(bGraphicsGeometryQueueTests PRIVATE graphics)
+    add_test(NAME graphics-geometry-queue COMMAND bGraphicsGeometryQueueTests)
+    add_dependencies(bGraphicsTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

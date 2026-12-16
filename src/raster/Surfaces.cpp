@@ -104,11 +104,11 @@ namespace graphics::raster
         renderer.DestroyShader(water);
     }
 
-    void Surfaces::Begin(View view, const scene::Level& level) noexcept
+    void Surfaces::Begin(View view, const scene::Geometry* level) noexcept
     {
         frame = renderer.GetFrameIndex();
         active = view;
-        opaque = (view.Shading.Relight || view.Shading.TraceReflections) && level.Get();
+        opaque = (view.Shading.Relight || view.Shading.TraceReflections) && level;
         if (emitters)
             emitters->Begin(frame, view.Time);
         surface = 0;
@@ -187,7 +187,7 @@ namespace graphics::raster
             emitters->Resolve(lights);
     }
 
-    bool Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Level& level, scene::Poses& poses) noexcept
+    bool Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept
     {
         using namespace runner::nv2a::kelvin;
         const auto& p = draw.Pipeline;
@@ -248,7 +248,7 @@ namespace graphics::raster
             if (!surface)
             {
                 Lighting source(camera, settings, {}, viewport.Width, viewport.Height);
-                source.Illuminate(camera, settings, level.Get().get());
+                source.Illuminate(camera, settings, level);
                 uniforms.Sun = source.Light;
                 uniforms.Sunlight = source.Colour;
             }

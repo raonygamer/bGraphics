@@ -26,7 +26,7 @@ namespace graphics::scene
     /// Snapshot copied by both queues. Guest pointers never reach the renderer.
     struct Effects::Marker
     {
-        std::uint64_t Revision;         ///< Mesh generation for this camera.
+        std::uint64_t Snapshot;         ///< Single-use scene ticket for this camera.
         scene::Camera Camera;           ///< World-space rays and depth mapping.
         fsr::Options Upscaling;         ///< Reconstruction and sampling choices.
         raster::Options Shading;        ///< Raster effects at the world boundary.
@@ -132,11 +132,8 @@ namespace graphics::scene
                 const bool illumination = shading.Relight && observing && Available() && CanShade();
                 if (!hideBeams && !illumination)
                     return;
-                if (beamFrame != *black::GameTimer::Frame)
-                {
-                    beamFrame = *black::GameTimer::Frame;
+                if (levelFrame != *black::GameTimer::Frame)
                     CaptureLevel();
-                }
                 const foundry::GPointer<const black::BatchDispatch> draw(cpu.GetRegister(Register::ESP));
                 if (level.IsGradientHidden(draw->Batch->Physical, hideBeams, illumination))
                     cpu.ContinueAt(Beams[1].Address);
@@ -183,7 +180,8 @@ namespace graphics::scene
                 // opaque depth still belongs to the first scene list.
                 worldFrame = *black::GameTimer::Frame;
                 worldCamera = display->Camera.Render ? Camera::Capture(*display->Camera.Render) : std::nullopt;
-                const auto* world = shading.ChangesMaterials() && CanShade() && observing ? black::World::Get() : nullptr;
+                const bool materials = (shading.ChangesMaterials() && CanShade()) || (requested.NeedsActors() && Available());
+                const auto* world = materials && observing ? black::World::Get() : nullptr;
                 if (worldCamera && world)
                 {
                     if (shading.CollectLights())
@@ -194,7 +192,8 @@ namespace graphics::scene
                         if (particles && *particles)
                             CaptureEffects(**particles, enabled, world->Timer.Time, attachments);
                     }
-                    const raster::View data = { *worldCamera, shading, world->Timer.Time };
+                    const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
+                    const raster::View data = { *worldCamera, shading, world->Timer.Time, geometry ? geometryQueue.Push(CaptureLevel()) : 0 };
                     host.Direct3D->MarkPass(*this, std::as_bytes(std::span(&data, 1)));
                 }
             }
@@ -280,6 +279,7 @@ namespace graphics::scene
 
     void Effects::UpdateCapture()
     {
+        levelFrame = UINT32_MAX;
         const bool motion = reconstruction.Major && CanReconstruct();
         const bool masks = shading.Active() && CanShade();
         const bool actors = requested.NeedsActors() && Available();
@@ -302,6 +302,8 @@ namespace graphics::scene
         {
             if (host.GPUThread)
                 host.GPUThread->Finish();
+            if (!observing)
+                recordedLevel.reset();
             poses.Release();
         }
     }
@@ -315,7 +317,8 @@ namespace graphics::scene
             raster::View view;
             std::memcpy(&view, bytes.data(), sizeof(view));
             atmosphere = {};
-            surfaces->Begin(view, level);
+            recordedLevel = geometryQueue.Take(view.Snapshot);
+            surfaces->Begin(view, recordedLevel.get());
             return {};
         }
         if (bytes.size() == sizeof(Layer))
@@ -327,6 +330,8 @@ namespace graphics::scene
             return bytes;
         Marker marker;
         std::memcpy(&marker, bytes.data(), sizeof(marker));
+        if (marker.ActorsReady || !marker.Snapshot)
+            recordedLevel.reset();
         marker.Atmosphere = atmosphere;
         if (!atmosphere.Reflective && marker.Settings.View == rt::Debug::Off)
             marker.Settings.Reflections = false;
@@ -354,11 +359,16 @@ namespace graphics::scene
         }
     }
 
-    std::uint64_t Effects::CaptureLevel()
+    std::shared_ptr<const Geometry> Effects::CaptureLevel()
     {
+        const auto frame = *black::GameTimer::Frame;
+        if (levelFrame == frame)
+            return level.Get();
         const bool rays = requested.Active() && Available();
         const auto fires = rays && requested.Lighting() ? std::span<const Camera::Vector>(attachments) : std::span<const Camera::Vector>();
-        return level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires);
+        level.Capture(rays, rays || shading.CastsShadows(), rays && requested.Lighting() && (requested.Indirect || requested.Reflects()), shading.CollectLights(), hideBeams, rays && requested.Reflects(), fires);
+        levelFrame = frame;
+        return level.Get();
     }
 
     void Effects::Capture(bool actorsReady)
@@ -381,13 +391,13 @@ namespace graphics::scene
             worldFrame = frame;
         }
         const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
-        const auto revision = geometry ? CaptureLevel() : 0;
-        if (!revision && !reconstruction.Major && !shading.Active())
+        const auto snapshot = geometry ? geometryQueue.Push(CaptureLevel()) : 0;
+        if (!snapshot && !reconstruction.Major && !shading.Active())
             return;
         submitted = frame;
         if (live)
             submittedActors = frame;
-        Marker marker = { revision, *worldCamera, reconstruction, shading, {}, actorsReady, requested };
+        Marker marker = { snapshot, *worldCamera, reconstruction, shading, {}, actorsReady, requested };
         host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
         enabled.Sources.clear();
     }
@@ -450,10 +460,15 @@ namespace graphics::scene
 
     void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
     {
-        if (!pass.BackBuffer || !pass.Depth || data.size() < sizeof(Marker) || (data.size() - sizeof(Marker)) % sizeof(Emitter))
+        if (data.size() < sizeof(Marker) || (data.size() - sizeof(Marker)) % sizeof(Emitter))
             return;
         Marker marker = {};
         std::memcpy(&marker, data.data(), sizeof(marker));
+        // The title may have already replaced a streaming slot. Use only
+        // the snapshot that produced this marker's material and depth draws.
+        const auto geometry = geometryQueue.Take(marker.Snapshot);
+        if (!pass.BackBuffer || !pass.Depth)
+            return;
         const bool first = drawn != pass.Frame;
         const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
         if (!first && !trace)
@@ -486,9 +501,6 @@ namespace graphics::scene
         marker.Camera.Projection[2] += 2.f * pass.Sample.X / float(pass.Size.Width);
         marker.Camera.Projection[3] -= 2.f * pass.Sample.Y / float(pass.Size.Height);
         Marker::Unpack(data, playback);
-        auto geometry = marker.Revision ? level.Get() : nullptr;
-        if (geometry && geometry->Revision != marker.Revision)
-            geometry.reset();
         if (first && marker.Shading.Active() && CanShade())
         {
             try
