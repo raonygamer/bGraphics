@@ -54,6 +54,12 @@ namespace graphics::scene
         /// @param lights Destination in a common coordinate system.
         void Add(std::vector<Fixture>& lights) const;
 
+        /// Recover one missing emitter per metal fitting with a fan of short shafts.
+        /// @param lights Existing sources, including placed models.
+        /// @param beams Atmospheric strips in the same unit.
+        /// @param housings Vertices of the static lamp fittings.
+        static void AddLamps(std::vector<Fixture>& lights, std::span<const Fixture> beams, std::span<const Point> housings);
+
         /// Match narrow beam origins to physical lamps once the unit's models are placed.
         /// @param lights Local sources in world space.
         /// @param beams Atmospheric strips in the same unit.

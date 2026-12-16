@@ -52,6 +52,7 @@ namespace graphics::scene
                 if (lighting)
                 {
                     Placements(header);
+                    Fixture::AddLamps(mesh.Fixtures, mesh.Beams, housings);
                     Fixture::Aim(mesh.Fixtures, mesh.Beams);
                     std::ranges::sort(mesh.Shafts);
                     std::ranges::sort(mesh.Illumination);
@@ -284,6 +285,7 @@ namespace graphics::scene
                 if (cutout && (!coverage || batch.Stride != sizeof(Canopy::Vertex)))
                     return;
                 black::UnitTexture texture = {};
+                bool housing = false;
                 if ((material.Class == 0 || cutout) && Read(material.Texture, texture))
                 {
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
@@ -292,6 +294,7 @@ namespace graphics::scene
                         mesh.MaskedStreams.push_back(batch.Vertices(location).GetAddress() & 0x0fffffffu);
                         return;
                     }
+                    housing = lighting && !cutout && material.Class == 0 && batch.Stride == 24 && name == "Lights_Metal";
                     const bool moon = name == "Moon" || name == "moon" || name == "MOON";
                     const bool sky = moon || name == "Sun" || name == "sun" || name == "SUN";
                     if (sky || name == "Bulb")
@@ -323,7 +326,7 @@ namespace graphics::scene
                     return;
                 if (material.Layered())
                     mesh.LayeredStreams.push_back(batch.Physical & 0x0fffffffu);
-                if (!surfaces)
+                if (!surfaces && !housing)
                     return;
                 triangles.clear();
                 std::uint32_t vertices = 0;
@@ -353,6 +356,22 @@ namespace graphics::scene
                         uv = 16;
                 }
                 if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + (uv ? uv + 8 : 12), bytes, 65536 * 256))
+                    return;
+                if (housing && housings.size() + vertices <= MaxVertices)
+                {
+                    // Other materials may use the same stream. Only keep vertices referenced by the fittings.
+                    std::vector<bool> used(vertices);
+                    for (auto i : triangles)
+                    {
+                        if (used[i])
+                            continue;
+                        used[i] = true;
+                        Fixture::Point point;
+                        std::memcpy(point.data(), bytes.data() + i * batch.Stride, sizeof(point));
+                        housings.push_back(point);
+                    }
+                }
+                if (!surfaces)
                     return;
                 mesh.Positions.resize(base + vertices);
                 if (textured)
@@ -472,6 +491,7 @@ namespace graphics::scene
             bool surfaces;                                            ///< Read opaque geometry for rays or shadow maps.
             bool coverage;                                            ///< Read optional opacity data.
             bool lighting;                                            ///< Extract per-unit fixture metadata.
+            std::vector<Fixture::Point> housings;                     ///< Static lamp vertices used only during extraction.
             std::vector<Fixture::Vertex> glows;                       ///< Gradient stream scratch space.
             std::vector<black::ModelPart> parts;                      ///< Part table of the current model.
             std::vector<black::ModelBatch> streams;                   ///< Vertex buffers of the current model.

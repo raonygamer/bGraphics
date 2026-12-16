@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <numeric>
 
@@ -113,6 +114,77 @@ namespace graphics::scene
                 return;
             }
         lights.push_back(*this);
+    }
+
+    void Fixture::AddLamps(std::vector<Fixture>& lights, std::span<const Fixture> beams, std::span<const Point> housings)
+    {
+        if (housings.empty())
+            return;
+
+        // Some work lights are part of the zone mesh. Their additive strips
+        // fan out from the lens, without a separate bulb or placed model.
+        struct Fan
+        {
+            Point Centre;       ///< Running mean of bright ends.
+            Point Axis = {};    ///< Sum of outward directions.
+            Point Colour = {};  ///< Integrated strip tint.
+            unsigned Count = 0; ///< Number of matching strips.
+        };
+
+        std::vector<Fan> fans;
+        for (const auto& beam : beams)
+        {
+            if (beam.Skylight || beam.HalfLength <= 0 || beam.HalfLength > 3 || beam.Radii[0] > .45f)
+                continue;
+            auto start = beam.Position;
+            for (unsigned i = 0; i < 3; ++i)
+                start[i] -= beam.Axis[i] * beam.HalfLength;
+            auto fan = std::ranges::find_if(fans, [&](const Fan& other)
+            {
+                return Length(Difference(start, other.Centre)) < .35f;
+            });
+            if (fan == fans.end())
+            {
+                if (std::ranges::none_of(housings, [&](const Point& p)
+                {
+                    return Length(Difference(start, p)) < .2f;
+                }))
+                    continue;
+                fans.push_back({ start });
+                fan = std::prev(fans.end());
+            }
+            ++fan->Count;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                fan->Centre[i] += (start[i] - fan->Centre[i]) / fan->Count;
+                fan->Axis[i] += beam.Axis[i];
+                fan->Colour[i] += beam.Colour[i];
+            }
+        }
+        for (const auto& fan : fans)
+        {
+            const float magnitude = Length(fan.Axis);
+            const float peak = std::ranges::max(fan.Colour);
+            if (fan.Count < 3 || magnitude < .5f * fan.Count || !(peak > 0))
+                continue;
+            // Strip opacity controls scattering in air. Recover the tint
+            // independently of strip count and clear the lens for shadow rays.
+            Fixture lamp = {};
+            lamp.Range = LampRange;
+            lamp.BeamCosine = magnitude / fan.Count;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                lamp.Axis[i] = fan.Axis[i] / magnitude;
+                lamp.Position[i] = fan.Centre[i] + .12f * lamp.Axis[i];
+                lamp.Colour[i] = fan.Colour[i] / peak;
+            }
+            // Prefer an authored source at the lens or just outside the housing.
+            if (std::ranges::none_of(lights, [&](const Fixture& other)
+            {
+                return Length(Difference(other.Position, fan.Centre)) < .45f || Length(Difference(other.Position, lamp.Position)) < .45f;
+            }))
+                lamp.Add(lights);
+        }
     }
 
     void Fixture::Aim(std::span<Fixture> lights, std::span<const Fixture> beams)

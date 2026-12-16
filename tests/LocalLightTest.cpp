@@ -305,6 +305,34 @@ int main()
     graphics::scene::Emitter::Build(std::span(lamps, 1), records);
     if (records.size() != 1 || records.front().Shape[3] != lamps[0].BeamCosine || records.front().Cone[3] >= records.front().Shape[3])
         return 36;
+    // A batched metal light can have a fan of short strips and no bulb.
+    // Only strips sharing an origin at the fitting should create a light.
+    Fixture lampStrips[] = {
+        { { -.6f, .8f, 0 }, { .04f, .03f, .02f }, { -.6f, .8f, 0 }, 2, 1 },
+        { { .6f, .8f, 0 }, { .04f, .03f, .02f }, { .6f, .8f, 0 }, 2, 1 },
+        { { 0, 1, 0 }, { .04f, .03f, .02f }, { 0, 1, 0 }, 2, 1 },
+    };
+    std::vector<Fixture> recovered;
+    Fixture::Point housing[] = { { .1f, 0, 0 }, { 8, 5, 1 } };
+    Fixture::AddLamps(recovered, lampStrips, std::span(housing).subspan(1));
+    Fixture::AddLamps(recovered, std::span(lampStrips).first(2), housing);
+    lampStrips[2].Skylight = true;
+    Fixture::AddLamps(recovered, lampStrips, housing);
+    if (!recovered.empty())
+        return 43;
+    lampStrips[2].Skylight = false;
+    Fixture::AddLamps(recovered, lampStrips, housing);
+    Fixture::AddLamps(recovered, lampStrips, housing);
+    if (recovered.size() != 1 || recovered.front().Position[1] <= 0 || recovered.front().Axis[1] != 1 || recovered.front().Colour[2] != .5f)
+        return 44;
+    std::vector<Fixture> authored = { { { 0, .5f, 0 }, { 1, 1, 1 } } };
+    Fixture::AddLamps(authored, lampStrips, housing);
+    if (authored.size() != 1 || authored.front().Position[1] != .5f)
+        return 46;
+    records.clear();
+    graphics::scene::Emitter::Build(recovered, records);
+    if (records.size() != 1 || records.front().Position[3] < 4 || records.front().Cone[1] != 1 || records.front().Shape[3] <= records.front().Cone[3])
+        return 45;
     Fixture pair = lamps[0];
     pair.FitTubes({ -.0856f, .023f, -.765f }, { .1001f, .0763f, .807f });
     if (std::abs(pair.Spacing - .062f) > .001f || std::abs(pair.Position[1] - .021f) > .0001f)
