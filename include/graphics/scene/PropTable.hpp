@@ -22,6 +22,13 @@ namespace graphics::scene
     class PropTable
     {
     public:
+        /// @param machine Owner of the mapped vertex and index streams.
+        /// @param address Resident rigid batch.
+        /// @param material Shader of this part.
+        /// @param vertices Scratch buffer holding the rebased vertex data on success.
+        /// @return Validated local-space triangles, or null for an unsupported material.
+        static std::shared_ptr<PropMesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::ModelBatch> address, const black::ModelMaterial& material, std::vector<std::byte>& vertices);
+
         /// @param slot Index of a released streaming slot.
         void Release(unsigned slot);
 

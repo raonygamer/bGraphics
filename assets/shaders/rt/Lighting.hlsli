@@ -22,6 +22,7 @@ cbuffer Illumination : register(b2)
     float4 WindHigh;
     uint4 Counts;
     float4 Ambient; // RGB diffuse irradiance divided by pi
+    uint4 Tables; // word offsets from each unit's index stream and live model data
 };
 
 #ifdef VOLUME

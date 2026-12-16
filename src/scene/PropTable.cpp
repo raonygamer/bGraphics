@@ -8,45 +8,41 @@
 
 namespace graphics::scene
 {
+    std::shared_ptr<PropMesh> PropTable::Read(const bjit::guest::Machine& machine, foundry::GPointer<black::ModelBatch> address, const black::ModelMaterial& material, std::vector<std::byte>& bytes)
+    {
+        const auto& batch = *address;
+        if (material.Class > 2 || (material.Flags & (black::UnitMaterial::Blended | black::UnitMaterial::Cutout)))
+            return {};
+        if (!batch.Count || batch.Count > 256 || !batch.Draws || !batch.Physical || (batch.Stride != 24 && batch.Stride != 28))
+            return {};
+        auto mesh = std::make_shared<PropMesh>();
+        mesh->Stream = batch.Physical & 0x0fffffffu;
+        std::vector<std::uint16_t> indices;
+        for (unsigned i = 0; i < batch.Count; ++i)
+        {
+            const auto& draw = batch.Draws[i];
+            const unsigned count = draw.Count & 0xffff;
+            if (count < 3)
+                continue;
+            if (!draw.Indices || (draw.Primitive != black::UnitDraw::Strip && draw.Primitive != black::UnitDraw::List))
+                return {};
+            indices.resize(count);
+            if (!machine.ReadMemory(draw.Indices.GetAddress(), std::as_writable_bytes(std::span(indices))))
+                return {};
+            mesh->Append(indices, draw.Primitive == black::UnitDraw::Strip);
+        }
+        if (mesh->Indices.empty())
+            return {};
+        const auto [first, last] = std::ranges::minmax(mesh->Indices);
+        bytes.resize((last - first + 1) * batch.Stride);
+        const auto data = mesh->Stream | (address.GetAddress() & 0xf0000000u);
+        if (!machine.ReadMemory(data + first * batch.Stride, bytes) || !mesh->Decode(bytes, batch.Stride))
+            return {};
+        return mesh;
+    }
+
     namespace
     {
-        /// @param machine Owner of the mapped vertex and index streams.
-        /// @param address Resident rigid batch.
-        /// @param material Shader of this part.
-        /// @return Validated local-space triangles, or null for an unsupported material.
-        std::shared_ptr<const PropMesh> ReadPart(const bjit::guest::Machine& machine, foundry::GPointer<black::ModelBatch> address, const black::ModelMaterial& material)
-        {
-            const auto& batch = *address;
-            if (material.Class > 2 || (material.Flags & (black::UnitMaterial::Blended | black::UnitMaterial::Cutout)))
-                return {};
-            if (!batch.Count || batch.Count > 256 || !batch.Draws || !batch.Physical || (batch.Stride != 24 && batch.Stride != 28))
-                return {};
-            auto mesh = std::make_shared<PropMesh>();
-            mesh->Stream = batch.Physical & 0x0fffffffu;
-            std::vector<std::uint16_t> indices;
-            for (unsigned i = 0; i < batch.Count; ++i)
-            {
-                const auto& draw = batch.Draws[i];
-                const unsigned count = draw.Count & 0xffff;
-                if (count < 3)
-                    continue;
-                if (!draw.Indices || (draw.Primitive != black::UnitDraw::Strip && draw.Primitive != black::UnitDraw::List))
-                    return {};
-                indices.resize(count);
-                if (!machine.ReadMemory(draw.Indices.GetAddress(), std::as_writable_bytes(std::span(indices))))
-                    return {};
-                mesh->Append(indices, draw.Primitive == black::UnitDraw::Strip);
-            }
-            if (mesh->Indices.empty())
-                return {};
-            const auto [first, last] = std::ranges::minmax(mesh->Indices);
-            std::vector<std::byte> bytes((last - first + 1) * batch.Stride);
-            const auto data = mesh->Stream | (address.GetAddress() & 0xf0000000u);
-            if (!machine.ReadMemory(data + first * batch.Stride, bytes) || !mesh->Decode(bytes, batch.Stride))
-                return {};
-            return mesh;
-        }
-
         /// @param model Resident model resource.
         /// @param state Current component state, negative when absent.
         /// @return Highest-detail part mask, independent of the raster LOD and visibility mask.
@@ -83,12 +79,15 @@ namespace graphics::scene
                 {
                     if (unit)
                     {
-                        const auto masked = unit->MaskedParts.find(batch.GetAddress());
-                        if (masked != unit->MaskedParts.end())
-                            it->second = masked->second;
+                        const auto prepared = unit->Parts.find(batch.GetAddress());
+                        if (prepared != unit->Parts.end())
+                            it->second = prepared->second;
                     }
                     if (!it->second)
-                        it->second = ReadPart(machine, batch, *(model.Materials + part.Material).As<const black::ModelMaterial>());
+                    {
+                        std::vector<std::byte> bytes;
+                        it->second = Read(machine, batch, *(model.Materials + part.Material).As<const black::ModelMaterial>(), bytes);
+                    }
                 }
                 if (!it->second)
                     continue;

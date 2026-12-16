@@ -1,6 +1,7 @@
 #include <graphics/scene/PropSet.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -50,6 +51,57 @@ namespace graphics::scene
             Half[i] = (high[i] - low[i]) * .5f;
         }
         return true;
+    }
+
+    void PropMesh::Describe(std::vector<std::uint32_t>& table, std::uint32_t colour, std::span<const std::byte> vertices, unsigned stride)
+    {
+        // One slot bit and a 23-bit word address in the acceleration instance.
+        // Bound optional material storage to 32 MiB per unit. Visibility
+        // remains available even if the table cannot hold another surface.
+        constexpr std::size_t Limit = 1u << 23;
+        if (Positions.empty() || Indices.empty() || Indices.size() % 3)
+            return;
+        if (stride < 24 || vertices.size() / stride < Positions.size())
+            colour &= 0xffffff;
+        const bool texture = colour >> 24;
+        const auto length = 1 + Indices.size() / 3 * (texture ? 7 : 1);
+        if (std::max<std::size_t>(table.size(), 256) + length > Limit)
+            return;
+        if (table.empty())
+            table.resize(256);
+        Surface = static_cast<std::uint32_t>(table.size());
+        table.push_back(colour);
+        for (std::size_t i = 0; i < Indices.size(); i += 3)
+        {
+            const auto& a = Positions[Indices[i]];
+            const auto& b = Positions[Indices[i + 1]];
+            const auto& c = Positions[Indices[i + 2]];
+            Point n;
+            for (unsigned j = 0; j < 3; ++j)
+            {
+                const auto x = (j + 1) % 3, y = (j + 2) % 3;
+                n[j] = (b[x] - a[x]) * (c[y] - a[y]) - (b[y] - a[y]) * (c[x] - a[x]);
+            }
+            const auto lengthSquared = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+            std::uint32_t normal = 0;
+            if (lengthSquared > 0 && std::isfinite(lengthSquared))
+            {
+                const float scale = 511.f / std::sqrt(lengthSquared);
+                for (unsigned j = 0; j < 3; ++j)
+                    normal |= (std::uint32_t(std::lround(n[j] * scale)) & 1023) << (10 * j);
+            }
+            table.push_back(normal);
+            if (!texture)
+                continue;
+            // The first UV pair follows XYZ and the packed colour or normal.
+            for (unsigned j = 0; j < 3; ++j)
+            {
+                std::array<float, 2> uv;
+                std::memcpy(uv.data(), vertices.data() + Indices[i + j] * stride + 16, sizeof(uv));
+                for (float v : uv)
+                    table.push_back(std::isfinite(v) ? std::bit_cast<std::uint32_t>(v) : 0);
+            }
+        }
     }
 
     bool RigidPart::SetPose(const Camera::Matrix& transform) noexcept

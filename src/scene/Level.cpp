@@ -110,7 +110,7 @@ namespace graphics::scene
             shapes[i].clear();
             auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models) : nullptr;
             if (now.Address)
-                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} masked parts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->MaskedParts.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
+                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);
             if (lights && current.Units[i])
                 editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);

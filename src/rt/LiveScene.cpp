@@ -12,13 +12,14 @@ namespace graphics::rt
         /// @param bytes Current prefix of the acceleration input.
         /// @param usage Additional shader access for the same buffer.
         /// @param families Additional sharing needed by independently built geometry.
-        /// @param extra Rigid placements following the fixed instances.
-        void Stream(const RayDevice& device, gpu::Buffer& target, std::span<const std::byte> bytes, std::span<const std::uint32_t> families = {}, VkBufferUsageFlags usage = 0, std::span<const std::byte> extra = {})
+        /// @param extra Secondary stream following the first.
+        /// @param tail Extra storage written by the caller before the build.
+        void Stream(const RayDevice& device, gpu::Buffer& target, std::span<const std::byte> bytes, std::span<const std::uint32_t> families = {}, VkBufferUsageFlags usage = 0, std::span<const std::byte> extra = {}, std::size_t tail = 0)
         {
-            if (target.Size < bytes.size() + extra.size())
+            if (target.Size < bytes.size() + extra.size() + tail)
             {
                 gpu::Buffer fresh;
-                fresh.Create(device, std::bit_ceil(bytes.size() + extra.size()), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | usage, true, device.Locate, families);
+                fresh.Create(device, std::bit_ceil(bytes.size() + extra.size() + tail), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | usage, true, device.Locate, families);
                 target.Swap(fresh);
             }
             std::memcpy(target.Mapping, bytes.data(), bytes.size());
@@ -50,9 +51,27 @@ namespace graphics::rt
         const auto builds = independent ? independent : pass.Commands;
         if (updateOpaque)
         {
-            Stream(owner, positions, std::as_bytes(std::span(models.Positions)), owner.BuildFamilies());
-            Stream(owner, indices, std::as_bytes(std::span(models.Indices)), owner.BuildFamilies());
-            triangles.BuildTriangles(builds, positions.Address, static_cast<std::uint32_t>(models.Positions.size()), indices.Address, static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
+            const auto positions = std::as_bytes(std::span(models.Positions));
+            const auto indices = std::as_bytes(std::span(models.Indices));
+            const auto attributes = std::as_bytes(std::span(models.Attributes));
+            // Skinning changes positions every frame. Keep the following
+            // topology, UVs and mips untouched until the draw set changes.
+            const bool changedLayout = layout != models.Layout;
+            Stream(owner, actors, positions, owner.BuildFamilies(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, changedLayout ? indices : std::span<const std::byte>(), changedLayout ? attributes.size() + models.Texels * sizeof(std::uint32_t) : 0);
+            if (changedLayout && !attributes.empty())
+            {
+                auto* dst = static_cast<std::byte*>(actors.Mapping) + positions.size() + indices.size();
+                std::memcpy(dst, attributes.data(), attributes.size());
+                dst += attributes.size();
+                for (const auto& map : models.Maps)
+                {
+                    const auto bytes = std::as_bytes(std::span(map->Pixels));
+                    std::memcpy(dst, bytes.data(), bytes.size());
+                    dst += bytes.size();
+                }
+            }
+            layout = models.Layout;
+            triangles.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size(), static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
         }
         if (updateMasked)
             plants.Build(owner, pass.Commands, models.Plants, plantScratch, models.PlantLayout, builds);
@@ -74,6 +93,11 @@ namespace graphics::rt
         revision = models.Revision;
         plantRevision = models.PlantRevision;
         level = world;
+    }
+
+    VkBuffer LiveScene::GetActors() const noexcept
+    {
+        return actors.Handle;
     }
 
     VkBuffer LiveScene::GetPanes() const noexcept

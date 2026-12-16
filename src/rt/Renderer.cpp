@@ -243,9 +243,11 @@ namespace graphics::rt
             if (actors.Positions.capacity() || instances.capacity())
             {
                 const auto modelRevision = actors.Revision;
+                const auto layout = actors.Layout;
                 const auto plantRevision = actors.PlantRevision;
                 actors = {};
                 actors.Revision = modelRevision;
+                actors.Layout = layout;
                 actors.PlantRevision = plantRevision;
                 std::vector<scene::Instance>().swap(instances);
             }

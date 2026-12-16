@@ -309,6 +309,8 @@ namespace graphics::scene
         const bool actors = requested.NeedsActors() && Available();
         const bool wasCapturing = actorsRequested.load(std::memory_order_relaxed) || motionRequested.load(std::memory_order_relaxed);
         actorsRequested.store(actors, std::memory_order_relaxed);
+        const bool indirect = requested.Indirect && (requested.View == rt::Debug::Off || requested.View == rt::Debug::Indirect);
+        colourRequested.store(actors && (indirect || requested.Reflects()), std::memory_order_relaxed);
         motionRequested.store(motion, std::memory_order_relaxed);
         classify.store(masks || (actors && requested.Reflects()), std::memory_order_relaxed);
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))

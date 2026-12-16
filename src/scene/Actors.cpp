@@ -252,21 +252,77 @@ namespace graphics::scene
             Positions.resize(base);
             return false;
         }
-        for (std::uint32_t j = 2; j < instance.Count; ++j)
-        {
-            const auto a = mesh.Indices[j - 2], b = mesh.Indices[j - 1], c = mesh.Indices[j];
-            if (a == b || a == c || b == c)
-                continue;
-            Indices.push_back(base + a);
-            Indices.push_back(base + b);
-            Indices.push_back(base + c);
-        }
         return true;
+    }
+
+    void Actors::UpdateLayout()
+    {
+        if (std::ranges::equal(opaque, current, [](const Solid& a, const Solid& b)
+        {
+            return a.Shape == b.Shape && a.Count == b.Count && a.Diffuse == b.Diffuse;
+        }))
+            return;
+
+        ++Layout;
+        Indices.clear();
+        Attributes.clear();
+        Maps.clear();
+        Texels = 0;
+        std::uint32_t base = 0;
+        for (const auto& instance : current)
+        {
+            const auto& mesh = *instance.Shape;
+            const bool rigid = mesh.Kind == Animation::Rigid;
+            const auto stride = rigid ? sizeof(Skin::Item) : sizeof(Skin::Vertex);
+            const auto count = static_cast<std::uint32_t>(mesh.Vertices.size() / stride);
+            if (instance.Diffuse || !Attributes.empty())
+            {
+                // The texture remains in shared storage until the retired slot
+                // needs it. An earlier untextured draw keeps a zero descriptor.
+                Attributes.resize(base + count);
+                if (const auto& image = instance.Diffuse)
+                {
+                    std::uint32_t offset = 0;
+                    for (const auto& entry : Maps)
+                    {
+                        if (entry == image)
+                            break;
+                        offset += static_cast<std::uint32_t>(entry->Pixels.size());
+                    }
+                    if (offset == Texels && Texels + image->Pixels.size() <= (1u << 20))
+                    {
+                        Maps.push_back(image);
+                        Texels += static_cast<std::uint32_t>(image->Pixels.size());
+                    }
+                    if (offset < Texels)
+                    {
+                        const auto first = rigid ? offsetof(Skin::Item, UV) : offsetof(Skin::Vertex, UV);
+                        for (auto i = base; i < base + count; ++i)
+                        {
+                            auto& vertex = Attributes[i];
+                            std::memcpy(vertex.UV.data(), mesh.Vertices.data() + (i - base) * stride + first, sizeof(vertex.UV));
+                            if (std::isfinite(vertex.UV[0]) && std::isfinite(vertex.UV[1]))
+                                vertex.Map = image->Dimensions | (offset + 1);
+                        }
+                    }
+                }
+            }
+            for (std::uint32_t j = 2; j < instance.Count; ++j)
+            {
+                const auto a = mesh.Indices[j - 2], b = mesh.Indices[j - 1], c = mesh.Indices[j];
+                if (a == b || a == c || b == c)
+                    continue;
+                Indices.push_back(base + a);
+                Indices.push_back(base + b);
+                Indices.push_back(base + c);
+            }
+            base += count;
+        }
     }
 
     bool Actors::Solid::Matches(const Instance& instance, const Camera::Matrix& rows) const noexcept
     {
-        if (Shape != instance.Geometry || Shape->Kind != Animation::Rigid || Count != instance.Count || Mask != instance.Mask || Cutoff != instance.Cutoff)
+        if (Shape != instance.Geometry || Shape->Kind != Animation::Rigid || Count != instance.Count || Mask != instance.Mask || Cutoff != instance.Cutoff || Diffuse != instance.Diffuse)
             return false;
         return SamePose(Rows, rows);
     }
@@ -316,7 +372,6 @@ namespace graphics::scene
         {
             ++Revision;
             Positions.clear();
-            Indices.clear();
         }
         const auto invalidate = [&](const Point& low, const Point& high)
         {
@@ -347,19 +402,21 @@ namespace graphics::scene
                 Exclude(Nearby, low, high, radius);
             const auto match = instance.Geometry->Kind == Animation::Rigid ? std::ranges::find_if(previous, [&](const Solid& old)
             {
-                return old.Matches(instance, rows);
+                return !old.Retained && old.Matches(instance, rows);
             })
                                                                            : previous.end();
             if (match == previous.end())
                 invalidate(low, high);
             else
-                match->Shape.reset();
-            current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff });
+                match->Retained = true;
+            current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse });
             return true;
         });
         for (const auto& old : previous)
-            if (old.Shape)
+            if (!old.Retained)
                 invalidate(old.Low, old.High);
+        if (!masked)
+            UpdateLayout();
         if (masked && strips.size() != Plants.Draws.size())
         {
             strips.resize(Plants.Draws.size());

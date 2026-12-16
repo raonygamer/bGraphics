@@ -113,6 +113,38 @@ namespace graphics::scene
         }
     }
 
+    std::shared_ptr<const DiffuseMip> Effects::BaseColour(const runner::nv2a::Kelvin& registers) noexcept
+    {
+        using namespace runner::nv2a;
+        const auto stage = TextureStageState::Capture(registers, 0);
+        const auto hash = host.GPU->GetTextureCache().FindFingerprint(stage);
+        if (!hash || stage.GetType() != runner::render::TextureType::Texture2D)
+            return {};
+        auto& set = colours[*hash % colours.size()];
+        for (auto& entry : set)
+            if (entry && entry->Hash == *hash && entry->Format == stage.Format)
+                return entry->Pixels.empty() ? nullptr : entry;
+
+        // Read at most once per material, while the submitted address still
+        // refers to this draw. Never copy a texture back from the renderer.
+        try
+        {
+            auto result = std::make_shared<DiffuseMip>();
+            result->Hash = *hash;
+            result->Format = stage.Format;
+            const unsigned width = 1u << ((stage.Format >> 20) & 15), height = 1u << ((stage.Format >> 24) & 15);
+            if (!result->Read(*host.Machine, stage.Address, width, height, 4096, colourBytes))
+                result->Pixels.clear();
+            std::rotate(set.begin(), set.begin() + 1, set.end());
+            set.back() = result;
+            return result->Pixels.empty() ? nullptr : result;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return {};
+        }
+    }
+
     void Effects::SceneDraw(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& fragment, runner::render::DrawCall& call) noexcept
     {
         using namespace runner::render;
@@ -141,7 +173,9 @@ namespace graphics::scene
         const bool actors = actorsRequested.load(std::memory_order_relaxed);
         const auto stride = call.Pipeline.Bindings[0].Stride;
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
-        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010);
+        const bool paint = actors && !foreground && !cutout && colourRequested.load(std::memory_order_relaxed) &&
+                           (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
+        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
         if (materials && !foreground)

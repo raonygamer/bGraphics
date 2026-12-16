@@ -120,11 +120,17 @@ namespace graphics::scene
         /// @param registers Current cutout texture and vertex stream.
         /// @return Shared coverage of a non-resident draw, or null for an unsupported or already captured surface.
         std::shared_ptr<const Opacity> Coverage(const runner::nv2a::Kelvin& registers) noexcept;
-        std::array<std::weak_ptr<const Opacity>, 32> opacity; ///< Recording-thread references to active texture planes.
-        scene::Poses poses;                                   ///< Pose data retained across the two renderer queues.
-        std::atomic<bool> actorsRequested = { false };        ///< Capture opaque models for ray queries.
-        std::atomic<bool> motionRequested = { false };        ///< Capture animated draws for temporal reconstruction.
-        std::atomic<bool> classify = { false };               ///< Collect stencil and fog for screen-space effects.
+        /// @param registers Texture state on the recording thread.
+        /// @return Small immutable mip for an opaque animated surface, or null if unavailable.
+        std::shared_ptr<const DiffuseMip> BaseColour(const runner::nv2a::Kelvin& registers) noexcept;
+        std::vector<std::byte> colourBytes;                                       ///< Scratch for a newly encountered base mip.
+        std::array<std::array<std::shared_ptr<const DiffuseMip>, 4>, 32> colours; ///< Bounded recording-thread mip cache.
+        std::atomic<bool> colourRequested = { false };                            ///< Capture diffuse mips for indirect and specular hits.
+        std::array<std::weak_ptr<const Opacity>, 32> opacity;                     ///< Recording-thread references to active texture planes.
+        scene::Poses poses;                                                       ///< Pose data retained across the two renderer queues.
+        std::atomic<bool> actorsRequested = { false };                            ///< Capture opaque models for ray queries.
+        std::atomic<bool> motionRequested = { false };                            ///< Capture animated draws for temporal reconstruction.
+        std::atomic<bool> classify = { false };                                   ///< Collect stencil and fog for screen-space effects.
         struct Marker;
         /// Classifies depth-writing scene geometry on the GPU thread.
         /// @param registers Current method registers.

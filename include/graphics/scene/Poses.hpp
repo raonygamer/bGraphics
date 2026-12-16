@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graphics/scene/Camera.hpp>
+#include <graphics/scene/DiffuseMip.hpp>
 #include <runner/render/DrawTypes.hpp>
 
 #include <memory>
@@ -88,15 +89,16 @@ namespace graphics::scene
     /// One visible instance, independent of its order in the display list.
     struct Instance
     {
-        std::shared_ptr<const Skin> Geometry; ///< Immutable streams.
-        std::shared_ptr<const Opacity> Mask;  ///< Non-opaque surface, independent of the shared vertex stream.
-        std::uint32_t Count = 0;              ///< Visible strip prefix in this frame.
-        std::uint8_t Cutoff = 0;              ///< First opacity passing the alpha test.
-        bool Foreground = false;              ///< First-person model outside the world camera.
-        Pose Transform;                       ///< Per-draw constants.
-        std::array<float, 3> Position;        ///< World-space pivot used when associating frames.
-        std::array<float, 2> Fade = {};       ///< Last clump and inverse fade interval from c2.
-        std::uint32_t Stream = 0;             ///< Physical position stream shared with resident unit models.
+        std::shared_ptr<const Skin> Geometry;      ///< Immutable streams.
+        std::shared_ptr<const DiffuseMip> Diffuse; ///< Current base material independent of geometry reuse.
+        std::shared_ptr<const Opacity> Mask;       ///< Non-opaque surface, independent of the shared vertex stream.
+        std::uint32_t Count = 0;                   ///< Visible strip prefix in this frame.
+        std::uint8_t Cutoff = 0;                   ///< First opacity passing the alpha test.
+        bool Foreground = false;                   ///< First-person model outside the world camera.
+        Pose Transform;                            ///< Per-draw constants.
+        std::array<float, 3> Position;             ///< World-space pivot used when associating frames.
+        std::array<float, 2> Fade = {};            ///< Last clump and inverse fade interval from c2.
+        std::uint32_t Stream = 0;                  ///< Physical position stream shared with resident unit models.
     };
 
     /// Transfers skinned draws from the NV2A thread to the resolve pass.
@@ -110,8 +112,9 @@ namespace graphics::scene
         /// @param motion Whether temporal reconstruction needs all draw types.
         /// @param mask Opacity for a masked ray instance.
         /// @param modulated Whether the fragment program multiplies opacity by diffuse alpha.
+        /// @param diffuse Scene colour texture for secondary rays, when needed.
         /// @return Whether the geometry matched a supported layout and has a recorded pose.
-        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated) noexcept;
+        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept;
         /// Copies the surviving pane triangles before the title reuses its transient stream.
         /// @param frame Current recording frame.
         /// @param draw Indexed glass draw.

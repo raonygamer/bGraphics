@@ -2,6 +2,7 @@
 #include <graphics/scene/Actors.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -9,6 +10,16 @@
 int main()
 {
     using namespace graphics::scene;
+    {
+        DiffuseMip mip = {};
+        const std::array colours = { 0xff0000u, 0x00ff00u, 0xffu, 0xffu };
+        mip.Reduce(colours, 4, 1, 2);
+        if (mip.Dimensions != (1u << 24) || mip.Pixels != std::vector<std::uint32_t>{ 0xffb4b400, 0xff0000ff })
+            return 73;
+        mip.Reduce(colours, 2, 4, 1);
+        if (!mip.Pixels.empty())
+            return 74;
+    }
     {
         // A failed draw must leave the preceding glass intact. A subsequently
         // shattered pane must disappear even when the same frame slot is reused.
@@ -59,6 +70,7 @@ int main()
     mesh->Indices = { 0, 1, 2, 2, 3, 3, 0, 1 };
     std::array<Skin::Item, 4> vertices = {};
     vertices[1].Position[0] = 1;
+    vertices[1].UV = { -.125f, .25f };
     vertices[2].Position[1] = 1;
     vertices[3].Position[2] = 1;
     mesh->Vertices.resize(sizeof(vertices));
@@ -74,6 +86,7 @@ int main()
     for (unsigned i = 0; i < weighted.size(); ++i)
     {
         weighted[i].Position = vertices[i].Position;
+        weighted[i].UV = { float(i), -float(i) };
         weighted[i].Weights = { 170, 85, 0, 0 };
         weighted[i].Rows = { 0, 3, 0, 0 };
         model.Transform.Palette[i][i] = 1;
@@ -105,6 +118,38 @@ int main()
         return word != 0;
     }))
         return 4;
+    // Texture data is optional and shared between posed and rigid parts.
+    // A draw with no material must not inherit the preceding pose's texels.
+    {
+        auto first = std::make_shared<DiffuseMip>();
+        first->Dimensions = 1u << 24;
+        first->Pixels = { 0xff0000, 0xff00 };
+        auto second = std::make_shared<DiffuseMip>();
+        second->Pixels = { 0xff };
+        auto a = item, b = model, c = item;
+        b.Diffuse = c.Diffuse = first;
+        actors.Assemble(std::array{ a, b, c }, camera, 0);
+        if (actors.Attributes.size() != 11 || actors.Attributes[3].Map || actors.Maps.size() != 1 || actors.Texels != 2 ||
+            actors.Attributes[6].UV != weighted[2].UV || actors.Attributes[6].Map != 0x1000001 || actors.Attributes[8].UV != vertices[1].UV ||
+            actors.Attributes[8].Map != actors.Attributes[6].Map)
+            return 67;
+        const auto layout = actors.Layout;
+        b.Transform.Palette[5][3] += 1;
+        actors.Assemble(std::array{ a, b, c }, camera, 0);
+        if (!actors.Changed || actors.Layout != layout)
+            return 75;
+        a.Diffuse = second;
+        actors.Assemble(std::array{ c, a }, camera, 0);
+        if (actors.Maps.size() != 2 || actors.Attributes[4].Map != 3 || actors.Texels != 3)
+            return 68;
+        c.Diffuse.reset();
+        actors.Assemble(std::array{ c, a }, camera, 0);
+        if (!actors.Changed || actors.Maps.size() != 1 || actors.Attributes[0].Map || actors.Attributes[4].Map != 1)
+            return 69;
+        actors.Assemble(std::span(&c, 1), camera, 0);
+        if (!actors.Attributes.empty() || actors.Texels || !actors.Maps.empty())
+            return 70;
+    }
     const std::array props = { item };
     actors.Assemble(props, camera, 0);
     const auto generation = actors.Revision;
@@ -128,6 +173,18 @@ int main()
     shape->Append(std::array<std::uint16_t, 3>{ 8, 7, 5 }, false);
     if (!shape->Decode(std::as_bytes(std::span(vertices)), sizeof(Skin::Item)) || shape->Indices != std::vector<std::uint32_t>{ 1, 0, 2, 1, 2, 3, 3, 2, 0 })
         return 60;
+    // A negative face normal and wrapping UVs survive local index rebasing.
+    std::vector<std::uint32_t> table;
+    shape->Describe(table, 0x03010203, std::as_bytes(std::span(vertices)), sizeof(Skin::Item));
+    if (table.size() != 278 || shape->Surface != 256 || table[256] != 0x03010203 || table[257] != (513u << 20) ||
+        std::bit_cast<float>(table[258]) != -.125f || std::bit_cast<float>(table[259]) != .25f)
+        return 71;
+    PropMesh fallback;
+    fallback.Positions.resize(3);
+    fallback.Indices = { 0, 1, 2 };
+    fallback.Describe(table, 0x07050607, {}, 0);
+    if (table.size() != 280 || fallback.Surface != 278 || table[278] != 0x050607 || table[279])
+        return 72;
     const Camera::Matrix transform = { { { 0, 0, 1, 0 }, { 0, -1, 0, 0 }, { 1, 0, 0, 0 }, { -4, 2, 1, 1 } } };
     RigidPart part = { shape, {}, 3 };
     if (part.SetPose({}) || !part.SetPose(transform))

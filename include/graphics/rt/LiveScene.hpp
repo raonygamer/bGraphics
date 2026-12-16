@@ -20,6 +20,8 @@ namespace graphics::rt
         void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes);
         /// @return Vertex triples for resolving the hit normal, or null without glass.
         VkBuffer GetPanes() const noexcept;
+        /// @return The same position and index data used by the actor acceleration build.
+        VkBuffer GetActors() const noexcept;
         /// @return Candidate data for the wind-displaced instance.
         const Foliage& GetCoverage() const noexcept;
 
@@ -45,11 +47,11 @@ namespace graphics::rt
         std::optional<Glass> glass;      ///< Allocated only when panes are present.
         const RayDevice& owner;          ///< Device owning every allocation.
         std::uint64_t pose = 0;          ///< Rigid placement generation included in this slot.
+        std::uint64_t layout = 0;        ///< Immutable part of the last actor upload to this slot.
         std::uint64_t revision = 0;      ///< Opaque batch built into this completion slot.
         std::uint64_t plantRevision = 0; ///< Cutout batch built into this completion slot.
         std::weak_ptr<World> level;      ///< Streamed structures referenced by the last combined build.
-        gpu::Buffer positions;           ///< Mapped world positions.
-        gpu::Buffer indices;             ///< Expanded strips.
+        gpu::Buffer actors;              ///< World positions, expanded strips and optional material data.
         gpu::Buffer instances;           ///< Level and actor references.
         gpu::Buffer bottomScratch;       ///< Temporary storage for the animated geometry.
         gpu::Buffer topScratch;          ///< Temporary storage for the combined scene.

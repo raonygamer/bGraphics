@@ -121,6 +121,10 @@ namespace graphics::rt
             auto& instance = instances.emplace_back();
             std::memcpy(instance.transform.matrix, part.Rows.data(), sizeof(instance.transform.matrix));
             instance.instanceCustomIndex = part.Tag();
+            // Inline ray queries expose this independent 24-bit field. Keep
+            // the custom index intact for alpha testing on every candidate.
+            if (part.Shape->Surface)
+                instance.instanceShaderBindingTableRecordOffset = (part.Shape->Surface << 1) | part.Slot();
             instance.mask = part.Shape->Mask == UINT32_MAX ? 1 : 1 | 4;
             instance.accelerationStructureReference = address.at(part.Shape);
         }

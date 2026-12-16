@@ -67,18 +67,18 @@ namespace graphics::scene
         std::vector<std::array<float, 3>> Positions; ///< XYZ triples without material attributes.
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.
 
-        std::vector<std::uint32_t> Reflectance;                                         ///< Low 24 bits are diffuse RGB. The high byte selects a reflection map, or zero.
-        std::vector<std::array<float, 2>> Coordinates;                                  ///< Repeating diffuse UVs indexed by the same vertices as Positions.
-        std::vector<std::uint32_t> Diffuse;                                             ///< Up to 255 mip descriptors followed by their BGRA texels.
-        std::vector<std::uint32_t> LayeredStreams;                                      ///< Solid baked surfaces drawn with source alpha blending.
-        std::vector<std::uint32_t> MaskedStreams;                                       ///< Already captured cutouts in physical memory.
-        Canopy Cutouts;                                                                 ///< Only populated when a shadow pass requests coverage.
-        std::unordered_map<std::uint32_t, std::shared_ptr<const PropMesh>> MaskedParts; ///< Alpha-tested models by batch address.
-        std::optional<std::array<float, 3>> Celestial;                                  ///< Position of the sun or moon billboard.
-        bool Moon = false;                                                              ///< Select the cooler light.
-        std::vector<Fixture> Fixtures;                                                  ///< Light sources reconstructed from resident materials.
-        std::vector<std::uint32_t> Shafts;                                              ///< Physical streams of authored light beams.
-        std::vector<std::uint32_t> Illumination;                                        ///< Physical streams simulating local light on surfaces.
+        std::vector<std::uint32_t> Reflectance;                                   ///< Low 24 bits are diffuse RGB. The high byte selects a reflection map, or zero.
+        std::vector<std::array<float, 2>> Coordinates;                            ///< Repeating diffuse UVs indexed by the same vertices as Positions.
+        std::vector<std::uint32_t> Diffuse;                                       ///< Mip descriptors, BGRA texels and local model attributes.
+        std::vector<std::uint32_t> LayeredStreams;                                ///< Solid baked surfaces drawn with source alpha blending.
+        std::vector<std::uint32_t> MaskedStreams;                                 ///< Already captured cutouts in physical memory.
+        Canopy Cutouts;                                                           ///< Only populated when a shadow pass requests coverage.
+        std::unordered_map<std::uint32_t, std::shared_ptr<const PropMesh>> Parts; ///< Prepared material or cutout geometry by model batch address.
+        std::optional<std::array<float, 3>> Celestial;                            ///< Position of the sun or moon billboard.
+        bool Moon = false;                                                        ///< Select the cooler light.
+        std::vector<Fixture> Fixtures;                                            ///< Light sources reconstructed from resident materials.
+        std::vector<std::uint32_t> Shafts;                                        ///< Physical streams of authored light beams.
+        std::vector<std::uint32_t> Illumination;                                  ///< Physical streams simulating local light on surfaces.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param reflections Include the material maps used by specular hits.

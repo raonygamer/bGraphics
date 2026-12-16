@@ -38,7 +38,8 @@ namespace graphics::rt
             Vector WindMinimum;                 ///< Earliest displaced vertex over one refresh cycle.
             Vector WindMaximum;                 ///< Opposite corner of the swept wind region.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
-            Vector Ambient;                     ///< Shaded campaign light and diffuse multiplier.
+            Vector Ambient;                     ///< Diffuse irradiance from the environment.
+            UInt4 Tables;                       ///< Two unit material tables and live model data.
         };
 
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
@@ -169,6 +170,9 @@ namespace graphics::rt
         current.Direction[3] = .012f * options.ShadowSoftness;
         current.Tint = sun.Tint;
         parameters.Ambient = sun.Ambient;
+        parameters.Tables[2] = static_cast<std::uint32_t>(actors.Positions.size() * 3);
+        if (!actors.Attributes.empty())
+            parameters.Tables[3] = parameters.Tables[2] + static_cast<std::uint32_t>(actors.Indices.size());
         if (actors.Changed)
         {
             std::copy_n(actors.Minimum.begin(), 3, current.Minimum.begin());
@@ -210,8 +214,12 @@ namespace graphics::rt
         parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };
         changes.clear();
         for (unsigned i = 0; i < 2; ++i)
+        {
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
                 parameters.Counts[2 + i] = static_cast<unsigned>(mesh->Indices.size());
+            if (const auto& unit = frame.Geometry->Units[i])
+                parameters.Tables[i] = unit->MaterialOffset;
+        }
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const LightField* previous = nullptr;
@@ -267,7 +275,7 @@ namespace graphics::rt
                            full.height <= device.Properties.limits.maxImageDimension2D / 3 && options.ReflectionDistance <= 120.f &&
                            std::ranges::all_of(data.Units, [](const auto& mesh)
         {
-            return !mesh || mesh->Indices.size() / 3 <= 0x7ffff;
+            return !mesh || mesh->Indices.size() / 3 <= 0x7fff8;
         });
         if (!reuse || (reflections && (reflections->Size.width != full.width || reflections->Size.height != full.height)))
             reflections.reset();

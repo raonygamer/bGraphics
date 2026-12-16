@@ -69,7 +69,9 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
     const uint unit = query.CommittedInstanceID();
     const uint primitive = query.CommittedPrimitiveIndex();
     float3 normal, albedo;
-    material(unit, primitive, direction, normal, albedo);
+    material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
+             query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
+             direction, false, normal, albedo);
     // A distant surface still blocks the sky. Keep its diffuse response
     // without launching secondary visibility queries outside bounce reach.
     if (distance > Filter.z)

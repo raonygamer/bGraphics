@@ -12,6 +12,7 @@ namespace graphics::scene
     {
         using Point = std::array<float, 3>; ///< Model-space coordinates in metres.
         std::uint32_t Stream = 0;           ///< Physical start of the position stream.
+        std::uint32_t Surface = 0;          ///< First material word in the unit table. Zero for geometry-only builds.
         std::uint32_t Mask = UINT32_MAX;    ///< First triangle in unit coverage data, or UINT32_MAX for opaque geometry.
         std::vector<Point> Positions;       ///< Shared by all placements of the part.
         std::vector<std::uint32_t> Indices; ///< Non-degenerate triangle list.
@@ -26,6 +27,12 @@ namespace graphics::scene
         /// @param stride Byte distance between successive positions.
         /// @return Whether positions and indices were validated and rebased.
         bool Decode(std::span<const std::byte> vertices, unsigned stride);
+
+        /// @param table Shared mip and surface records of the resident unit.
+        /// @param colour Average RGB with optional mip index in the upper byte.
+        /// @param vertices Packed vertices beginning at the first decoded position.
+        /// @param stride Byte distance between successive positions.
+        void Describe(std::vector<std::uint32_t>& table, std::uint32_t colour, std::span<const std::byte> vertices, unsigned stride);
     };
 
     /// One current placement of a part, independent of the raster draw list.

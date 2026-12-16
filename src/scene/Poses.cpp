@@ -135,7 +135,7 @@ namespace graphics::scene
         return mesh;
     }
 
-    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated) noexcept
+    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept
     {
         if ((!motion && (foreground || (!mask && draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade)))) || !Animated(registers, draw, bool(mask)))
             return false;
@@ -153,6 +153,7 @@ namespace graphics::scene
                     return true;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
+            instance.Diffuse = std::move(diffuse);
             instance.Stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
             instance.Mask = std::move(mask);
             if (instance.Mask)

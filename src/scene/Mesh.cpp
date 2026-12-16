@@ -3,7 +3,9 @@
 #include <bjit/guest/Machine.hpp>
 #include <cmath>
 #include <cstring>
+#include <graphics/scene/DiffuseMip.hpp>
 #include <graphics/scene/Mesh.hpp>
+#include <graphics/scene/PropTable.hpp>
 #include <runner/nv2a/TextureFormat.hpp>
 #include <span>
 #include <string_view>
@@ -212,11 +214,24 @@ namespace graphics::scene
                 {
                     const auto& part = parts[i];
                     const auto& stream = streams[i];
-                    if (placed && stream.Stride == sizeof(Canopy::Vertex) && part.Material >= 0 && unsigned(part.Material) + sizeof(black::ModelMaterial) <= model.MaterialBytes)
+                    if (placed && part.Material >= 0 && unsigned(part.Material) + sizeof(black::ModelMaterial) <= model.MaterialBytes)
                     {
                         black::ModelMaterial material = {};
-                        if (Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) && (material.Class == 0 || material.Class == 2) && (material.Flags & black::UnitMaterial::Cutout))
-                            PlacedCutout(model.Batches + i, stream, material);
+                        if (Read((model.Materials + part.Material).As<black::ModelMaterial>(), material))
+                        {
+                            const auto batch = model.Batches + i;
+                            if (stream.Stride == sizeof(Canopy::Vertex) && (material.Class == 0 || material.Class == 2) && (material.Flags & black::UnitMaterial::Cutout))
+                                PlacedCutout(batch, stream, material);
+                            else if (colours && material.Class <= 2 && !(material.Flags & (black::UnitMaterial::Blended | black::UnitMaterial::Cutout)))
+                            {
+                                const auto colour = Sample(material.Texture);
+                                if (auto shape = PropTable::Read(machine, batch, material, bytes))
+                                {
+                                    shape->Describe(mesh.Diffuse, colour, bytes, stream.Stride);
+                                    mesh.Parts.emplace(batch.GetAddress(), std::move(shape));
+                                }
+                            }
+                        }
                     }
                     if (!lighting || !model.Parameters || stream.Stride != sizeof(Fixture::Vertex) || part.Material < 0 || part.Parameters < 0 || unsigned(part.Material) >= model.MaterialBytes || unsigned(part.Parameters) + sizeof(black::AdditiveParameters) > model.ParameterBytes)
                         continue;
@@ -408,41 +423,36 @@ namespace graphics::scene
                 if (colours)
                 {
                     const auto diffuse = material.Class == 1 || material.Class == 8 ? material.Diffuse : material.Texture;
-                    const auto [it, inserted] = samples.try_emplace(diffuse.GetAddress(), 0);
-                    if (inserted)
-                        it->second = Reflectance(diffuse);
-                    mesh.Reflectance.insert(mesh.Reflectance.end(), triangles.size() / 3, uv ? it->second : it->second & 0xffffffu);
+                    const auto colour = Sample(diffuse);
+                    mesh.Reflectance.insert(mesh.Reflectance.end(), triangles.size() / 3, uv ? colour : colour & 0xffffffu);
                 }
+            }
+
+            /// @param address Relocated material texture.
+            /// @return Shared diffuse colour and optional mip index for a world or model surface.
+            std::uint32_t Sample(GPointer<black::UnitTexture> address)
+            {
+                const auto [it, inserted] = samples.try_emplace(address.GetAddress(), 0);
+                if (inserted)
+                    it->second = Reflectance(address);
+                return it->second;
             }
 
             /// @param address The unlit diffuse texture, independent of the baked lighting atlas.
             /// @return Average RGB for GI and an optional texture index for reflections.
             std::uint32_t Reflectance(GPointer<black::UnitTexture> address)
             {
-                using namespace runner::nv2a;
                 constexpr std::uint32_t Neutral = 0x808080;
                 black::UnitTexture texture = {};
                 if (!Read(address, texture) || !texture.Data)
                     return Neutral;
-                auto width = texture.Width, height = texture.Height;
-                const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
-                if (!format || !std::has_single_bit(width) || !std::has_single_bit(height) || width > 2048 || height > 2048 || format->Layout == TextureLayout::Linear || format->Encoding == TexelEncoding::I8)
-                    return Neutral;
-                const auto levels = (texture.Format >> 16) & 15;
-                auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address.GetAddress() & 0xF0000000u));
+                const auto data = (texture.Data & 0x0FFFFFFFu) | (address.GetAddress() & 0xF0000000u);
                 const unsigned limit = textured && maps < 255 ? 4096 : 64;
-                for (unsigned mip = 1; mip < levels && width * height > limit; ++mip)
-                {
-                    data = data + LevelBytes(*format, width, height, 1);
-                    width = std::max(1u, width >> 1);
-                    height = std::max(1u, height >> 1);
-                }
-                if (width * height > 4096 || !Array(data, LevelBytes(*format, width, height, 1), bytes, 16384))
+                DiffuseMip mip = {};
+                mip.Format = texture.Format;
+                if (!mip.Read(machine, data, texture.Width, texture.Height, limit, bytes))
                     return Neutral;
-                std::vector<std::uint32_t> pixels;
-                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
-                if (pixels.empty())
-                    return Neutral;
+                const auto& pixels = mip.Pixels;
                 std::uint32_t rgb = 0;
                 for (unsigned shift = 0; shift < 24; shift += 8)
                 {
@@ -451,13 +461,13 @@ namespace graphics::scene
                         total += (pixel >> shift) & 255;
                     rgb |= (total / std::uint32_t(pixels.size())) << shift;
                 }
-                if (textured && maps < 255 && pixels.size() == width * height)
+                if (textured && maps < 255)
                 {
                     // One word per entry. A 24-bit texel offset and two log2
                     // dimensions cover every power-of-two mip accepted above.
                     if (mesh.Diffuse.empty())
                         mesh.Diffuse.resize(256);
-                    mesh.Diffuse[++maps] = std::uint32_t(mesh.Diffuse.size()) | (std::bit_width(width / 2u) << 24) | (std::bit_width(height / 2u) << 28);
+                    mesh.Diffuse[++maps] = std::uint32_t(mesh.Diffuse.size()) | mip.Dimensions;
                     mesh.Diffuse.append_range(pixels);
                     rgb |= maps << 24;
                 }
@@ -519,6 +529,7 @@ namespace graphics::scene
                         leaves.Alpha.push_back(std::byte(pixel >> 24));
                     leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
                 }
+                const auto colour = batch && colours ? Sample(GPointer<black::UnitTexture>(address)) : 0;
                 if (!Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
                     return;
                 const auto source = stream.GetAddress() & 0x0fffffffu;
@@ -531,7 +542,9 @@ namespace graphics::scene
                     const auto first = std::ranges::min(shape->Indices);
                     if (!shape->Decode(std::span(bytes).subspan(first * sizeof(Canopy::Vertex)), sizeof(Canopy::Vertex)))
                         return;
-                    mesh.MaskedParts.emplace(batch, std::move(shape));
+                    if (colours)
+                        shape->Describe(mesh.Diffuse, colour, std::span(bytes).subspan(first * sizeof(Canopy::Vertex)), sizeof(Canopy::Vertex));
+                    mesh.Parts.emplace(batch, std::move(shape));
                 }
                 else
                     mesh.MaskedStreams.push_back(source);

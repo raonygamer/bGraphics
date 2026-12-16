@@ -5,6 +5,8 @@
 #include "Surface.hlsli"
 #include "Mesh.hlsli"
 
+ByteAddressBuffer Live[2] : register(t10); // Surviving panes and posed actors.
+
 static const float s_Horizon = 180;
 
 // For a thin solid caster a point sample can cover an entire lighting
@@ -239,19 +241,107 @@ float3 nearby(float3 origin, float3 normal)
     return sum;
 }
 
-// Static hits carry a per-triangle diffuse colour. Dynamic instances only supply visibility.
-void material(uint unit, uint primitive, float3 direction, out float3 normal, out float3 albedo)
+float2 uvAt(uint unit, uint base, uint vertex)
+{
+    uint address = IndexOffsets[unit] + 4 * (base + 2 * vertex);
+    return asfloat(unit == 0 ? Meshes[0].Load2(address) : Meshes[1].Load2(address));
+}
+
+float3 unpackRGB(uint packed)
+{
+    return float3((packed >> 16) & 255, (packed >> 8) & 255, packed & 255) / 255;
+}
+
+uint texel(uint unit, uint index)
+{
+    if (unit == 2)
+        return Live[1].Load(index * 4);
+    return meshWord(unit, index);
+}
+
+float3 sampleImage(uint unit, uint table, uint descriptor, float2 st)
+{
+    const uint2 size = 1u << (uint2(descriptor >> 24, descriptor >> 28) & 15);
+    const uint base = table + (descriptor & 0xffffffu);
+    const float2 p = frac(st) * size - .5;
+    const uint2 low = uint2(int2(floor(p))) & (size - 1);
+    const uint2 high = (low + 1) & (size - 1);
+    const uint2 rows = base + uint2(low.y, high.y) * size.x;
+    const float2 f = frac(p);
+    return lerp(lerp(unpackRGB(texel(unit, rows.x + low.x)), unpackRGB(texel(unit, rows.x + high.x)), f.x),
+                lerp(unpackRGB(texel(unit, rows.y + low.x)), unpackRGB(texel(unit, rows.y + high.x)), f.x), f.y);
+}
+
+float3 sampleMip(uint unit, uint table, uint map, float2 st)
+{
+    return sampleImage(unit, table, meshWord(unit, table + map), st);
+}
+
+// Derive the actual animated face from the same vertices and strip indices
+// as the acceleration build. No projection through the current camera.
+float3 actorSurface(uint primitive, float2 bary, inout float3 albedo)
+{
+    uint3 points = Live[1].Load3(4 * Tables.z + primitive * 12) * 12;
+    const float3 a = asfloat(Live[1].Load3(points.x));
+    const float3 b = asfloat(Live[1].Load3(points.y));
+    const float3 c = asfloat(Live[1].Load3(points.z));
+    if (Tables.w)
+    {
+        points += 4 * Tables.w;
+        const uint3 first = Live[1].Load3(points.x);
+        if (first.z)
+        {
+            const float2 st = asfloat(first.xy) * (1 - bary.x - bary.y) +
+                asfloat(Live[1].Load2(points.y)) * bary.x + asfloat(Live[1].Load2(points.z)) * bary.y;
+            // The map offsets start at one so a 1x1 first map is valid.
+            albedo = sampleImage(2, Tables.w + Tables.z - 1, first.z, st);
+        }
+    }
+    return cross(b - a, c - a);
+}
+
+// The instance record is independent of the alpha-test tag. A rigid mesh
+// can occur at many poses. Barycentrics stay in its local frame and the
+// inverse transpose carries its normal through non-uniform transforms.
+void material(uint unit, uint primitive, uint record, float2 bary, float3x3 inverse,
+              float3 direction, bool detailed, out float3 normal, out float3 albedo)
 {
     normal = -direction;
     albedo = .38;
     if (unit < 2)
     {
         normal = faceNormal(unit, primitive, direction);
-        const uint offset = unit == 0 ? Counts.z : Counts.w;
+        const uint offset = Counts[2 + unit];
         if (offset > 0)
+            albedo = unpackRGB(meshWord(unit, offset + primitive));
+        return;
+    }
+    float3 n = 0;
+    const uint slot = record & 1;
+    if (unit == 2 && Tables.z)
+        n = actorSurface(primitive, bary, albedo);
+    else if (record && Tables[slot])
+    {
+        const uint surface = Tables[slot] + (record >> 1);
+        const uint colour = meshWord(slot, surface);
+        const uint map = colour >> 24;
+        const uint face = surface + 1 + primitive * (map ? 7 : 1);
+        const uint packed = meshWord(slot, face);
+        n = float3(int3(packed << 22, packed << 12, packed << 2) >> 22);
+        n = mul(n, inverse);
+        albedo = unpackRGB(colour);
+        if (detailed && map)
         {
-            const uint colour = meshWord(unit, offset + primitive);
-            albedo = float3((colour >> 16) & 255, (colour >> 8) & 255, colour & 255) / 255;
+            const float2 st = (1 - bary.x - bary.y) * uvAt(slot, face + 1, 0)
+                + bary.x * uvAt(slot, face + 1, 1) + bary.y * uvAt(slot, face + 1, 2);
+            albedo = sampleMip(slot, Tables[slot], map, st);
         }
     }
+    else if (unit == 3 || unit == 4 || unit == 5)
+    {
+        n = unit == 3 ? cardNormal(Masks[0], primitive) :
+            unit == 4 ? cardNormal(Masks[1], primitive) : cardNormal(Masks[2], primitive);
+    }
+    if (dot(n, n) > 0)
+        normal = normalize(dot(n, direction) > 0 ? -n : n);
 }

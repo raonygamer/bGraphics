@@ -67,7 +67,8 @@ namespace graphics::rt
         /// @param bytes Data uploaded once at unit entry.
         /// @param indices Optional triangle list following the vertices.
         /// @param materials Optional diffuse colours, UVs and mip data after the indices.
-        void Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, const scene::Mesh* materials = nullptr)
+        /// @return Material table offset in words after the start of the indices, or zero.
+        std::uint32_t Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, const scene::Mesh* materials = nullptr)
         {
             auto size = bytes.size() + indices.size();
             std::span<const std::uint32_t> colours;
@@ -106,6 +107,7 @@ namespace graphics::rt
                     std::memcpy(next, stream.data(), stream.size());
                     next += stream.size();
                 }
+            return textures.empty() ? 0 : static_cast<std::uint32_t>((size - textures.size() - bytes.size()) / 4);
         }
     }
 
@@ -368,7 +370,7 @@ namespace graphics::rt
                 auto& unit = *Units[i];
                 unit.Source = mesh;
                 const auto positions = std::as_bytes(std::span(mesh->Positions));
-                Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
+                unit.MaterialOffset = Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
                 unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
                 unit.Triangles.BuildTriangles(commands, unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
                 if (!mesh->Cutouts.Indices.empty())

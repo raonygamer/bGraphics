@@ -5,17 +5,6 @@ Texture2D<float4> SceneColour : register(t5);
 // World-space shading uses the same triangle and diffuse mip whether or not
 // the hit is on screen. Reconstruct UVs from the ray and triangle plane so
 // the reduced-precision distance in a cached record cannot slide the texture.
-float2 uvAt(uint unit, uint base, uint vertex)
-{
-    uint address = IndexOffsets[unit] + 4 * (base + 2 * vertex);
-    return asfloat(unit == 0 ? Meshes[0].Load2(address) : Meshes[1].Load2(address));
-}
-
-float3 unpackRGB(uint packed)
-{
-    return float3((packed >> 16) & 255, (packed >> 8) & 255, packed & 255) / 255;
-}
-
 float3 diffuseAt(uint unit, uint primitive, float3 origin, float3 direction, out float3 normal)
 {
     const uint first = 3 * primitive;
@@ -39,21 +28,27 @@ float3 diffuseAt(uint unit, uint primitive, float3 origin, float3 direction, out
     const float2 st = uvAt(unit, coords, meshWord(unit, first)) * (1 - weights.x - weights.y) +
                       uvAt(unit, coords, meshWord(unit, first + 1)) * weights.x +
                       uvAt(unit, coords, meshWord(unit, first + 2)) * weights.y;
-    const uint table = coords + 2 * (IndexOffsets[unit] / 12);
-    const uint descriptor = meshWord(unit, table + map);
-    const uint2 size = 1u << (uint2(descriptor >> 24, descriptor >> 28) & 15);
-    const uint base = table + (descriptor & 0xffffffu);
-    const float2 p = frac(st) * size - .5;
-    const uint2 low = uint2(int2(floor(p))) & (size - 1);
-    const uint2 high = (low + 1) & (size - 1);
-    const uint2 rows = base + uint2(low.y, high.y) * size.x;
-    const float2 f = frac(p);
-    return lerp(lerp(unpackRGB(meshWord(unit, rows.x + low.x)), unpackRGB(meshWord(unit, rows.x + high.x)), f.x),
-                lerp(unpackRGB(meshWord(unit, rows.y + low.x)), unpackRGB(meshWord(unit, rows.y + high.x)), f.x), f.y);
+    return sampleMip(unit, Tables[unit], map, st);
 }
 
-// Store the intersection independently of its radiance. Even an unchanged
-// mirror ray must see this frame's emitter intensities.
+// Static geometry keeps a compact triangle reference. For a moving hit the
+// ray query has the only copy of its current barycentrics and normal matrix.
+// Shade it here and carry its RGB to the resolve for this frame only.
+static const uint s_Live = 2u << 29;
+static const uint s_LiveCode = 0xffff0u;
+
+float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, float distance)
+{
+    const float3 sky = sqrt(skyRadiance(direction));
+    const float3 start = hit + .012 * normal;
+    float3 light = Ambient.rgb + nearby(start, normal);
+    const float cosine = saturate(dot(normal, Sun.xyz));
+    if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
+        light += Tint.rgb * (cosine * Tint.w);
+    const float3 colour = saturate(albedo * sqrt(light));
+    return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
+}
+
 uint2 intersection(float3 origin, float3 direction)
 {
     RayDesc ray = { origin, .002, direction, Specular.y };
@@ -66,30 +61,32 @@ uint2 intersection(float3 origin, float3 direction)
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return uint2(0, 0);
-    return uint2(asuint(query.CommittedRayT()), (query.CommittedInstanceID() << 29) | query.CommittedPrimitiveIndex());
+    const float distance = query.CommittedRayT();
+    const uint unit = query.CommittedInstanceID();
+    const uint primitive = query.CommittedPrimitiveIndex();
+    if (unit < 2)
+        return uint2(asuint(distance), (unit << 29) | primitive);
+
+    float3 normal, albedo;
+    material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
+             query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
+             direction, true, normal, albedo);
+    const float3 hit = origin + direction * distance;
+    const uint3 rgb = uint3(round(saturate(illuminate(hit, normal, albedo, direction, distance)) * 255));
+    return uint2(asuint(distance), s_Live | (rgb.r << 16) | (rgb.g << 8) | rgb.b);
 }
 
 float3 radiance(float3 origin, float3 direction, uint2 sample)
 {
-    const float3 sky = sqrt(skyRadiance(direction));
-    if (sample.x == 0)
-        return sky;
-
-    const float distance = asfloat(sample.x);
-    const float3 hit = origin + direction * distance;
     const uint unit = sample.y >> 29;
-    const uint primitive = sample.y & 0x1fffffffu;
-    float3 normal = -direction;
-    float3 albedo = .38;
-    if (unit < 2)
-        albedo = diffuseAt(unit, primitive, origin, direction, normal);
-    const float3 start = hit + .012 * normal;
-    float3 light = Ambient.rgb + nearby(start, normal);
-    const float cosine = saturate(dot(normal, Sun.xyz));
-    if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
-        light += Tint.rgb * (cosine * Tint.w);
-    const float3 colour = saturate(albedo * sqrt(light));
-    return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
+    if (unit == 2)
+        return unpackRGB(sample.y);
+    if (!sample.x)
+        return sqrt(skyRadiance(direction));
+    const float distance = asfloat(sample.x);
+    float3 normal;
+    const float3 albedo = diffuseAt(unit, sample.y & 0x1fffffffu, origin, direction, normal);
+    return illuminate(origin + direction * distance, normal, albedo, direction, distance);
 }
 
 #if defined(REUSE) || defined(RESOLVE)
@@ -108,9 +105,10 @@ uint4 loadRecord(Texture2D<uint> field, int2 p)
     const uint axis = field.Load(int3(p + planeOffset(), 0));
     const uint hit = field.Load(int3(p + 2 * planeOffset(), 0));
     const uint code = hit & 0xfffffu;
-    // Only opaque static geometry needs a primitive for the material lookup.
-    const uint index = code < 0xffffeu ? ((code & 1u) << 29) | (code >> 1) : (code == 0xffffeu ? 3u : 2u) << 29;
     const uint range = ((header >> 24) << 12) | (hit >> 20);
+    if (code >= s_LiveCode)
+        return uint4(header & 0x7fffffu, axis, 0, s_Live | ((code & 15u) << 20) | range);
+    const uint index = ((code & 1u) << 29) | (code >> 1);
     const uint distance = range ? (range << 7) + 0x3b000000u : 0;
     return uint4(header & 0x7fffffu, axis, distance | ((header & 0x800000u) << 8), index);
 }
@@ -136,7 +134,7 @@ bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orient
     if (any(screen < 0) || any(screen >= Viewport.zw))
         return false;
     const uint4 prior = loadRecord(OldHits, int2(screen));
-    if (!prior.x || prior.y != orientation || (prior.w >> 29) == 2 || (prior.w >> 29) == 5 ||
+    if (!prior.x || prior.y != orientation || (prior.w >> 29) == 2 ||
         abs(f16tof32(prior.x) - v.z) > .001 + v.z * .0008)
         return false;
     const float2 offset = abs(frac(screen) - .5);
@@ -176,7 +174,6 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     return float4(radiance(origin, direction, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
 }
 #else
-ByteAddressBuffer Panes : register(t10);
 
 // Only the stencil-covered pixels pay for this primary intersection.
 // Mask 2 isolates the nearest surviving pane from the room behind it.
@@ -191,9 +188,9 @@ bool paneSurface(float3 view, float farDepth, out float3 centre, out float3 norm
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
     const uint start = 36 * query.CommittedPrimitiveIndex();
-    const float3 a = asfloat(Panes.Load3(start));
-    const float3 b = asfloat(Panes.Load3(start + 12));
-    const float3 c = asfloat(Panes.Load3(start + 24));
+    const float3 a = asfloat(Live[0].Load3(start));
+    const float3 b = asfloat(Live[0].Load3(start + 12));
+    const float3 c = asfloat(Live[0].Load3(start + 24));
     normal = normalize(cross(b - a, c - a));
     if (dot(normal, direction) > 0)
         normal = -normal;
@@ -316,11 +313,13 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     const uint unit = record.w >> 29;
-    const uint code = unit < 2 ? (record.w << 1) | unit : (unit == 2 || unit == 5 || unit == 7 ? 0xfffffu : 0xffffeu);
+    // A live hit borrows the 20 distance bits and four otherwise reserved
+    // triangle bits for its colour. retained() always rejects that tag.
+    const uint code = unit == 2 ? s_LiveCode | ((record.w >> 20) & 15u) : (record.w << 1) | unit;
     // The 16 possible exponents between .002 and 120 m leave 16 mantissa
     // bits. Zero is outside the valid interval and identifies sky.
     const uint bits = record.z & 0x7fffffffu;
-    const uint range = bits ? ((bits - 0x3b000000u + 64) >> 7) : 0;
+    const uint range = unit == 2 ? record.w & 0xfffffu : bits ? ((bits - 0x3b000000u + 64) >> 7) : 0;
     Hits[p] = record.x | ((record.z >> 31) << 23) | ((range >> 12) << 24);
     Hits[p + planeOffset()] = record.y;
     Hits[p + 2 * planeOffset()] = (range << 20) | (code & 0xfffffu);
