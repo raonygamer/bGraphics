@@ -63,6 +63,7 @@ namespace graphics::scene
                     Fixture::Aim(mesh.Fixtures, beams);
                     std::ranges::sort(mesh.Shafts);
                     std::ranges::sort(mesh.Illumination);
+                    std::ranges::sort(mesh.Emissive);
                 }
                 if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty() && mesh.Illumination.empty())
                     return {};
@@ -123,7 +124,8 @@ namespace graphics::scene
             /// @param model Whether positions are local to a placed model.
             /// @param target Lights in the same space as the vertex stream.
             /// @param sheet Whether the gradient describes light in the air.
-            void Additive(GPointer<std::byte> stream, GPointer<black::AdditiveParameters> parameters, bool model, std::vector<Fixture>& target, bool sheet = false)
+            /// @param glow Optional tint of the emitting material, even for a flat halo.
+            void Additive(GPointer<std::byte> stream, GPointer<black::AdditiveParameters> parameters, bool model, std::vector<Fixture>& target, bool sheet = false, Fixture::Point* glow = nullptr)
             {
                 black::AdditiveParameters constants = {};
                 if (!Read(parameters, constants) || !(constants.Distance > 0))
@@ -138,6 +140,8 @@ namespace graphics::scene
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
                 const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &beams, constants.Colour[3], sheet);
+                if (glow && !triangles.empty() && constants.Colour[3] > 0)
+                    *glow = colour;
                 const auto physical = stream.GetAddress() & 0x0fffffff;
                 if (gradient == Fixture::Gradient::Shaft)
                     mesh.Shafts.push_back(physical);
@@ -149,6 +153,7 @@ namespace graphics::scene
             struct Fitting
             {
                 std::vector<Fixture> Lights; ///< Glow meshes in model space.
+                Fixture::Point Glow = {};    ///< Material tint before fitting a direction to the gradient.
                 Fixture::Point Low = {};     ///< Minimum of the projector lens.
                 Fixture::Point High = {};    ///< Maximum, equal to Low without a lens.
             };
@@ -169,7 +174,7 @@ namespace graphics::scene
                     if (!Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) || (material.Class != 0 && material.Class != 2) || !Read(material.Texture, texture))
                         continue;
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
-                    const bool tubes = name == "LobbyStripLight" && fitting.Lights.size() == 1 && fitting.Lights.front().Axis != Fixture::Point{};
+                    const bool tubes = name == "LobbyStripLight" && fitting.Lights.size() <= 1 && fitting.Glow != Fixture::Point{};
                     if ((!tubes && name != "JL_Bnk_Light") || !Array(stream.Draws, stream.Count, draws))
                         continue;
                     const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
@@ -177,7 +182,7 @@ namespace graphics::scene
                     unsigned count = 0;
                     for (const auto& draw : draws)
                         count = std::max(count, Triangles(draw));
-                    if (!Array(base, count * stream.Stride, bytes, 65536 * 24))
+                    if (triangles.empty() || !Array(base, count * stream.Stride, bytes, 65536 * 24))
                         continue;
                     Fixture::Point low, high;
                     for (std::size_t j = 0; j < triangles.size(); ++j)
@@ -193,7 +198,16 @@ namespace graphics::scene
                         }
                     }
                     if (tubes)
-                        fitting.Lights.front().FitTubes(low, high);
+                    {
+                        // A short glow surrounding a suspended strip does not
+                        // define a cone. The emitting faces still define the pair.
+                        auto source = fitting.Lights.empty() ? Fixture{ {}, fitting.Glow } : fitting.Lights.front();
+                        if (!source.FitTubes(low, high))
+                            continue;
+                        source.Parts = i < 64 ? std::uint64_t{ 1 } << i : 0;
+                        fitting.Lights.assign(1, source);
+                        mesh.Emissive.push_back(stream.Physical & 0x0fffffffu);
+                    }
                     else
                     {
                         fitting.Low = low;
@@ -240,7 +254,9 @@ namespace graphics::scene
                         continue;
                     const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
                     std::vector<Fixture> local;
-                    Additive(base, (model.Parameters + part.Parameters).As<black::AdditiveParameters>(), true, local);
+                    Additive(base, (model.Parameters + part.Parameters).As<black::AdditiveParameters>(), true, local, false, &output.Glow);
+                    for (auto& light : local)
+                        light.Parts = i < 64 ? std::uint64_t{ 1 } << i : 0;
                     int frame = part.Frame == 255 ? -1 : part.Frame;
                     for (unsigned n = 0; frame != -1 && n < model.FrameCount && n < 256; ++n)
                     {
@@ -254,7 +270,7 @@ namespace graphics::scene
                         for (const auto& source : local)
                             source.Add(output.Lights);
                 }
-                if (lighting && (!beams.empty() || output.Lights.size() == 1))
+                if (lighting && (!beams.empty() || output.Glow != Fixture::Point{}))
                     FindFaces(address, model, output);
             }
 
@@ -286,6 +302,7 @@ namespace graphics::scene
                     for (auto light : fitting.Lights)
                     {
                         light.Transform(placement.Matrix);
+                        light.Object = placement.Keys[2] | (std::uint64_t{ placement.Keys[3] } << 32);
                         light.Add(mesh.Fixtures);
                     }
                 }

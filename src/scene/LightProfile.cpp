@@ -1,6 +1,7 @@
 #include <graphics/scene/LightProfile.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -48,6 +49,18 @@ namespace graphics::scene
             return result;
         }
 
+        /// @param value Exact, hexadecimal unit key or 64-bit part mask.
+        /// @return The original bits, without a JSON number conversion.
+        std::uint64_t Identifier(const JSON& value)
+        {
+            const auto& text = value.get_ref<const std::string&>();
+            std::uint64_t result = 0;
+            const auto end = text.data() + text.size();
+            const auto parsed = std::from_chars(text.data(), end, result, 16);
+            Require(text.size() == 16 && parsed.ec == std::errc{} && parsed.ptr == end && result);
+            return result;
+        }
+
         /// @param items Complete list of one source type.
         /// @return Sources in stable editor order.
         std::vector<Lamp> Decode(const JSON& items)
@@ -59,6 +72,13 @@ namespace graphics::scene
             {
                 auto& lamp = result.emplace_back();
                 auto& source = lamp.Source;
+                if (item.contains("object"))
+                    source.Object = Identifier(item.at("object"));
+                if (item.contains("parts"))
+                {
+                    Require(source.Object != 0);
+                    source.Parts = Identifier(item.at("parts"));
+                }
                 lamp.Strength = Number(item.at("strength"), 0, 16);
                 lamp.Enabled = item.value("enabled", true);
                 source.Position = Vector(item.at("position"), -100000, 100000);
@@ -96,6 +116,12 @@ namespace graphics::scene
                 const auto& s = lamp.Source;
                 JSON item = { { "enabled", lamp.Enabled }, { "position", s.Position }, { "colour", s.Colour }, { "direction", s.Axis }, { "range", s.Range }, { "strength", lamp.Strength }, { "radii", s.Radii } };
                 item["source_radius"] = s.Aperture;
+                if (s.Object)
+                {
+                    item["object"] = std::format("{:016x}", s.Object);
+                    if (s.Parts)
+                        item["parts"] = std::format("{:016x}", s.Parts);
+                }
                 item["cone_cosine"] = s.BeamCosine;
                 item["tube"] = s.Tube;
                 item["spacing"] = s.Spacing;
@@ -173,13 +199,14 @@ namespace graphics::scene
         }
     }
 
-    void LightProfile::Append(std::vector<Fixture>& lights) const
+    void LightProfile::Append(std::vector<Fixture>& lights, std::span<const std::uint8_t> active) const
     {
         const auto prior = lights.size();
         lights.reserve(prior + Lights.size());
-        for (const auto& lamp : Lights)
+        for (std::size_t i = 0; i < Lights.size(); ++i)
         {
-            if (!lamp.Enabled || !lamp.Strength)
+            const auto& lamp = Lights[i];
+            if (!lamp.Enabled || !lamp.Strength || (i < active.size() && !active[i]))
                 continue;
             Fixture source = lamp.Source;
             for (auto& component : source.Colour)

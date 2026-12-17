@@ -1,3 +1,4 @@
+#include <graphics/scene/LightProfile.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
 
@@ -52,6 +53,91 @@ namespace graphics::scene
                 return 0;
             return model.States[state].Parts;
         }
+
+        /// @param model Shared damage state dictionary.
+        /// @param live Compact placement before visibility testing.
+        /// @return Parts remaining on this instance.
+        std::uint64_t Select(const black::UnitModel& model, const black::CompactModel& live)
+        {
+            return live.Enabled ? Select(model, live.State) : 0;
+        }
+
+        /// @param model Shared damage state dictionary.
+        /// @param live Compound placement before visibility testing.
+        /// @return All parts still present across the surviving components.
+        std::uint64_t Select(const black::UnitModel& model, const black::CompoundModel& live)
+        {
+            if (!live.Enabled || !live.Components || live.Count > model.ComponentCount)
+                return 0;
+            std::uint64_t mask = 0;
+            for (unsigned component = 0; component < live.Count; ++component)
+                mask |= Select(model, live.Components[component].State);
+            return mask;
+        }
+
+        /// @param object Game instance in either pool.
+        /// @return Both words of the placement key at +8, distinct from the model key.
+        std::uint64_t Identity(const black::UnitProp& object)
+        {
+            return object.Key[0] | (std::uint64_t{ object.Key[1] } << 32);
+        }
+    }
+
+    bool LampBindings::Update(const black::UnitSlot& slot, std::span<const Lamp> lamps, bool rebind)
+    {
+        // A prepared neighbour may have geometry but no initialized objects yet.
+        // Keep the last known emission until its pool is live again.
+        if (slot.State != black::UnitSlot::Ready || !slot.Active || !slot.Geometry)
+        {
+            pools = {};
+            return false;
+        }
+        const auto count = slot.Geometry->PropCount;
+        if (slot.CompactCount < 0 || slot.CompactCount > count || slot.CompoundCount < 0 || slot.CompoundCount > count)
+            return false;
+        const std::array now = { slot.Compact.GetAddress(), slot.Compound.GetAddress(), std::uint32_t(slot.CompactCount), std::uint32_t(slot.CompoundCount) };
+        bool changed = rebind || pools != now || Active.size() != lamps.size();
+        if (changed)
+        {
+            pools = now;
+            links.clear();
+            Active.assign(lamps.size(), 1);
+            std::unordered_multimap<std::uint64_t, std::size_t> owners;
+            for (std::size_t i = 0; i < lamps.size(); ++i)
+                if (const auto key = lamps[i].Source.Object)
+                {
+                    Active[i] = 0;
+                    owners.emplace(key, i);
+                }
+            const auto bind = [&](const auto& pool, int size, bool compound)
+            {
+                if (!pool || owners.empty())
+                    return;
+                for (int i = 0; i < size; ++i)
+                {
+                    auto [it, end] = owners.equal_range(Identity(pool[i].Object));
+                    for (; it != end; ++it)
+                        links.push_back({ it->second, i, compound });
+                }
+            };
+            bind(slot.Compact, slot.CompactCount, false);
+            bind(slot.Compound, slot.CompoundCount, true);
+        }
+        for (const auto& link : links)
+        {
+            const auto& source = lamps[link.Source].Source;
+            const auto& object = link.Compound ? slot.Compound[link.Index].Object : slot.Compact[link.Index].Object;
+            std::uint64_t parts = 0;
+            if (object.Active && object.Model && Identity(object) == source.Object)
+            {
+                const auto& model = *object.Model.As<const black::UnitModel>();
+                parts = link.Compound ? Select(model, *(slot.Compound + link.Index).As<const black::CompoundModel>()) : Select(model, *(slot.Compact + link.Index).As<const black::CompactModel>());
+            }
+            const bool emitting = source.Present(parts);
+            changed |= Active[link.Source] != emitting;
+            Active[link.Source] = emitting;
+        }
+        return changed;
     }
 
     void PropTable::Capture(const bjit::guest::Machine& machine, const black::UnitSlot& slot, unsigned index, const Mesh* unit)
@@ -104,10 +190,8 @@ namespace graphics::scene
                 if (!object.Active || !object.Model)
                     continue;
                 const auto& live = *(slot.Compact + i).As<const black::CompactModel>();
-                if (!live.Enabled)
-                    continue;
                 const auto& model = *object.Model.As<const black::UnitModel>();
-                append(model, Select(model, live.State), prefix | (unsigned(i) << 6), live.Root, {});
+                append(model, Select(model, live), prefix | (unsigned(i) << 6), live.Root, {});
             }
         if (slot.Compound && slot.CompoundCount <= slot.Geometry->PropCount)
             for (int i = 0; i < slot.CompoundCount; ++i)
@@ -116,15 +200,8 @@ namespace graphics::scene
                 if (!object.Active || !object.Model)
                     continue;
                 const auto& live = *(slot.Compound + i).As<const black::CompoundModel>();
-                if (!live.Enabled || !live.Components)
-                    continue;
                 const auto& model = *object.Model.As<const black::UnitModel>();
-                if (live.Count > model.ComponentCount)
-                    continue;
-                std::uint64_t mask = 0;
-                for (unsigned component = 0; component < live.Count; ++component)
-                    mask |= Select(model, live.Components[component].State);
-                append(model, mask, prefix | (1u << 30) | (unsigned(i) << 6), live.UseBody ? live.Body : live.Root, live.Transforms);
+                append(model, Select(model, live), prefix | (1u << 30) | (unsigned(i) << 6), live.UseBody ? live.Body : live.Root, live.Transforms);
             }
     }
 

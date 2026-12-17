@@ -46,6 +46,16 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
 #endif
         if (colour.w < 0 && source.cone.w > -1)
         {
+            // A measured pair stores projected area in bulb units. Older
+            // authored pairs without a radius already carry point intensity.
+            if (source.shape.w < 0)
+            {
+#ifdef LIGHTING
+                source.colour.rgb *= -source.shape.w;
+#endif
+                source.shape.w = source.cone.w;
+                source.cone.w = min(.36, source.cone.w);
+            }
 #ifdef LIGHTING
             source.tubes = float4(source.shape.xyz, -colour.w);
 #endif

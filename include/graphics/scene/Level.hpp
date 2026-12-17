@@ -82,6 +82,7 @@ namespace graphics::scene
         const bjit::guest::Machine& machine;                         ///< Source of checked reads.
         LightEditor editor;                                          ///< Title-thread profiles and debug controls.
         std::array<Identity, 2> resident = {};                       ///< Last guest state copied from both slots.
+        std::array<LampBindings, 2> bindings;                        ///< Live light sources in each resident unit.
         PropTable props;                                             ///< Part dictionaries for both streaming slots.
         std::vector<foundry::debug::BoxState> boxes;                 ///< Solid fixtures read on the title thread.
         std::array<std::vector<foundry::debug::BoxState>, 2> shapes; ///< Fixed and movable snapshots.

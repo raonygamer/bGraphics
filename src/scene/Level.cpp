@@ -105,7 +105,10 @@ namespace graphics::scene
             }
             if (now == resident[i] && shapes[i].empty())
                 continue;
-            if (resident[i].Address != now.Address || resident[i].Number != now.Number || resident[i].LevelID != now.LevelID || !rays)
+            const bool replaced = resident[i].Address != now.Address || resident[i].Number != now.Number || resident[i].LevelID != now.LevelID;
+            if (replaced)
+                bindings[i] = {};
+            if (replaced || !rays)
                 props.Release(i);
             shapes[i].clear();
             auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models) : nullptr;
@@ -121,7 +124,16 @@ namespace graphics::scene
             ++current.Revision;
         const Area area = { mission, world->Unit };
         const bool edited = editor.Select(area, { camera[0], camera[1], camera[2] });
-        const bool relit = changed || edited || mission != current.LevelID || world->Unit != current.Unit;
+        bool relit = changed || edited || mission != current.LevelID || world->Unit != current.Unit;
+        if (lights)
+            for (std::size_t i = 0; i < resident.size(); ++i)
+            {
+                const auto* profile = current.Units[i] ? editor.Find({ mission, resident[i].Number }) : nullptr;
+                if (profile && !profile->Infer)
+                    relit |= bindings[i].Update(world->Slots[i], profile->Lights, edited);
+                else if (changed)
+                    bindings[i] = {};
+            }
         const auto* environment = editor.Find(area);
         const auto bloom = environment ? environment->Bloom : Lens{};
         if (relit)
@@ -140,7 +152,11 @@ namespace graphics::scene
                         continue;
                     const auto* profile = editor.Find({ mission, resident[i].Number });
                     if (profile && !profile->Infer)
-                        profile->Append(fixtures);
+                    {
+                        if (resident[i].Number == area.Unit)
+                            editor.Observe(bindings[i].Active);
+                        profile->Append(fixtures, bindings[i].Active);
+                    }
                     else
                         for (const auto& fixture : unit->Fixtures)
                             fixture.Add(fixtures);
@@ -178,6 +194,7 @@ namespace graphics::scene
     {
         editor.Select({}, {});
         resident = {};
+        bindings = {};
         shapes = {};
         current.LevelID = UINT8_MAX;
         current.Unit = 0;

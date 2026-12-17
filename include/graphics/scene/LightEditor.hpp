@@ -18,6 +18,8 @@ namespace graphics::scene
         /// @param area Unit that has completed fixture extraction.
         /// @param fixtures Original world-space emitters in deterministic extraction order.
         void Supply(Area area, std::span<const Fixture> fixtures);
+        /// @param present Presence of the emitting parts in the current unit, in profile order.
+        void Observe(std::span<const std::uint8_t> present);
         /// @param area Current gameplay unit, or zero unit at level exit.
         /// @param position Camera origin for placing a new source.
         /// @return Whether the published lighting needs replacing.
@@ -54,6 +56,7 @@ namespace graphics::scene
         Fixture::Point camera = {};                         ///< Camera origin at last capture.
         bool dirty = false;                                 ///< Pending change to renderer inputs.
         bool fine = false;                                  ///< Small editing increments.
+        std::vector<std::uint8_t> presence;                 ///< Object states copied only when publishing a change.
         std::string status;                                 ///< Feedback on the root page.
         Area pending = {};                                  ///< Unit owned by the file operation.
         std::future<std::optional<LightProfile>> operation; ///< Save returns empty, reload returns a validated profile.

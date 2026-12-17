@@ -79,6 +79,7 @@ namespace graphics::scene
         std::vector<Fixture> Fixtures;                                            ///< Light sources reconstructed from resident materials.
         std::vector<std::uint32_t> Shafts;                                        ///< Physical streams of authored light beams.
         std::vector<std::uint32_t> Illumination;                                  ///< Physical streams simulating local light on surfaces.
+        std::vector<std::uint32_t> Emissive;                                      ///< Physical streams of the fluorescent tubes, excluding the surrounding cages.
 
         /// @param triangles Include opaque geometry in addition to lighting metadata.
         /// @param reflections Include the material maps used by specular hits.

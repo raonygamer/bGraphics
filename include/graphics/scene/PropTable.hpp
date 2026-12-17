@@ -17,6 +17,32 @@ namespace black
 namespace graphics::scene
 {
     struct Mesh;
+    struct Lamp;
+
+    /// Unit-local links from editable sources to BLACK's live placement pools.
+    class LampBindings
+    {
+    public:
+        std::vector<std::uint8_t> Active; ///< Physical availability, independent of the editor's enable flag.
+
+        /// @param slot Resident unit that owns these placements.
+        /// @param lamps Authored or inferred lights of the unit.
+        /// @param rebind Whether the unit or editor data changed.
+        /// @return Whether a change in emission requires publishing new lights.
+        bool Update(const black::UnitSlot& slot, std::span<const Lamp> lamps, bool rebind);
+
+    private:
+        /// Stable indices for one source and the pool entry that owns it.
+        struct Link
+        {
+            std::size_t Source; ///< Index into the unit's light list.
+            int Index;          ///< Instance in its pool, never a placement file index.
+            bool Compound;      ///< Whether the model has independent components.
+        };
+
+        std::array<std::uint32_t, 4> pools = {}; ///< Addresses and counts at binding time.
+        std::vector<Link> links;                 ///< Only sources bound to live objects.
+    };
 
     /// Title-thread dictionary of immutable model parts and their live placements.
     class PropTable

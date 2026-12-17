@@ -32,6 +32,9 @@ namespace graphics::scene
         constexpr Key Cone = 15;                                   ///< Spot cone.
         constexpr Key Place = 16;                                  ///< Snap to camera.
         constexpr Key Radius = 17;                                 ///< Finite point source radius.
+        constexpr Key Placement = 18;                              ///< Object key in the unit.
+        constexpr Key Parts = 19;                                  ///< Emitting part mask.
+        constexpr Key Present = 29;                                ///< Emission permitted by the game state.
         constexpr Key Colour = 20;                                 ///< First source RGB control.
         constexpr Key Ambient = 23;                                ///< First sky RGB control.
         constexpr Key Position = 26;                               ///< First XYZ control.
@@ -124,6 +127,15 @@ namespace graphics::scene
         Refresh();
     }
 
+    void LightEditor::Observe(std::span<const std::uint8_t> present)
+    {
+        if (!std::ranges::equal(presence, present))
+        {
+            presence.assign(present.begin(), present.end());
+            Refresh();
+        }
+    }
+
     void LightEditor::Poll()
     {
         if (!operation.valid() || operation.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -159,6 +171,7 @@ namespace graphics::scene
         if (active != area)
         {
             active = area;
+            presence.clear();
             status.clear();
             Refresh();
         }
@@ -221,7 +234,9 @@ namespace graphics::scene
                 const auto& s = lamp.Source;
                 const char* type = s.Spacing > 0 ? "TUBE" : s.Axis == Point{} ? "POINT"
                                                                               : "SPOT";
-                rows.push_back({ index + 1, Kind::Subtab, std::format("#{}  {}", index + 1, type), lamp.Enabled ? std::format("{:.1f} M", distance) : "OFF" });
+                const bool absent = index < presence.size() && !presence[index];
+                rows.push_back({ index + 1, Kind::Subtab, std::format("#{}  {}", index + 1, type), !lamp.Enabled ? "OFF" : absent ? "ABSENT"
+                                                                                                                                  : std::format("{:.1f} M", distance) });
             }
             return page;
         }
@@ -285,6 +300,14 @@ namespace graphics::scene
             }
             else
                 number(Radius, "SOURCE RADIUS M", s.Aperture);
+            if (s.Object)
+            {
+                rows.push_back({ Placement, Kind::Info, "OBJECT ID", std::format("{:016X}", s.Object) });
+                if (s.Parts)
+                    rows.push_back({ Parts, Kind::Info, "EMITTING PARTS", std::format("{:016X}", s.Parts) });
+                rows.push_back({ Present, Kind::Info, "SOURCE", path[1] > presence.size() ? "PENDING" : presence[path[1] - 1] ? "PRESENT"
+                                                                                                                              : "ABSENT" });
+            }
         }
         return page;
     }

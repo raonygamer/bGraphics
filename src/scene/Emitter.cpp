@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace graphics::scene
 {
@@ -40,6 +41,20 @@ namespace graphics::scene
                 {
                     std::ranges::copy(light.Tube, leaf.Shape.begin());
                     leaf.Colour[3] = -light.Spacing;
+                    if (light.Aperture > 0)
+                    {
+                        // Two cylindrical emitters, each projecting length times
+                        // diameter. Calibrate equal radiance against the compact
+                        // 16 cm luminous shell. The raster path uses its own gain.
+                        constexpr float ReferenceArea = std::numbers::pi_v<float> * .08f * .08f;
+                        const auto& span = light.Tube;
+                        const float area = 8 * std::hypot(span[0], span[1], span[2]) * light.Aperture;
+                        if (area > 0)
+                        {
+                            leaf.Cone[3] = light.BeamCosine;
+                            leaf.Shape[3] = -area / ReferenceArea;
+                        }
+                    }
                 }
             }
             return;

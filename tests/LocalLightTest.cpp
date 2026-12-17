@@ -377,6 +377,12 @@ int main()
     if (records.size() != 1 || records.front().Position[3] < 4 || records.front().Cone[1] != 1 || records.front().Shape[3] <= records.front().Cone[3])
         return 45;
     Fixture pair = lamps[0];
+    Fixture suspended = {};
+    if (!suspended.FitTubes({ -.77829f, .02303f, -.07188f }, { .79281f, .07627f, .11379f }) ||
+        std::abs(suspended.Tube[0] - .78555f) > .0001f || suspended.Tube[2] != 0 ||
+        std::abs(suspended.Spacing - .0621f) > .0001f || std::abs(suspended.Position[1] - .02103f) > .0001f ||
+        suspended.Axis[1] != -1 || suspended.FitTubes({}, {}))
+        return 51;
     pair.FitTubes({ -.0856f, .023f, -.765f }, { .1001f, .0763f, .807f });
     if (std::abs(pair.Spacing - .062f) > .001f || std::abs(pair.Position[1] - .021f) > .0001f)
         return 37;
@@ -385,6 +391,13 @@ int main()
     graphics::scene::Emitter::Build(std::span(&pair, 1), records);
     if (records.size() != 1 || std::abs(records.front().Shape[0] - .786f) > .001f || records.front().Colour[3] != -pair.Spacing || std::abs(records.front().Position[1] - 2.021f) > .001f)
         return 38;
+    if (std::abs(records.front().Shape[3] + 8.33f) > .04f || records.front().Cone[3] != pair.BeamCosine)
+        return 52;
+    pair.Aperture = 0;
+    records.clear();
+    graphics::scene::Emitter::Build(std::span(&pair, 1), records);
+    if (records.front().Shape[3] != pair.BeamCosine)
+        return 53;
     Fixture projectorBeam = { { 5, 1, -6 }, { .1f, .2f, .2f }, { 0, 0, -1 }, 9, 6, { .1f, 1.f } };
     const Fixture::Matrix frame = { { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 5, .8f, 0, 1 } } };
     projectorBeam.FitProjector({ -.21f, .075f, -.22f }, { .21f, .303f, -.17f }, frame);

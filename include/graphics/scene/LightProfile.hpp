@@ -77,6 +77,7 @@ namespace graphics::scene
         /// @param area Target unit.
         void Save(const std::filesystem::path& root, Area area) const;
         /// @param lights Merged surface lights of resident units.
-        void Append(std::vector<Fixture>& lights) const;
+        /// @param active Current physical state per source. Empty for a static profile.
+        void Append(std::vector<Fixture>& lights, std::span<const std::uint8_t> active = {}) const;
     };
 }

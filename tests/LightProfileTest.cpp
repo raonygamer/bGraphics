@@ -50,6 +50,8 @@ int main()
     settings.Lights.push_back({ Fixture{ { 0, 0, 0 }, { 0, 1, 0 } }, 1, false });
     settings.Lights.push_back({ Fixture{ { 1, 1, 1 }, { 1, 0, 1 } }, 0 });
     settings.Lights[2].Source.Aperture = .08f;
+    settings.Lights[0].Source.Object = 0x90cd98e97e8e42c0ULL;
+    settings.Lights[0].Source.Parts = 0x8000000000000001ULL;
     settings.Save(files.Path, area);
     auto saved = LightProfile::Read(files.Path, area);
     if (saved.Infer || saved.Lights.size() != 4 || saved.Sky.Angles != settings.Sky.Angles || saved.Bloom != settings.Bloom || saved.Air.Anisotropy != -.5f || saved.Lights[2].Enabled || saved.Lights[2].Source.Aperture != .08f)
@@ -58,6 +60,22 @@ int main()
     saved.Append(lights);
     if (lights.size() != 2 || lights[0].Colour[1] != 12 || lights[0].Axis[1] != -1 || lights[1].Colour[0] != .75f)
         return 4;
+    if (saved.Lights[0].Source.Object != settings.Lights[0].Source.Object || saved.Lights[0].Source.Parts != settings.Lights[0].Source.Parts)
+        return 10;
+    std::vector<Fixture> damaged;
+    saved.Append(damaged, std::array<std::uint8_t, 4>{ 0, 1, 1, 1 });
+    if (damaged.size() != 1 || damaged.front().Position != lights.back().Position)
+        return 11;
+    auto source = saved.Lights[0].Source;
+    if (source.Present(0) || source.Present(2) || !source.Present(1) || !source.Present(1ULL << 63))
+        return 12;
+    source.Parts = 0;
+    if (source.Present(0) || !source.Present(2))
+        return 13;
+    std::vector<Fixture> restored;
+    saved.Append(restored, std::array<std::uint8_t, 4>{ 1, 1, 1, 1 });
+    if (restored.size() != lights.size() || restored.front().Object != source.Object)
+        return 14;
     std::vector<Emitter> tree;
     Emitter::Build(lights, tree);
     if (tree.size() != 3)

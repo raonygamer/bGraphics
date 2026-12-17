@@ -136,7 +136,15 @@ Each packaged file in `assets/lighting/` supplies a version 1 profile for one of
 | `medium` | Relative density, scattering and absorption per metre, and Henyey–Greenstein anisotropy from −0.9 to 0.9. Positive values favour forward scattering. The medium is homogeneous within the active unit. |
 | `lights` | Null reconstructs fixtures from the player's level geometry. Save after lighting loads to materialize the complete list. An array replaces that unit's fixtures. An empty array deliberately removes them. Dynamic lights still follow the game. |
 | Each light | World position in metres, RGB colour, linear strength, optional enabled flag, range, direction and cone_cosine. A zero direction is omnidirectional. Nonzero directions are normalized. Keep tube and spacing data for fluorescent fittings. |
+| `lights[].object` | Optional placement ID within this unit. Use the 16 hexadecimal digits of the catalog's `secondary_key`, including leading zeros, as a JSON string. The model key identifies a shared asset and cannot distinguish instances. |
+| `lights[].parts` | Optional 16-digit hexadecimal mask of emitting model parts. Requires `object`. Any surviving selected part keeps this light active. Without a mask the whole placement owns it. |
 | `bloom` | Optional post-process strength, highlight threshold and filter radius. Zero strength skips the image capture and filter. Bloom uses resolved scene colour before the HUD. |
+
+Fluorescent fittings use the two luminous tubes in model space, including fittings with only a short halo. `source_radius` records one tube’s radius. For the traced inverse-square path, the inferred intensity scales with the combined projected area, relative to the 16 cm diameter compact bulb in the same level. This estimates relative output from the meshes. No absolute photometry is available. Older tube entries with zero radius keep their supplied intensity.
+
+Inferred model lights carry their placement ID and emitting part mask. When the unit activates, the runtime links them to compact or compound instances. It reads component damage states before visibility and LOD selection. A missing or disabled owner, or the loss of the selected part, stops its light. A restored part can emit again. Static zone lights and custom entries without an ID remain independent.
+
+The light editor shows the ID, mask and live source status. **Absent** means the game has removed or disabled the source. **Off** is the separate, persistent editor switch. Saving while a fixture is broken preserves the authored state. For an older saved list without IDs, **Restore Defaults** recovers the inferred bindings. Back up custom edits before saving over that list.
 
 Save Unit writes a temporary file and replaces the writable override only on success. Reload Unit validates the override off the frame thread and keeps the current settings on error. Restore Defaults applies the package settings and reconstructed fixtures in memory. Save explicitly to persist the reset.
 

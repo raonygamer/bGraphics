@@ -32,14 +32,24 @@ namespace graphics::scene
         float BeamCosine = .83f;         ///< Cosine of the visible beam half-angle.
         Point Tube = {};                 ///< Half span of a fluorescent tube, zero for compact sources.
         float Spacing = 0;               ///< Distance from the fitting centre to either tube.
-        float Aperture = 0;              ///< Radius in metres of a compact emitter or projector lens.
+        float Aperture = 0;              ///< Radius in metres of a bulb, tube or projector lens.
 
-        bool Skylight = false; ///< Atmospheric strip with two dim ends and a bright middle.
+        bool Skylight = false;    ///< Atmospheric strip with two dim ends and a bright middle.
+        std::uint64_t Object = 0; ///< Unit placement key of a breakable fitting. Zero for static sources.
+        std::uint64_t Parts = 0;  ///< Emissive parts in the model's intact state. Zero accepts any live representation.
 
         /// Anchor a twin fluorescent fitting to the emissive faces inside the housing.
         /// @param minimum Lower bound of the tube pair in model space.
         /// @param maximum Upper bound of the tube pair in model space.
-        void FitTubes(const Point& minimum, const Point& maximum);
+        /// @return Whether the two tubes form a valid horizontal pair.
+        bool FitTubes(const Point& minimum, const Point& maximum);
+
+        /// @param live Highest-detail parts remaining on the owner before camera culling.
+        /// @return Whether the emitting component survives. An empty selection follows the whole object.
+        bool Present(std::uint64_t live) const
+        {
+            return Parts ? (live & Parts) != 0 : live != 0;
+        }
 
         /// Trim the hidden part of a beam inside a projector housing.
         /// @param minimum Lower bound of the lens in model space.

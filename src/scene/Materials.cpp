@@ -200,7 +200,20 @@ namespace graphics::scene
             reference = Reflective;
         if (actors && !failed.load(std::memory_order_relaxed) && !(deferred && deferredFailed.load(std::memory_order_relaxed)))
         {
-            const auto receiver = surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
+            // A luminous surface supplies its own radiance. Keep the title's
+            // emitting texels but exclude them from diffuse lighting and AO.
+            // The housing is a separate stream and remains a shadow caster.
+            bool emitter = false;
+            if (stride == 24 && !foreground && recordedLevel)
+            {
+                const auto stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+                for (const auto& unit : recordedLevel->Units)
+                    if (unit && std::ranges::binary_search(unit->Emissive, stream))
+                        emitter = true;
+            }
+            if (emitter)
+                reference = Transparent;
+            const auto receiver = emitter ? raster::Surfaces::Receiver{} : surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
             if (!state.DepthWrite)
                 return;
             if (receiver.Albedo)

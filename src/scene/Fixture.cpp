@@ -38,17 +38,24 @@ namespace graphics::scene
         }
     }
 
-    void Fixture::FitTubes(const Point& minimum, const Point& maximum)
+    bool Fixture::FitTubes(const Point& minimum, const Point& maximum)
     {
         const auto extent = Difference(maximum, minimum);
-        if (!(extent[2] > extent[0] && extent[0] > 2 * extent[1] && extent[1] > 0 && extent[2] < 8))
-            return;
-        // The two hexagonal tubes run along model Z. Put the source just outside
-        // their lower faces, above the separate bars in the zone mesh.
+        // Wall fittings and suspended fittings have different local axes.
+        const int along = extent[0] > extent[2] ? 0 : 2;
+        const int across = 2 - along;
+        if (!(extent[along] > extent[across] && extent[across] > 2 * extent[1] && extent[1] > 0 && extent[along] < 8))
+            return false;
+        // Put the source just outside the lower faces of the two hexagonal
+        // tubes, above the separate protective bars in the zone mesh.
         Position = { (minimum[0] + maximum[0]) * .5f, minimum[1] - .002f, (minimum[2] + maximum[2]) * .5f };
         Axis = { 0, -1, 0 };
-        Tube = { 0, 0, extent[2] * .5f };
-        Spacing = .5f * (extent[0] - extent[1] * 2 / std::sqrt(3.f));
+        Tube = {};
+        Tube[along] = extent[along] * .5f;
+        Aperture = extent[1] * .5f;
+        Spacing = .5f * (extent[across] - extent[1] * 2 / std::sqrt(3.f));
+        Range = LampRange;
+        return true;
     }
 
     void Fixture::FitProjector(const Point& minimum, const Point& maximum, const Matrix& frame)
@@ -107,7 +114,7 @@ namespace graphics::scene
         if (!(Length(Position) < 100000 && Length(Axis) < 1.01f && Length(Colour) > 0 && Length(Colour) < 16))
             return;
         for (auto& other : lights)
-            if (Length(Difference(Position, other.Position)) < .45f)
+            if ((!Object || !other.Object || Object == other.Object) && Length(Difference(Position, other.Position)) < .45f)
             {
                 // Several fixtures contain both an additive halo and a smaller
                 // luminous volume. At equal range the latter locates the bulb.
