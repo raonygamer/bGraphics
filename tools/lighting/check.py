@@ -157,8 +157,11 @@ def stability(sequence, rect):
     return fmean(spatial), fmean(temporal)
 
 
-def motion(sequence, rect, minimum=0):
-    """Check a continuous camera pass for freezes, dropped illumination and one-frame flashes."""
+def motion(sequence, rect, minimum=0, spike=5):
+    """Check a continuous camera pass for freezes, dropped illumination and one-frame flashes.
+
+    A case can raise the spike allowance for game content that legitimately
+    changes between frames, such as a flame sprite crossing the region."""
     previous = None
     changes, exposure = [], []
     for frame in sequence:
@@ -172,9 +175,9 @@ def motion(sequence, rect, minimum=0):
     require(max(changes) > 1 and sum(x > .5 for x in changes) > len(changes) / 5, "no sustained movement")
     require(min(exposure) > .1 * median(exposure), "blackout during movement")
     require(min(exposure) >= minimum, f"minimum luma {min(exposure):.2f} below {minimum}")
-    spike = max(abs(b - (a+c)/2) for a, b, c in zip(exposure, exposure[1:], exposure[2:]))
-    require(spike < max(5, .2 * median(exposure)), f"exposure spike {spike:.2f}")
-    return len(exposure), spike
+    jump = max(abs(b - (a+c)/2) for a, b, c in zip(exposure, exposure[1:], exposure[2:]))
+    require(jump < max(spike, .2 * median(exposure)), f"exposure spike {jump:.2f}")
+    return len(exposure), jump
 
 
 def check_scene(root, level, unit, scene):
@@ -203,11 +206,13 @@ def check_scene(root, level, unit, scene):
             errors.append(f"{channel} {rect} {metric} {value:.2f} outside [{low}, {high}]")
     minimum = scene.get("minimum", {})
     require(minimum.keys() <= scene.get("motion", {}).keys(), "minimum requires motion")
+    spikes = scene.get("spike", {})
+    require(spikes.keys() <= scene.get("motion", {}).keys(), "spike requires motion")
     for channel, rect in scene.get("motion", {}).items():
         require(channel in images, f"movement without a matching {channel} still")
         with (base / f"{channel}.motion.ppm").open("rb") as stream:
             try:
-                motion(frames(stream), rect, minimum.get(channel, 0))
+                motion(frames(stream), rect, minimum.get(channel, 0), spikes.get(channel, 5))
             except ValueError as error:
                 errors.append(f"{channel} {error}")
     for channel, (rect, grain, change) in scene.get("stability", {}).items():

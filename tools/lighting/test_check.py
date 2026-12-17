@@ -113,6 +113,17 @@ class LightingChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "movement"):
             motion([good[0]] * 30, area)
 
+    def test_spike_allowance(self):
+        """A case allowance admits a small sprite flare and still rejects a flash."""
+        area = [20, 20, 70, 60]
+        dim = [flat(10 + i % 3) for i in range(32)]
+        flare = dim[:15] + [flat(18)] + dim[16:]
+        with self.assertRaisesRegex(ValueError, "exposure spike"):
+            motion(flare, area)
+        motion(flare, area, spike=8)
+        with self.assertRaisesRegex(ValueError, "exposure spike"):
+            motion(dim[:15] + [flat(40)] + dim[16:], area, spike=8)
+
     def test_crossing(self):
         """A brief loss of scattering may be too dim to trigger the flash threshold."""
         area = [20, 20, 70, 60]
