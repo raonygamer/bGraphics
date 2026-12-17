@@ -19,6 +19,8 @@ The numbers estimate the response of a neutral grey surface in the subtractive m
 | Graznei Bridge | 32 | 88,529 | 0.13245, 0.13117, 0.13186 | 0.32358, 0.28650, 0.23651 |
 | Spetriniv Gulag | 38 | 103,549 | 0.05422, 0.05411, 0.05404 | 0.14267, 0.14000, 0.13474 |
 
+Pooled estimates set the starting point. Units checked against the original at matched views carry their own exposure. Naszran Town's sunlit streets give the lowest pooled shade, 0.028. Its interior units 2 and 6 receive daylight only through openings, and the unit 4 sewer receives none. At twice that shade their darkest spawn views reached 0.38 to 0.45 of the original brightness. Units 2, 4 and 6 use ambient 0.14, 0.10 and 0.17, which puts every spawn view between 0.57 and 1.30.
+
 The renderer uses twice the shade response for ambient light. The peak directional channel sets intensity at 2× for daylight and 0.65× for the two night missions. These gains are exposure choices. The renderer combines RGB irradiance from these sources, visible lamps and bounces before applying it to diffuse albedo. A cosine-weighted diffuse ray escaping above the horizon samples a sky distribution normalized to the measured shade. Where GI is off or outside its support, the receiver uses this distribution's integral instead. The sun or moon has its own visibility ray. The sky angles remain estimates.
 
 The scene uses display-encoded UNORM textures. A gamma-two approximation makes multiplication by the square root of the linear gain equivalent to decoding the albedo, multiplying and encoding again. Both terms of the colour blend apply half that factor, allowing gains up to four in linear light without a colour copy. Dark materials stay dark under an intense lamp. Alpha still carries the reflection mask.
