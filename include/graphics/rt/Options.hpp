@@ -73,6 +73,7 @@ namespace graphics::rt
         std::uint32_t AOHistory = 32;     ///< Maximum effective age of an occlusion sample.
         std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
         std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
+        bool Timing = false;              ///< Log device time per traced pass.
 
         /// @return Whether to instrument the ambient visibility pass.
         bool Heatmap() const noexcept

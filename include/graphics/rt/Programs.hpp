@@ -5,6 +5,7 @@
 #include <array>
 #include <filesystem>
 #include <map>
+#include <string_view>
 #include <tuple>
 
 namespace graphics::rt
@@ -52,6 +53,10 @@ namespace graphics::rt
         ForegroundResolve,  ///< Separate bindings for a second rough resolve in the same submission.
         Fullscreen          ///< Full-screen triangle.
     };
+
+    /// @param stage Entry point.
+    /// @return Its enumerator name, which also names its shader module.
+    std::string_view Name(Stage stage) noexcept;
 
     /// Cached observer pipelines for a single device.
     class Programs

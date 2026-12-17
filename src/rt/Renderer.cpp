@@ -177,6 +177,12 @@ namespace graphics::rt
         }
     }
 
+    void Renderer::Mark(VkCommandBuffer commands, std::string_view label)
+    {
+        if (timing)
+            timer->Mark(commands, label);
+    }
+
     void Renderer::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
     {
         const auto& info = diagnostic.Source;
@@ -203,6 +209,11 @@ namespace graphics::rt
         lastSlot = pass.Slot;
         auto& frame = frames.at(pass.Slot);
         frame.Reset();
+        if (options.Timing && !timer)
+            timer = std::make_unique<gpu::Timer>(device, pass);
+        timing = options.Timing && timer->IsAvailable();
+        if (timing)
+            timer->Begin(pass);
         if (!world || world->Revision != data.Revision)
         {
             frame.Geometry = std::make_shared<World>(device);
@@ -211,6 +222,7 @@ namespace graphics::rt
         }
         else
             frame.Geometry = world;
+        Mark(pass.Commands, "World");
         if (!world->Scene.Handle)
             return;
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
@@ -235,6 +247,7 @@ namespace graphics::rt
                 frame.Models->Build(pass, world, actors, panes);
                 frame.Combined = frame.Models->GetScene();
             }
+            Mark(pass.Commands, "Actors");
         }
         else
         {
@@ -257,6 +270,7 @@ namespace graphics::rt
             try
             {
                 PrepareVisibility(pass, frame, options);
+                Mark(pass.Commands, "Visibility");
             }
             catch (const std::exception& error)
             {
@@ -357,6 +371,7 @@ namespace graphics::rt
             const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;
             const bool last = refined || (!half && (!filter || (stage == Stage::Wavelet && step + 1 == preset.Steps)));
             Synchronize(pass.Commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, last ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+            Mark(pass.Commands, Name(program));
         };
         const auto index = t.Index;
         auto* guides = &t.Guides[index];
@@ -392,6 +407,7 @@ namespace graphics::rt
             const auto composite = mask ? Stage::Masked : Stage::Composite;
             pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
         }
+        Mark(pass.Commands, metrics ? Name(Stage::Heatmap) : Name(mask ? Stage::Masked : Stage::Composite));
         DrawAir(backend, info, frame, mask);
         if (filter)
             t.Index ^= 1;

@@ -56,6 +56,7 @@ add_library(bGraphics SHARED
     src/gpu/LightBuffer.cpp
     src/gpu/Programs.cpp
     src/gpu/Dispatch.cpp
+    src/gpu/Timer.cpp
     src/raster/Surfaces.cpp
     src/raster/ParticleLighting.cpp
     src/raster/Bloom.cpp

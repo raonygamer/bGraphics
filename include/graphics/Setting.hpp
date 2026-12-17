@@ -122,6 +122,7 @@ namespace graphics
         DensityEnabled,          ///< Enable volumetric integration.
         WaveSpeedEnabled,        ///< Animate the surface.
         OpacityEnabled,          ///< Override smoke opacity.
+        GPUTiming,               ///< Log device time per traced pass.
     };
 
 }

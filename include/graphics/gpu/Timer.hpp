@@ -1,0 +1,73 @@
+#pragma once
+
+#include <graphics/gpu/Resources.hpp>
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+/// Device resources belonging to the mod's ordered passes.
+namespace graphics::gpu
+{
+    /// Device timestamps between labelled points of each slot's recording.
+    /// Results are collected when the slot returns, so no call waits on the device.
+    class Timer
+    {
+    public:
+        static constexpr std::uint32_t Capacity = 96;       ///< Timestamps available to one slot.
+        static constexpr std::int64_t Period = 500'000'000; ///< Nanoseconds between reports.
+
+        /// @param device Logical device and timestamp period.
+        /// @param pass Queue families and slot count of the recording renderer.
+        Timer(const Device& device, const Pass& pass);
+        /// Releases the query pool after the owner's last submission has completed.
+        ~Timer();
+        /// The pool has a single owner.
+        Timer(const Timer&) = delete;
+        /// The pool is bound to one device.
+        Timer& operator=(const Timer&) = delete;
+
+        /// @return Whether the drawing queue writes timestamps.
+        bool IsAvailable() const noexcept;
+        /// Collects the slot's preceding results and starts its range on the pass's recording.
+        /// Call outside rendering, once the slot has returned.
+        /// @param pass Recording scope of the slot.
+        void Begin(const Pass& pass);
+        /// Times the work recorded on this recording since the preceding mark.
+        /// A mark on another recording only starts a new interval.
+        /// @param commands Recording continuing the slot started by Begin.
+        /// @param label Static name of the interval, empty to start an interval without reporting one.
+        void Mark(VkCommandBuffer commands, std::string_view label);
+
+    private:
+        /// Interval recorded in one slot.
+        struct Point
+        {
+            std::string_view Label;                    ///< Work completed at this timestamp, empty for a boundary.
+            VkCommandBuffer Commands = VK_NULL_HANDLE; ///< Recording, since intervals never span queues.
+        };
+
+        /// Device time spent by one label over the current period.
+        struct Total
+        {
+            std::string_view Label; ///< Static name.
+            double Nanoseconds = 0; ///< Sum over the period.
+        };
+
+        /// @param slot Returned slot whose queries are written and complete.
+        void Collect(std::uint32_t slot);
+        /// Writes one report line and starts the next period.
+        void Report();
+
+        VkDevice owner;                         ///< Pool owner.
+        VkQueryPool pool = VK_NULL_HANDLE;      ///< Capacity queries per slot.
+        double period = 1;                      ///< Nanoseconds per timestamp tick.
+        std::uint64_t mask = 0;                 ///< Valid timestamp bits.
+        std::uint32_t current = UINT32_MAX;     ///< Slot being recorded.
+        std::vector<std::vector<Point>> points; ///< Marks written per slot, awaiting collection.
+        std::vector<std::uint64_t> results;     ///< Value and availability pairs read back.
+        std::vector<Total> totals;              ///< Labels in recording order.
+        std::vector<double> frames;             ///< Measured span of each submission in the period.
+        std::int64_t start = 0;                 ///< Monotonic time when the period began, in nanoseconds.
+    };
+}

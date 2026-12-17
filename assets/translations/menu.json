@@ -146,6 +146,8 @@
     "bgraphics/rt_volumetric_lighting/help": "Traces sunlight and local lights through the air. Density, scattering and absorption affect visibility. Objects block the light, forming shafts in the mist.",
     "bgraphics/rt_share_rays": "SHARE GI RAYS",
     "bgraphics/rt_share_rays/help": "Uses matching GI rays for AO. Requires Cached, High or Ultra and both filters. Fewer queries can still cost more on some GPUs.",
+    "bgraphics/rt_gpu_timing": "GPU TIMING",
+    "bgraphics/rt_gpu_timing/help": "Logs the GPU time of each ray tracing pass, measured with device timestamps, averaged every half second.",
     "bgraphics/rt_ao_rays": "RAYS PER SAMPLE",
     "bgraphics/rt_ao_rays/help": "Sets the number of rays per AO sample. More rays reduce grain but cost GPU time. Auto follows the quality preset.",
     "bgraphics/rt_bounce_distance": "BOUNCE DISTANCE",

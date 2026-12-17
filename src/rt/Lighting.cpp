@@ -394,6 +394,7 @@ namespace graphics::rt
         constexpr auto Compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         Order(pass.Commands, Compute | Fragment, Compute);
+        Mark(pass.Commands, "Lights");
         const auto table = probes ? surface->Probes.Handle : VK_NULL_HANDLE;
         const auto integrate = [&](LightField& t, Stage trace)
         {
@@ -408,6 +409,7 @@ namespace graphics::rt
                 const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || soften;
                 const bool more = (stage == trace && filter) || stage == Stage::Denoise;
                 Order(pass.Commands, Compute, more ? Compute : Fragment);
+                Mark(pass.Commands, Name(stage));
             };
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
@@ -440,6 +442,7 @@ namespace graphics::rt
                     diagnostic.Signal = signal;
                 }
                 pass.Draw(programs.Get(apply, pass, options.View >= Debug::RawShadows), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
+                Mark(pass.Commands, Name(apply));
             }
             if (history)
                 t.Index ^= 1;
@@ -471,13 +474,18 @@ namespace graphics::rt
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, planes);
             Order(pass.Commands, Compute, Fragment);
+            Mark(pass.Commands, Name(stage));
             const auto resolve = signal ? Stage::RoughResolve : Stage::ReflectionResolve;
             pass.Draw(programs.Get(resolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, resolve, { .History = signal ? signal : result, .Mask = mask }));
+            Mark(pass.Commands, Name(resolve));
             if (hits)
                 hits->Index ^= 1;
         }
         else if (specular)
+        {
             pass.Draw(programs.Get(Stage::Specular, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, Stage::Specular, { .Mask = mask }));
+            Mark(pass.Commands, Name(Stage::Specular));
+        }
         if (air)
             integrate(*air, Stage::Scattering);
         return diffuse ? &surface->Light[surface->Index ^ 1] : nullptr;
@@ -491,8 +499,13 @@ namespace graphics::rt
         const auto mask = pass.ReadStencil(info.Depth);
         if (!mask)
             return;
+        // Earlier callbacks of this slot may have switched recordings; start a new interval.
+        Mark(pass.Commands, {});
         if (relight)
+        {
             pass.Draw(programs.Get(Stage::Foreground, pass), programs.Layout, frame.Bind(pass, Stage::Foreground, { .Mask = mask }));
+            Mark(pass.Commands, Name(Stage::Foreground));
+        }
         if (!reflect || !pass.Colour.View)
             return;
         const auto* signal = frame.Radiance.get();
@@ -500,6 +513,7 @@ namespace graphics::rt
         if (!signal || radianceSize.width != info.Size.Width || radianceSize.height != info.Size.Height * planes)
         {
             pass.Draw(programs.Get(Stage::ForegroundSpecular, pass), programs.Layout, frame.Bind(pass, Stage::ForegroundSpecular, { .Mask = mask }));
+            Mark(pass.Commands, Name(Stage::ForegroundSpecular));
             return;
         }
         // The world resolve has consumed the temporary radiance. Never overwrite
@@ -512,7 +526,9 @@ namespace graphics::rt
         vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
         vkCmdDispatch(pass.Commands, (info.Size.Width + 7) / 8, (info.Size.Height + 7) / 8, planes);
         Order(pass.Commands, Compute, Fragment);
+        Mark(pass.Commands, Name(Stage::ForegroundRays));
         pass.Draw(programs.Get(Stage::RoughResolve, pass), programs.Layout, frame.Bind(pass, Stage::ForegroundResolve, { .History = signal, .Mask = mask }));
+        Mark(pass.Commands, Name(Stage::ForegroundResolve));
     }
 
     void Renderer::DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask)
@@ -534,6 +550,8 @@ namespace graphics::rt
             diagnostic.Signal = signal;
             diagnostic.Air = true;
         }
+        Mark(pass->Commands, {});
         pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = &field.Guide[index], .Signal = signal, .Mask = mask }));
+        Mark(pass->Commands, Name(apply));
     }
 }

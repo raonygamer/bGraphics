@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/gpu/Timer.hpp>
 #include <graphics/raster/LightSet.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/rt/Submission.hpp>
@@ -74,6 +75,9 @@ namespace graphics::rt
         /// @param frame Slot retaining the integrated volume.
         /// @param mask Foreground stencil, if available.
         void DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask);
+        /// @param commands Recording continuing the current slot.
+        /// @param label Work recorded since the preceding mark.
+        void Mark(VkCommandBuffer commands, std::string_view label);
         std::array<std::array<scene::Camera::Vector, 2>, 8> wind = {}; ///< Wind bounds since each tile last refreshed.
         std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
         std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.
@@ -97,6 +101,8 @@ namespace graphics::rt
         std::uint64_t revision = 0;                                    ///< Stream generation of cached samples.
         std::uint32_t lastSlot = UINT32_MAX;                           ///< Most recent use. Empty after its completion fence.
         RayDevice device;                                              ///< Dispatch functions and immutable limits.
+        std::unique_ptr<gpu::Timer> timer;                             ///< Created when timing is first requested, kept while queries may be in flight.
+        bool timing = false;                                           ///< Whether the current slot records timestamps.
         Programs programs;                                             ///< Lazily created pipelines.
         std::deque<Submission> frames;                                 ///< Transient references retained until the renderer reuses that slot.
         std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.

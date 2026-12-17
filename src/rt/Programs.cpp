@@ -4,6 +4,12 @@
 
 namespace graphics::rt
 {
+    std::string_view Name(Stage stage) noexcept
+    {
+        constexpr std::array<std::string_view, std::size_t(Stage::Fullscreen) + 1> Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "Scattering", "FilterAir", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "ForegroundRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Foreground", "ForegroundSpecular", "ForegroundResolve", "Fullscreen" };
+        return Names[static_cast<std::size_t>(stage)];
+    }
+
     Programs::Programs(const gpu::Device& device, std::filesystem::path path) :
         owner(device.Handle),
         directory(std::move(path))
@@ -57,12 +63,11 @@ namespace graphics::rt
 
     VkShaderModule Programs::Load(Stage stage, bool multi, bool variant)
     {
-        constexpr std::array Names = { "Occlusion", "OcclusionMasked", "Temporal", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "Scattering", "FilterAir", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "ForegroundRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Foreground", "ForegroundSpecular", "RoughResolve", "Fullscreen" };
         auto& handle = modules[{ stage, multi, variant }];
         if (handle)
             return handle;
         const auto suffix = stage >= Stage::Irradiance && stage < Stage::Scattering ? "Masked" : "Metrics";
-        const auto name = std::string(Names[static_cast<std::size_t>(stage)]) + (variant ? suffix : "") + (multi ? "MS.spv" : ".spv");
+        const auto name = std::string(Name(stage == Stage::ForegroundResolve ? Stage::RoughResolve : stage)) + (variant ? suffix : "") + (multi ? "MS.spv" : ".spv");
         handle = gpu::LoadShader(owner, (stage == Stage::Fullscreen ? directory.parent_path() : directory) / name);
         return handle;
     }

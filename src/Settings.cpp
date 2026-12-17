@@ -166,6 +166,7 @@ namespace graphics
                 Row::Toggle("shader_density_enabled", "", true),
                 Row::Toggle("water_speed_enabled", "", true),
                 Row::Toggle("particle_opacity_enabled", "", true),
+                Row::Toggle("rt_gpu_timing", label("bgraphics/rt_gpu_timing", "GPU TIMING")),
             };
         }
     }
@@ -375,6 +376,7 @@ namespace graphics
             return current;
         }),
                      90);
+        tracing->Add(page.MakeRow(GPUTiming), 91);
         auto enabled = page.MakeRow(RayTracing);
         enabled.SetDetails(std::move(tracing));
         graphics->Add(std::move(enabled), 100);
@@ -435,6 +437,7 @@ namespace graphics
             .AOHistory = static_cast<std::uint32_t>(page.Value(AOHistory)),
             .GIHistory = static_cast<std::uint32_t>(page.Value(GIHistory)),
             .MovingHistory = static_cast<std::uint32_t>(page.Value(MovingHistory)),
+            .Timing = page.IsEnabled(GPUTiming),
         };
         auto raster = GetShading();
         if (rays.Lighting() && effects.Available())
