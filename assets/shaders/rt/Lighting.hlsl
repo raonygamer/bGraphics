@@ -137,11 +137,33 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high, bool
     return false;
 }
 
+// A cone of neighbouring eye rays projects a finite footprint at each
+// scattering site. Keep partial transmission through foliage and grilles.
+// No receiver plane or surface shadow filter is involved in the medium.
+float airVisibility(float3 origin, float3 direction, float radius, float extent)
+{
+    RayDesc ray = { origin, .002, direction, s_Horizon };
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    float clear = 1;
+    while (query.Proceed())
+    {
+        if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
+            continue;
+        const float footprint = radius + extent * query.CandidateTriangleRayT();
+        clear *= 1 - coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(),
+                              query.CandidateTriangleBarycentrics(), footprint, true);
+        if (clear < 1. / 255.)
+            query.CommitNonOpaqueTriangleHit();
+    }
+    return query.CommittedStatus() == COMMITTED_NOTHING ? clear : 0;
+}
+
 // Estimate the fraction of the sky visible from the eye ray. Sample the
 // upper hemisphere in proportion to its radiance (1 + 2y). The phase
 // function is the only remaining weight. Preserve both sums until after
 // reconstruction so a clear sky has exactly unit visibility, even in motion.
-float2 skySample(float3 origin, float3 direction, float2 sample)
+float2 skySample(float3 origin, float3 direction, float2 sample, float radius)
 {
     const float y = .5 * (sqrt(1 + 8 * sample.x) - 1);
     float sine, cosine;
@@ -149,7 +171,7 @@ float2 skySample(float3 origin, float3 direction, float2 sample)
     const float2 horizontal = sqrt(saturate(1 - y * y)) * float2(cosine, sine);
     const float3 ray = float3(horizontal.x, y, horizontal.y);
     const float weight = 12.5663706 * phaseFunction(dot(direction, ray));
-    return float2(visible(origin, ray, s_Horizon) ? weight : 0, weight);
+    return float2(weight * airVisibility(origin, ray, radius, 0), weight);
 }
 
 // Adjacent camera rays share the four quarters of each distance stratum.
@@ -172,18 +194,19 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     // Sample the truncated exponential along the eye ray. Constant incident
     // radiance integrates analytically. Only visibility requires ray queries.
     const float loss = 1 - exp(-Air.y * distance);
-    const float rank = stratum(cell);
+    const float spread = Grid.z / (Viewport.w * abs(ProjectionXY.y));
+    const uint rank = stratum(cell) * 16 + stratum(cell >> 2);
     const float2 jitter = randomPair(cell, uint(age));
-    const float shift = (rank + jitter.x) / 16;
+    const float shift = (rank + jitter.x) / 256;
     if (any(Ambient.rgb > 0) && loss > 0)
     {
         const uint samples = 1 + ((1 + Trace.z) >> 1);
-        const float2 rotation = frac((rank * float2(5, 7) + float2(jitter.y, jitter.x)) / 16 +
+        const float2 rotation = frac((rank * float2(21, 29) + float2(jitter.y, jitter.x)) / 256 +
                                     age * float2(.41421356, .73205081));
         for (uint k = 0; k < samples; ++k)
         {
             const float t = -log(max(1e-7, 1 - (k + shift) * loss / samples)) / max(Air.y, 1e-8);
-            distant.xy += skySample(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)));
+            distant.xy += skySample(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)), t * spread);
         }
         distant.xy /= samples;
     }
@@ -195,8 +218,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
         {
             const float u = (float(i) + shift) / count;
             const float t = -log(max(1e-7, 1 - u * loss)) / max(Air.y, 1e-8);
-            if (visible(start + t * direction, Sun.xyz, s_Horizon))
-                exposure += 1;
+            exposure += airVisibility(start + t * direction, Sun.xyz, t * spread, Sun.w);
         }
         distant.z = exposure / count;
     }
