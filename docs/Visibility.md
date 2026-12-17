@@ -234,6 +234,21 @@ For a perspective projection, each pixel increment adds a constant vector to the
 
 In the moving Treneska forest, tunnel and hillside sweeps the AO filter interval changed from 4.17, 2.57 and 2.70 ms to 3.04, 2.13 and 2.21 ms respectively. At rest the already converged tunnel still took about 1.49 ms.
 
+The AO wavelet passes wider than one pixel read a checkerboard of their 5 by 5 kernel by default (SPARSE AO FILTER): 12 of the 25 taps, each weighted twice. Widths 2 and 8 take the even squares and widths 4 and 16 the odd ones, so the pattern alternates through the four passes and two consecutive passes together cover the full kernel. The one-pixel local pass keeps all its taps.
+
+| Tivliz U5, native, FULL, Ultra | Off (ms) | On (ms) | Change |
+| --- | ---: | ---: | ---: |
+| View 0, panning | 10.96 | 10.53 | −3.9% |
+| View 0, still | 11.06 | 10.59 | −4.3% |
+| View 2, panning | 9.61 | 9.10 | −5.4% |
+| View 2, still | 9.60 | 9.10 | −5.1% |
+| View 4, panning | 11.33 | 10.85 | −4.2% |
+| View 4, still | 11.32 | 10.83 | −4.4% |
+| View 7, panning | 11.71 | 11.16 | −4.7% |
+| View 7, still | 11.96 | 11.44 | −4.4% |
+
+Each value is the mean of two paced runs in balanced order. The four wide passes went from about 1.46 to 1.02 ms together, and no other pass moved by more than about 1%. On the Veblensk stills the mean absolute difference was 0.01 to 0.18 levels per view, below the 0.2 to 0.9 between two runs of the same build, and differences and overlays showed only scattered noise, evenly brighter and darker. The full regression routes passed natively and with FSR.
+
 ### Ray order
 
 When tracing three AO rays, each lane visits the sample with the highest sphere coordinate first. This aligns the traversal order within a wave. The loop still visits all three sample indices exactly once. Reordering the lanes of a GI workgroup by diffuse stratum also looked promising, but did not consistently help in the tunnel or on the hillside, so GI keeps the original pixel order.

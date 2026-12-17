@@ -162,6 +162,8 @@
     "bgraphics/rt_ao_passes/help": "Each pass gathers AO from farther away. Extra passes reduce grain but can soften narrow contacts. Auto follows quality.",
     "bgraphics/rt_ao_history": "AO HISTORY",
     "bgraphics/rt_ao_history/help": "Limits how many frames contribute to contact shading. A longer history steadies still images but reacts more slowly to motion.",
+    "bgraphics/rt_ao_sparse": "SPARSE AO FILTER",
+    "bgraphics/rt_ao_sparse/help": "The wider AO filter passes gather half of their usual neighbours, alternating between passes. This saves GPU time with nearly the same smoothing.",
     "bgraphics/rt_filter_gi": "GI FILTER",
     "bgraphics/rt_filter_gi/help": "Smooths indirect light across similar surfaces and successive frames. Direct shadows stay separate so their edges remain clear.",
     "bgraphics/rt_gi_history": "GI HISTORY",

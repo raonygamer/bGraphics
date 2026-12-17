@@ -18,6 +18,9 @@ namespace graphics::rt
             std::uint32_t Reach;   ///< Kernel radius in taps.
         };
 
+        /// Flag beside the kernel radius in Sequence.y: wide wavelet passes take half their taps.
+        constexpr std::uint32_t SparseKernel = 0x100;
+
         constexpr Preset Presets[] = { { 2, 1, 3, 1 }, { 2, 2, 4, 1 }, { 1, 1, 4, 2 }, { 1, 3, 5, 2 } }; ///< Low to ultra.
         using UInt4 = std::array<std::uint32_t, 4>;                                                      ///< Four HLSL unsigned integers.
 
@@ -365,7 +368,7 @@ namespace graphics::rt
                            t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
                            t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && prior.Depth == camera.Depth;
         const auto& previous = valid ? prior : camera;
-        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach, options.Tracing == Mode::Static || cached, options.AOHistory } };
+        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach | (options.SparseAO ? SparseKernel : 0u), options.Tracing == Mode::Static || cached, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {

@@ -115,6 +115,7 @@ namespace graphics
                 Row::Toggle("rt_filter_ao", label("bgraphics/rt_filter_ao", "AO FILTER"), true),
                 Row::Choice("rt_ao_passes", label("bgraphics/rt_ao_passes", "AO PASSES"), { "AUTO", "1", "2", "3", "4", "5" }),
                 Row::Range("rt_ao_history", label("bgraphics/rt_ao_history", "AO HISTORY"), 32, 4, 32, 4, " FRAMES"),
+                Row::Toggle("rt_ao_sparse", label("bgraphics/rt_ao_sparse", "SPARSE AO FILTER"), true),
                 Row::Toggle("rt_filter_gi", label("bgraphics/rt_filter_gi", "GI FILTER"), true),
                 Row::Range("rt_gi_history", label("bgraphics/rt_gi_history", "GI HISTORY"), 32, 4, 64, 4, " FRAMES"),
                 Row::Range("rt_moving_history", label("bgraphics/rt_moving_history", "GI IN MOTION"), 12, 2, 24, 2, " FRAMES"),
@@ -351,7 +352,7 @@ namespace graphics
         auto svgf = page.MakeRow(SVGF);
         auto denoiser = std::make_shared<foundry::ui::options::OptionPage>();
         denoiser->Title = svgf.GetLabel();
-        for (const auto row : { FilterAO, AOPasses, AOHistory, FilterGI, GIHistory, MovingHistory })
+        for (const auto row : { FilterAO, AOPasses, AOHistory, AOSparse, FilterGI, GIHistory, MovingHistory })
             denoiser->Add(page.MakeRow(row), int(row - FilterAO));
         svgf.SetDetails(std::move(denoiser));
         tracing->Add(std::move(svgf), 60);
@@ -438,6 +439,7 @@ namespace graphics
             .FilterGI = page.IsEnabled(FilterGI),
             .Passes = static_cast<std::uint32_t>(page.Value(AOPasses)),
             .AOHistory = static_cast<std::uint32_t>(page.Value(AOHistory)),
+            .SparseAO = page.IsEnabled(AOSparse),
             .GIHistory = static_cast<std::uint32_t>(page.Value(GIHistory)),
             .MovingHistory = static_cast<std::uint32_t>(page.Value(MovingHistory)),
             .Timing = page.IsEnabled(GPUTiming),
@@ -576,7 +578,7 @@ namespace graphics
             return false;
         if (row == SVGF && !page.IsEnabled(Occlusion) && !page.IsEnabled(Indirect))
             return false;
-        if (row >= FilterAO && row <= AOHistory && (!page.IsEnabled(SVGF) || !page.IsEnabled(Occlusion) || (row != FilterAO && !page.IsEnabled(FilterAO))))
+        if (row >= FilterAO && row <= AOSparse && (!page.IsEnabled(SVGF) || !page.IsEnabled(Occlusion) || (row != FilterAO && !page.IsEnabled(FilterAO))))
             return false;
         if (row >= FilterGI && row <= MovingHistory && (!page.IsEnabled(SVGF) || !page.IsEnabled(Indirect) || (row != FilterGI && !page.IsEnabled(FilterGI))))
             return false;

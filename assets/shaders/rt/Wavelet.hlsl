@@ -87,17 +87,23 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
     static const float s_Kernel[3] = { 3.0 / 8, 1.0 / 4, 1.0 / 16 };
     const Plane plane = planeAt(guide, id.xy);
     const float sharpness = rcp(s_Sharpness * sqrt(smoothedVariance(id.xy, cell, centre.y)) + 0.01);
-    const int reach = int(Sequence.y);
+    const int reach = int(Sequence.y & 0xffu);
+    // A sparse wide pass keeps the taps whose offsets sum to one parity, even at
+    // widths 2 and 8 and odd at 4 and 16, at twice their weight. Successive
+    // passes cover the other half, so the footprint stays that of the full kernel.
+    const bool sparse = (Sequence.y & 0x100u) != 0 && StepWidth > 1;
+    const int parity = (firstbitlow(StepWidth) & 1u) ? 0 : 1;
+    const float scale = sparse ? 2 : 1;
     float value = centre.x, variance = centre.y, total = 1;
     for (int y = -reach; y <= reach; ++y)
-        for (int x = -reach; x <= reach; ++x)
+        for (int x = sparse ? -reach + ((parity + reach - y) & 1) : -reach; x <= reach; x += sparse ? 2 : 1)
         {
             const int2 q = int2(id.xy) + int2(x, y) * int(StepWidth);
             if ((x == 0 && y == 0) || !inside(q))
                 continue;
             const int slot = cell + 12 * y + x;
             const float2 other = tap(q, slot);
-            const float weight = s_Kernel[abs(x)] * s_Kernel[abs(y)] / (s_Kernel[0] * s_Kernel[0]) *
+            const float weight = scale * s_Kernel[abs(x)] * s_Kernel[abs(y)] / (s_Kernel[0] * s_Kernel[0]) *
                                  surfaceWeight(plane, q - int2(id.xy), surface(q, slot), abs(other.x - centre.x) * sharpness);
             value += weight * other.x;
             variance += weight * weight * other.y;

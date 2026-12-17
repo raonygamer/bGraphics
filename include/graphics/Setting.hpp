@@ -71,6 +71,7 @@ namespace graphics
         FilterAO,                ///< Denoise ambient occlusion.
         AOPasses,                ///< Spatial filter iteration count.
         AOHistory,               ///< Maximum occlusion history.
+        AOSparse,                ///< Alternate halves of the wide filter kernels.
         FilterGI,                ///< Denoise diffuse light.
         GIHistory,               ///< Maximum diffuse history.
         MovingHistory,           ///< Diffuse history during motion.

@@ -72,6 +72,7 @@ namespace graphics::rt
         bool FilterGI = true;             ///< Apply the diffuse filter when permitted.
         std::uint32_t Passes = 0;         ///< Occlusion wavelet passes, zero for the preset.
         std::uint32_t AOHistory = 32;     ///< Maximum effective age of an occlusion sample.
+        bool SparseAO = true;             ///< Wide occlusion filter passes take alternate halves of their kernel.
         std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
         std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
         bool Timing = false;              ///< Log device time per traced pass.
