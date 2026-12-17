@@ -201,7 +201,12 @@ namespace graphics::scene
                     const bool projector = name == "JL_Bnk_Light" && part.Frame == 255;
                     // Some projector heads share their texture with the pole.
                     // Only a fitted face matching a cone can replace its origin.
-                    const bool lens = material.Class == 0 && !tubes && !projector && (name == "Bulb" || fitting.Glow != Fixture::Point{});
+                    // Naszran Town places each bulb as a breakable model of its
+                    // own. Glass1 occurs only in that mission, and only as these
+                    // closed shells 0.24 to 0.3 m across. Unit profiles switch
+                    // off the bulbs that the game's baked lighting leaves dark.
+                    const bool globe = name == "Glass1" && model.Count == 1;
+                    const bool lens = globe || (material.Class == 0 && !tubes && !projector && (name == "Bulb" || fitting.Glow != Fixture::Point{}));
                     if ((!tubes && !projector && !lens) || !Array(stream.Draws, stream.Count, draws))
                         continue;
                     const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
@@ -240,7 +245,7 @@ namespace graphics::scene
                     source.Parts = std::uint64_t{ 1 } << i;
                     if (lens)
                     {
-                        if (!source.FitLens(faces) || !Bind(model, part.Frame, std::span(&source, 1)) || !source.Attach(fitting.Lights, name == "Bulb"))
+                        if (!source.FitLens(faces, globe) || !Bind(model, part.Frame, std::span(&source, 1)) || !source.Attach(fitting.Lights, name == "Bulb" || globe))
                             continue;
                     }
                     else
