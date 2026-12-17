@@ -19,9 +19,9 @@
   },
   "medium": {
     "density": 1,
-    "scattering": 0.003,
-    "absorption": 0.009,
-    "anisotropy": 0.25
+    "scattering": 0.03,
+    "absorption": 0.003,
+    "anisotropy": 0.26
   },
   "bloom": {
     "strength": 0,

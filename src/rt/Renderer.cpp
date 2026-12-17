@@ -195,7 +195,7 @@ namespace graphics::rt
         pass->Draw(programs.Get(stage, *pass, true), programs.Layout, set);
     }
 
-    void Renderer::Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
+    void Renderer::Record(runner::render::Backend& backend, gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
     {
         diagnostic = {};
         if (options.View >= Debug::RawShadows)
@@ -312,7 +312,7 @@ namespace graphics::rt
             if (options.View == Debug::Reflections || inspect)
             {
                 if (options.View == Debug::Scattering)
-                    DrawAir(pass, frame, mask);
+                    DrawAir(backend, info, frame, mask);
                 targets.reset();
                 return;
             }
@@ -320,7 +320,7 @@ namespace graphics::rt
         if (!options.Occlusion)
         {
             targets.reset();
-            DrawAir(pass, frame, mask);
+            DrawAir(backend, info, frame, mask);
             return;
         }
         const auto illuminatedScene = frame.Combined;
@@ -392,7 +392,7 @@ namespace graphics::rt
             const auto composite = mask ? Stage::Masked : Stage::Composite;
             pass.Draw(programs.Get(composite, pass, options.View == Debug::Occlusion), programs.Layout, frame.Bind(pass, composite, { .Guides = guides, .Signal = input, .History = half ? &t.Refined[index] : guides, .Mask = mask }));
         }
-        DrawAir(pass, frame, mask);
+        DrawAir(backend, info, frame, mask);
         if (filter)
             t.Index ^= 1;
         t.Last = info.Frame;

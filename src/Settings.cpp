@@ -444,6 +444,7 @@ namespace graphics
             raster.Relight = rays.View == rt::Debug::Off && (rays.Shadows || rays.Indirect) && !page.IsEnabled(OriginalLighting);
             raster.BakedReduction = raster.Relight ? .01f * page.Value(BakedShading) : 0;
             raster.Unbaked = raster.Relight && !page.IsEnabled(LightingSetting(Lightmaps));
+            raster.TraceMedium = raster.Relight && rays.Volume;
             raster.ReplaceMaps = raster.TraceReflections && !page.IsEnabled(OriginalReflections);
             if (rays.Shadows)
                 raster.Shadows = raster.Lights = 0;

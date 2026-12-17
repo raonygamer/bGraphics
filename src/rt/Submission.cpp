@@ -132,6 +132,9 @@ namespace graphics::rt
         const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
+        // Diagnostics display the integral alone and have no colour input.
+        if (stage == Stage::Haze || stage == Stage::HazeMasked)
+            bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = pass.Colour.View ? &scene : &resolved;
         const VkDescriptorBufferInfo probes = { inputs.Probes, 0, VK_WHOLE_SIZE };
         if (inputs.Probes)
             bind(20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &probes;

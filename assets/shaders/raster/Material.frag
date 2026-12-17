@@ -54,7 +54,7 @@ void main()
     // reference itself, greater-or-equal includes it.
     if ((material.z != 0. && base.a == 0.) || round(alpha * 255.) < smoke.z + material.y)
         discard;
-    result = vec4(mix(fog.rgb, base.rgb, clamp(haze.x,0.,1.)), alpha);
+    result = vec4(mix(fog.rgb, base.rgb, clamp(haze.x + smoke.w,0.,1.)), alpha);
 }
 #elif defined(MODEL) || defined(SCENERY)
 // Opaque BLACK material classes 0/4/7 use a vertex tint and optionally
@@ -102,7 +102,7 @@ void main()
         colour += texture(layer, secondary.xy / secondary.w).rgb * base.a;
 #endif
     float alpha = material.z != 0. ? base.a : 1.;
-    result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x,0.,1.)), material.w != 0. ? mask : alpha);
+    result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x + smoke.w,0.,1.)), material.w != 0. ? mask : alpha);
 }
 #elif defined(PARTICLE)
 void main()

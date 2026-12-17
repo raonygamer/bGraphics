@@ -611,7 +611,7 @@ namespace graphics::scene
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
-            renderer->Record(*recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, playback);
+            renderer->Record(backend, *recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, playback);
             traced = pass.Frame;
         }
         catch (const std::exception& e)

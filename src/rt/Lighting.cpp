@@ -92,6 +92,7 @@ namespace graphics::rt
         bool ReservoirFailure = false;      ///< Retry only when replacing the field.
         gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
+        bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
         raster::Lighting::Sun Sky = {};     ///< Sky that lit the previous frame.
         Vector Minimum = {};                ///< Prior lower extent of animated geometry and presence flag.
@@ -144,16 +145,19 @@ namespace graphics::rt
         /// @param stride Width of a sampling cell.
         /// @param history Retain the previous signal and guide for reprojection.
         /// @param mixed Integrate indirect light separately from direct shadows.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed) :
+        /// @param filterAir Reconstruct scattered light before upsampling.
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir) :
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
             std::array<VkImageMemoryBarrier, 5> barriers = {};
             unsigned count = 0;
-            const std::array images = { &Light[0], &Guide[0], &Light[1], &Guide[1], &Direct };
-            const unsigned pairs = history ? 2 : 1;
-            for (auto* image : std::span(images).first(2 * pairs + unsigned(mixed)))
+            FilterAir = filterAir;
+            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr };
+            for (auto* image : images)
             {
+                if (!image)
+                    continue;
                 image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
@@ -230,8 +234,9 @@ namespace graphics::rt
                 field.reset();
                 return;
             }
-            if (!field || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed);
+            const bool filterAir = &field == &air && parameters.Air[0] > 0;
+            if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir);
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
@@ -400,14 +405,21 @@ namespace graphics::rt
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, inputs.Mask != VK_NULL_HANDLE, options.ShareRays && trace != Stage::Scattering));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
                 vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
-                const bool filtered = (diffuse || soften) && trace != Stage::Scattering;
-                Order(pass.Commands, Compute, filtered && stage != Stage::DenoiseWide && stage != Stage::Penumbra ? Compute : Fragment);
+                const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || soften;
+                const bool more = (stage == trace && filter) || stage == Stage::Denoise;
+                Order(pass.Commands, Compute, more ? Compute : Fragment);
             };
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
             dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
-            if (diffuse && trace != Stage::Scattering)
+            if (t.FilterAir)
+            {
+                // The trace has consumed the previous guide. Leave its new
+                // counterpart and the unfiltered history intact for next frame.
+                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1] });
+            }
+            else if (diffuse && trace != Stage::Scattering)
             {
                 // Reprojection has consumed both old images. Only this frame's
                 // unfiltered light and guide survive into the next frame.
@@ -503,19 +515,25 @@ namespace graphics::rt
         pass.Draw(programs.Get(Stage::RoughResolve, pass), programs.Layout, frame.Bind(pass, Stage::ForegroundResolve, { .History = signal, .Mask = mask }));
     }
 
-    void Renderer::DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask)
+    void Renderer::DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask)
     {
         if (!frame.Air)
             return;
+        // The reflection input predates shading and occlusion. Resolve the
+        // destination only when the medium needs the finished surface colour.
+        const auto pass = gpu::Pass::Open(backend, info, !diagnostic.Source.Color);
+        if (!pass)
+            return;
         const auto& field = *frame.Air;
         const auto index = field.Light[1].Handle ? field.Index ^ 1 : 0;
+        const auto* signal = field.FilterAir ? &field.Guide[index ^ 1] : &field.Light[index];
         const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
         if (diagnostic.Source.Color)
         {
             diagnostic.Guides = &field.Guide[index];
-            diagnostic.Signal = &field.Light[index];
+            diagnostic.Signal = signal;
             diagnostic.Air = true;
         }
-        pass.Draw(programs.Get(apply, pass), programs.Layout, frame.Bind(pass, apply, { .Guides = &field.Guide[index], .Signal = &field.Light[index], .Mask = mask }));
+        pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = &field.Guide[index], .Signal = signal, .Mask = mask }));
     }
 }

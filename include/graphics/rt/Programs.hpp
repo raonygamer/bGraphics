@@ -32,6 +32,7 @@ namespace graphics::rt
         Resampled,          ///< Reuse local emitter samples for direct lighting.
         ResampledProbes,    ///< Combine emitter reservoirs with irradiance probes.
         Scattering,         ///< Integrated illumination in the air.
+        FilterAir,          ///< Spatial reconstruction of the scattering integral.
         Denoise,            ///< Variance-guided diffuse light filter.
         DenoiseWide,        ///< Dilated second pass and direct visibility resolve.
         Penumbra,           ///< Filter sky visibility without the GI denoiser.

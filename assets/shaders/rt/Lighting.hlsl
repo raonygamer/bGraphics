@@ -143,6 +143,22 @@ float phaseFunction(float cosine)
     return (1 - g * g) * (.25 / 3.14159265) * rsqrt(d) / d;
 }
 
+// Invert the phase CDF to sample the sky without counting light from
+// directions occluded by the level. The phase cancels against the PDF.
+float3 incidentSky(float3 origin, float3 direction, float2 sample)
+{
+    const float g = Air.w;
+    const float r = (1 - g * g) / (1 - g + 2 * g * sample.x);
+    const float cosine = abs(g) > .001 ? clamp((1 + g * g - r * r) / (2 * g), -1., 1.) : 2 * sample.x - 1;
+    const float3 axis = normalize(cross(direction, abs(direction.y) < .98 ? float3(0, 1, 0) : float3(1, 0, 0)));
+    float sine, cosinePhi;
+    sincos(6.2831853 * sample.y, sine, cosinePhi);
+    const float3 ray = cosine * direction + sqrt(saturate(1 - cosine * cosine)) * (axis * cosinePhi + cross(direction, axis) * sine);
+    if (ray.y <= 0 || !visible(origin, ray, s_Horizon))
+        return 0;
+    return skyRadiance(ray);
+}
+
 float3 scattering(float3 start, float3 end, uint2 cell, float age)
 {
     if (Air.x <= 0)
@@ -155,11 +171,26 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
     // radiance integrates analytically. Only visibility requires ray queries.
     const float loss = 1 - exp(-Air.y * distance);
     const float scatter = loss * Air.x / max(Air.y, 1e-8);
-    float3 result = Ambient.rgb * scatter;
+    const float shift = frac(dot(float2(cell), float2(.754877666, .569840296)) + age * .618033989);
+    float3 result = 0;
+    if (any(Ambient.rgb > 0) && scatter > 0)
+    {
+        const uint samples = 1 + Trace.z;
+        // Stratify neighbouring rays without repeating a fixed 2x2 pattern.
+        // The camera can move before a cell has any temporal samples.
+        const float2 tile = float2(cell >> 1u);
+        const float2 scramble = frac(tile * float2(.754877666, .569840296) + tile.yx * float2(.41421356, .73205081));
+        const float2 rotation = (float2(cell & 1u) + scramble) * .5 + age * float2(.41421356, .73205081);
+        for (uint k = 0; k < samples; ++k)
+        {
+            const float t = -log(max(1e-7, 1 - (k + shift) * loss / samples)) / max(Air.y, 1e-8);
+            result += incidentSky(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)));
+        }
+        result *= scatter / samples;
+    }
     if (Tint.w > 0 && scatter > 0)
     {
         const uint count = 2 + 2 * Trace.z;
-        const float shift = frac(dot(float2(cell), float2(.754877666, .569840296)) + age * .618033989);
         float exposure = 0;
         for (uint i = 0; i < count; ++i)
         {
@@ -396,7 +427,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float trust = 1;
     const float3 start = cameraPosition();
     const float reach = .02;
-    const float limit = Air.x > 0 && Tint.w > 0 ? 4 : 1;
+    const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 4 : 1;
 #else
     if (isSky(stored))
     {

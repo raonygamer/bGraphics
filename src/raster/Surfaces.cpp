@@ -115,7 +115,7 @@ namespace graphics::raster
         const auto& settings = view.Shading;
         uniforms.Reflection = { settings.Reflections, settings.March, settings.Reach, 0 };
         uniforms.Waves = { view.Time * settings.Speed, settings.Waves, settings.Scale, settings.Water };
-        uniforms.Smoke = { settings.Fade, settings.Opacity, 0, 0 };
+        uniforms.Smoke = { settings.Fade, settings.Opacity, 0, float(settings.TraceMedium) };
         for (int row = 0; row < 3; ++row)
             for (int i = 0; i < 4; ++i)
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];

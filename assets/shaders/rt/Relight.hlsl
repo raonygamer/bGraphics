@@ -2,6 +2,9 @@
 
 Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Light : register(t5);
+#ifdef VOLUME
+Texture2D<float4> Surface : register(t6);
+#endif
 #ifdef WORLD_MASK
 Texture2D<uint> Stencil : register(t4);
 #endif
@@ -89,10 +92,15 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         weight += w;
     }
 #ifdef VOLUME
-    // The destination contains the surface radiance. Apply Beer-Lambert
-    // transmittance once at the full-resolution endpoint of the same ray.
-    const float transmission = exp(-Air.y * z * length(viewRay(pixel)));
-    return float4(sum.rgb / max(weight, 1e-12), Options.x == s_Scattering ? 0 : transmission);
+    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12));
+    if (Options.x == s_Scattering)
+        return float4(sqrt(radiance), 0);
+    // Surface shading uses a square-root transfer. Apply extinction in
+    // linear light, then blend just the encoded difference so that MSAA
+    // retains the destination samples on either side of a silhouette.
+    const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
+    const float3 transmitted = Surface.Load(int3(pixel, 0)).rgb * attenuation;
+    return float4(sqrt(transmitted * transmitted + radiance) - transmitted, attenuation);
 #else
     // A surface on one side of a silhouette may have just half the
     // reconstruction footprint. Keep its radiance until support runs out.

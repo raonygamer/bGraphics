@@ -20,6 +20,7 @@ namespace graphics::rt
         /// @param idle Whether the world is no longer being submitted.
         /// @return True once every command from the last active frame has completed.
         bool Retire(std::uint64_t slot, bool idle);
+        /// @param backend Renderer providing a surface snapshot for the volume integral.
         /// @param pass Vulkan command recording scope.
         /// @param info Dimensions and frame identifier.
         /// @param camera Current world and projection transforms.
@@ -28,7 +29,7 @@ namespace graphics::rt
         /// @param poses Animated draw data shared with reconstruction.
         /// @param lights Local sources at the current world boundary.
         /// @param lens Original projection before subpixel jitter.
-        void Record(gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
+        void Record(runner::render::Backend& backend, gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
         /// Resolves a lighting diagnostic again after the title's translucent effects.
         /// @param backend Playback backend for the original attachments.
@@ -68,10 +69,11 @@ namespace graphics::rt
         /// @return Current diffuse history for compatible hemisphere samples.
         const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Adds in-scattered light after the last surface operation.
-        /// @param pass Destination world attachments.
+        /// @param backend Renderer that finished the surface lighting.
+        /// @param info Destination world attachments.
         /// @param frame Slot retaining the integrated volume.
         /// @param mask Foreground stencil, if available.
-        void DrawAir(const gpu::Pass& pass, Submission& frame, VkImageView mask);
+        void DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask);
         std::array<std::array<scene::Camera::Vector, 2>, 8> wind = {}; ///< Wind bounds since each tile last refreshed.
         std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
         std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.

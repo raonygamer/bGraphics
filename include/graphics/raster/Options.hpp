@@ -86,6 +86,7 @@ namespace graphics::raster
         bool TracePanes = false;       ///< The late ray pass also covers breakable glass.
         bool Relight = false;          ///< Replace vertex lighting on models that receive traced irradiance.
         float BakedReduction = 0;      ///< Attenuate shared colour and mask gradients on relit models.
+        bool TraceMedium = false;      ///< The volume integral replaces the title fog on relit surfaces.
         bool Unbaked = false;          ///< Remove atlas lighting on recognised scenery.
         bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.
         bool TraceLights = false;      ///< Particle and title lights feed the ray queries.
