@@ -49,8 +49,12 @@ float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, fl
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
 
-uint2 intersection(float3 origin, float3 direction)
+// A static hit keeps a compact triangle reference. A moving hit is tagged
+// live and returns the surface its query found, since only the query holds
+// its current barycentrics and normal matrix.
+uint2 intersection(float3 origin, float3 direction, out float3 normal, out float3 albedo)
 {
+    normal = albedo = 0;
     RayDesc ray = { origin, .002, direction, Specular.y };
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
@@ -66,27 +70,32 @@ uint2 intersection(float3 origin, float3 direction)
     const uint primitive = query.CommittedPrimitiveIndex();
     if (unit < 2)
         return uint2(asuint(distance), (unit << 29) | primitive);
-
-    float3 normal, albedo;
     material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
              query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
              direction, true, normal, albedo);
-    const float3 hit = origin + direction * distance;
-    const uint3 rgb = uint3(round(saturate(illuminate(hit, normal, albedo, direction, distance)) * 255));
-    return uint2(asuint(distance), s_Live | (rgb.r << 16) | (rgb.g << 8) | rgb.b);
+    return uint2(asuint(distance), s_Live);
 }
 
-float3 radiance(float3 origin, float3 direction, uint2 sample)
+// Light along a reflection ray. A live hit is shaded with the surface its
+// query returned, a static hit with its reconstructed triangle. Both share
+// one lighting call, so the shader holds one copy of the light loop.
+float3 shade(float3 origin, float3 direction, uint2 sample, float3 normal, float3 albedo)
 {
-    const uint unit = sample.y >> 29;
-    if (unit == 2)
-        return unpackRGB(sample.y);
     if (!sample.x)
         return sqrt(skyRadiance(direction));
+    const uint unit = sample.y >> 29;
     const float distance = asfloat(sample.x);
-    float3 normal;
-    const float3 albedo = diffuseAt(unit, sample.y & 0x1fffffffu, origin, direction, normal);
+    if (unit != 2)
+        albedo = diffuseAt(unit, sample.y & 0x1fffffffu, origin, direction, normal);
     return illuminate(origin + direction * distance, normal, albedo, direction, distance);
+}
+
+// A stored live hit carries its colour.
+float3 radiance(float3 origin, float3 direction, uint2 sample)
+{
+    if ((sample.y >> 29) == 2)
+        return unpackRGB(sample.y);
+    return shade(origin, direction, sample, 0, 0);
 }
 
 #if defined(REUSE) || defined(RESOLVE)
@@ -258,21 +267,35 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     if (!strength)
         return 0;
 #endif
+    float3 hitNormal = 0, hitAlbedo = 0;
 #ifdef REUSE
     const uint2 xy = uint2(round(saturate(.5 * packNormal(normal) + .5) * 65535));
     const uint orientation = xy.x | (xy.y << 16);
     uint2 sample;
     bool shifted;
     if (!retained(cameraPosition() + offset, origin, direction, orientation, sample, shifted))
-        sample = intersection(origin, direction);
+        sample = intersection(origin, direction, hitNormal, hitAlbedo);
     else if (shifted)
         sample.x |= 0x80000000u;
 #else
-    const uint2 sample = intersection(origin, direction);
+    const uint2 sample = intersection(origin, direction, hitNormal, hitAlbedo);
+#endif
+    const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
+#if defined(ROUGH) || !defined(REUSE)
+    const float3 colour = shade(origin, direction, hit, hitNormal, hitAlbedo);
+#endif
+#ifdef REUSE
+    // A live hit cannot be found again. Its record carries its colour.
+    if ((sample.y >> 29) == 2)
+    {
+#ifndef ROUGH
+        const float3 colour = shade(origin, direction, hit, hitNormal, hitAlbedo);
+#endif
+        const uint3 rgb = uint3(round(saturate(colour) * 255));
+        sample.y |= (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+    }
 #endif
 #ifdef ROUGH
-    const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
-    const float3 colour = radiance(origin, direction, hit);
     // The sphere-map mask carries painted lighting as well as reflectivity.
     // Keep it out of the lobe width so a single surface has one finish.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
@@ -287,7 +310,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #elif defined(ROUGH)
     return 0;
 #else
-    return float4(radiance(origin, direction, sample), weight);
+    return float4(colour, weight);
 #endif
 }
 

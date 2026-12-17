@@ -41,8 +41,26 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 #ifdef METRICS
     ++queries;
 #endif
+#ifdef LIGHTING
+    // The lighting passes' other traversals set their register peak, and a
+    // second copy of this one cost more than the run-time flags.
     s_Query.TraceRayInline(Scene, card ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_CULL_NON_OPAQUE, card ? 4 : 1, ray);
     while (s_Query.Proceed()) {}
+#else
+    // Constant flags let each traversal drop the handling the other needs.
+    // With the card case selected at run time, masked AO needed 16 more
+    // registers and lost a quarter of its waves.
+    if (card)
+    {
+        s_Query.TraceRayInline(Scene, RAY_FLAG_FORCE_OPAQUE, 4, ray);
+        while (s_Query.Proceed()) {}
+    }
+    else
+    {
+        s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE, 1, ray);
+        while (s_Query.Proceed()) {}
+    }
+#endif
     if (s_Query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
     const uint unit = s_Query.CommittedInstanceID();
