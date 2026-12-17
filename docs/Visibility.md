@@ -252,7 +252,7 @@ To isolate scattering, the test kept AO active and disabled surface illumination
 
 ### Query lifetime and occupancy
 
-Shadow and AO calls execute sequentially within each invocation. Each helper uses one private query and initializes it for every traversal. The closest-hit bounce owns a separate query. This keeps inlining from creating a separate traversal stack for every call site.
+Shadow and AO calls execute sequentially within each invocation. Each helper uses one private query and initializes it for every traversal. This keeps inlining from creating a separate traversal stack for every call site. Since 0.26.23, the surface lighting pass shares a single query among normal recovery, the closest-hit bounce, the light and sun shadows and the sun's subpixel probes. RADV gives every query object its own stack in shared memory. Each traversal completes, and its committed hit is read, before the next one begins. The AO loop keeps its own accept-first query, because sharing it raised Occlusion from 64 to 80 registers.
 
 Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these statistics. Subgroups per SIMD is the compiler's occupancy limit. Neither build spilled registers.
 
@@ -261,6 +261,9 @@ Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these s
 | MixedProbes | 128 → 96 | 14,336 → 4,096 | 4 → 10 |
 | Cached | 80 → 64 | 6,144 → 4,096 | 10 → 16 |
 | Scattering | 96 → 96 | 6,144 → 4,096 | 10 → 10 |
+| MixedMasked (0.26.23) | 128 → 112 | 8,192 → 4,096 | 8 → 9 |
+
+In Tivliz Unit 5 at native 1080p Ultra with Full tracing, the 0.26.23 change reduced the mixed lighting dispatch by 9% to 18%. The median span of the traced passes fell by 3.6% to 5.3%, from 14.39 to 13.82 ms at P0, 10.16 to 9.62 ms at P2, 12.49 to 11.83 ms at P4 and 18.20 to 17.53 ms at P7 during pans. The rays are unchanged. Still frames differed from the base build by 0.20 to 0.46 of 255 on average, against 0.23 to 0.34 between two base runs, with brightness ratios of 1.0000 to 1.0004.
 
 From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
 

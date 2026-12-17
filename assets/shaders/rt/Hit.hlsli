@@ -45,10 +45,9 @@ float solidShadow(float3 origin, float3 direction, float3 normal, float radius,
     {
         const float3 offset = (i & 1) ? .25 * dx + .75 * dy : .75 * dx - .25 * dy;
         RayDesc sub = { origin + ((i & 2) ? -offset : offset), .002, direction, s_Horizon };
-        RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> probe;
-        probe.TraceRayInline(Scene, RAY_FLAG_NONE, 1, sub);
-        while (probe.Proceed()) {}
-        misses += probe.CommittedStatus() == COMMITTED_NOTHING;
+        s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, sub);
+        while (s_Query.Proceed()) {}
+        misses += s_Query.CommittedStatus() == COMMITTED_NOTHING;
     }
     return misses ? clear * (.2 * misses) - 1 : distance;
 }
@@ -59,31 +58,28 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
 {
     hit = 0xffffffffu;
     RayDesc ray = { origin, .002, direction, distance };
-    // Private to this invocation. Sequential inlined calls can share one
-    // traversal stack. TraceRayInline initializes it afresh for every ray.
-    static RayQuery<RAY_FLAG_NONE> query;
     // Only finite-source shadows need the nearest blocker. A traversal's
     // first accepted triangle can lie well behind a small foreground caster.
-    query.TraceRayInline(Scene, nearest ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
+    s_Query.TraceRayInline(Scene, nearest ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
     float clear = 1;
-    while (query.Proceed())
+    while (s_Query.Proceed())
     {
-        if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
+        if (s_Query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
             continue;
-        const float radius = pixelRadius > 0 ? max(pixelRadius, Sun.w * query.CandidateTriangleRayT()) : 0;
-        const float fraction = coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), radius);
+        const float radius = pixelRadius > 0 ? max(pixelRadius, Sun.w * s_Query.CandidateTriangleRayT()) : 0;
+        const float fraction = coverage(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics(), radius);
         if (fraction >= 1)
-            query.CommitNonOpaqueTriangleHit();
+            s_Query.CommitNonOpaqueTriangleHit();
         else
             clear *= 1 - fraction;
     }
-    if (query.CommittedStatus() == COMMITTED_NOTHING)
+    if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
         return clear - 1;
-    const float gap = query.CommittedRayT();
-    hit = uint2(query.CommittedInstanceID(), query.CommittedPrimitiveIndex());
-    if (pixelRadius > 0 && gap >= .025 && query.CommittedInstanceID() < 2)
-        return solidShadow(origin, direction, normal, pixelRadius, query.CommittedInstanceID(),
-                           query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(), gap, clear);
+    const float gap = s_Query.CommittedRayT();
+    hit = uint2(s_Query.CommittedInstanceID(), s_Query.CommittedPrimitiveIndex());
+    if (pixelRadius > 0 && gap >= .025 && s_Query.CommittedInstanceID() < 2)
+        return solidShadow(origin, direction, normal, pixelRadius, s_Query.CommittedInstanceID(),
+                           s_Query.CommittedPrimitiveIndex(), s_Query.CommittedTriangleBarycentrics(), gap, clear);
     return gap;
 }
 

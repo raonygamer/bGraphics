@@ -70,25 +70,24 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
 {
     facing = 0;
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
-    RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
-    while (query.Proceed())
+    s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    while (s_Query.Proceed())
     {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
-            query.CommitNonOpaqueTriangleHit();
+        if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
+            s_Query.CommitNonOpaqueTriangleHit();
     }
-    if (query.CommittedStatus() == COMMITTED_NOTHING)
+    if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
     {
         distance = s_Horizon;
         return skyRadiance(direction);
     }
 
-    distance = query.CommittedRayT();
-    const uint unit = query.CommittedInstanceID();
-    const uint primitive = query.CommittedPrimitiveIndex();
+    distance = s_Query.CommittedRayT();
+    const uint unit = s_Query.CommittedInstanceID();
+    const uint primitive = s_Query.CommittedPrimitiveIndex();
     float3 normal, albedo;
-    material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
-             query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
+    material(unit, primitive, s_Query.CommittedInstanceContributionToHitGroupIndex(),
+             s_Query.CommittedTriangleBarycentrics(), (float3x3)s_Query.CommittedWorldToObject3x4(),
              direction, false, normal, albedo);
     facing = normal;
     // Distant walls visible through an opening still reflect the sun.
