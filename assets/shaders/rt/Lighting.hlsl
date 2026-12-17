@@ -66,8 +66,9 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
     return visible(hit, selected, max(.003, limit)) ? tint * total : 0;
 }
 
-float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
+float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing)
 {
+    facing = 0;
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
@@ -89,6 +90,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
     material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
              query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
              direction, false, normal, albedo);
+    facing = normal;
     // Distant walls visible through an opening still reflect the sun.
     // Restrict the local light search to bounce reach without turning
     // off daylight on a facade as the receiver moves across that limit.
@@ -447,6 +449,13 @@ float2 diffuseSample(uint2 cell, uint frame)
     return (sample >> 8) * (1. / 16777216);
 }
 
+#ifdef BOUNCE_RESERVOIRS
+#include "Bounces.hlsli"
+#endif
+#ifdef EMITTER_RESERVOIRS
+#include "EmitterReservoirs.hlsli"
+#endif
+
 float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool traceDirect, bool traceSun, bool traceBounce, bool exact, out float blockerRange, out float3 direct, out float ageScale)
 {
     direct = 0;
@@ -482,7 +491,11 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
             direct = resampled(cell, position, receiver, normal);
         else
 #endif
+#ifdef EMITTER_RESERVOIRS
+            direct = flames(receiver, normal);
+#else
             direct = nearby(receiver, normal);
+#endif
     }
     ageScale = 1;
     if (traceBounce)
@@ -491,12 +504,24 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         // Beyond the diffuse bias limit keep the independent, shorter offset.
         float distance;
         const float3 start = s_Share ? position + normal * min(.08, .01 + depth * .002) : origin;
+#ifdef BOUNCE_RESERVOIRS
+        gain = resampledBounce(cell, position, start, normal, depth, distance);
+#else
+        float3 facing;
         gain = bounce(start, cosineDirection(normal, diffuseSample(cell, Trace.w)),
-                      hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w), distance);
+                      hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w), distance, facing);
+#endif
         if (s_Share && depth <= 35)
             ageScale = distance <= asfloat(Options.z) ? -s_BounceScale : s_BounceScale;
     }
-    return min(gain, 4);
+    gain = min(gain, 4);
+#ifdef EMITTER_RESERVOIRS
+    // Resampled local light is stochastic. It shares the diffuse history and
+    // its filter, with room above the bounce limit for receivers near a source.
+    if (traceBounce)
+        gain += min(resampledEmitters(cell, position, origin, normal, depth), 16);
+#endif
+    return gain;
 }
 
 float4 reproject(float3 position, float3 ray, float depth, float3 normal, float trust, uint2 target, out bool stationary, out float4 guide)
@@ -767,6 +792,10 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 #endif
     float ageScale;
+#ifdef BOUNCE_RESERVOIRS
+    // Stored path radiance predates a light change within the bounce reach.
+    s_BounceStale = queued || bounceDirty || reset;
+#endif
     const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, blockerRange, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
     if (Trace.y && !Filter.x)

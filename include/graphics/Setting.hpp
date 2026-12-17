@@ -123,6 +123,7 @@ namespace graphics
         WaveSpeedEnabled,        ///< Animate the surface.
         OpacityEnabled,          ///< Override smoke opacity.
         GPUTiming,               ///< Log device time per traced pass.
+        BounceReservoirs,        ///< Reuse diffuse bounce paths through spatiotemporal reservoirs.
     };
 
 }

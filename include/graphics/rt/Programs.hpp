@@ -32,6 +32,12 @@ namespace graphics::rt
         MixedProbes,        ///< World-space samples and direct lighting.
         Resampled,          ///< Reuse local emitter samples for direct lighting.
         ResampledProbes,    ///< Combine emitter reservoirs with irradiance probes.
+        BounceIrradiance,   ///< Indirect light resampled through bounce reservoirs.
+        BounceMixed,        ///< Direct visibility over reservoir-resampled indirect light.
+        EmitterIrradiance,  ///< Local emitters resampled through reservoirs into the diffuse history.
+        EmitterMixed,       ///< Direct visibility over reservoir-resampled local emitters.
+        ReservoirIrradiance, ///< Bounce paths and local emitters both resampled through reservoirs.
+        ReservoirMixed,     ///< Direct visibility over resampled bounce paths and local emitters.
         Scattering,         ///< Integrated illumination in the air.
         FilterAir,          ///< Spatial reconstruction of the scattering integral.
         Denoise,            ///< Variance-guided diffuse light filter.

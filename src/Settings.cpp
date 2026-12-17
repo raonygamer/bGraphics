@@ -167,6 +167,7 @@ namespace graphics
                 Row::Toggle("water_speed_enabled", "", true),
                 Row::Toggle("particle_opacity_enabled", "", true),
                 Row::Toggle("rt_gpu_timing", label("bgraphics/rt_gpu_timing", "GPU TIMING")),
+                Row::Toggle("rt_restir_gi", label("bgraphics/rt_restir_gi", "RESTIR GI")),
             };
         }
     }
@@ -335,6 +336,7 @@ namespace graphics
         auto bounce = std::make_shared<foundry::ui::options::OptionPage>();
         bounce->Title = indirect.GetLabel();
         bounce->Add(page.MakeRow(BounceDistance), 0);
+        bounce->Add(page.MakeRow(BounceReservoirs), 1);
         indirect.SetDetails(std::move(bounce));
         tracing->Add(std::move(indirect), 30);
         auto reflections = page.MakeRow(RayReflections);
@@ -426,6 +428,7 @@ namespace graphics
             .ReflectionRoughness = .01f * page.Value(ReflectionRoughness),
             .ReflectionDistance = static_cast<float>(page.Value(ReflectionDistance)),
             .Indirect = page.IsEnabled(Indirect),
+            .BounceReservoirs = page.IsEnabled(BounceReservoirs),
             .Volume = page.IsEnabled(Volumetric),
             .Rays = static_cast<std::uint32_t>(page.Value(HemisphereRays)),
             .ShareRays = page.IsEnabled(ShareRays),
@@ -561,14 +564,15 @@ namespace graphics
             return false;
         if (row == ShadowSoftness && !page.IsEnabled(RayShadows))
             return false;
-        if (row == ResampleLights && (!page.IsEnabled(RayShadows) || page.Value(TracingMode) != int(rt::Mode::Cached) ||
+        // Outside Cached, resampled local light is filtered with the diffuse history.
+        if (row == ResampleLights && (!page.IsEnabled(RayShadows) || (page.Value(TracingMode) != int(rt::Mode::Cached) && !page.IsEnabled(Indirect)) ||
                                       (page.IsEnabled(Indirect) && (!page.IsEnabled(SVGF) || !page.IsEnabled(FilterGI)))))
             return false;
         if (row == ShareRays && (!page.IsEnabled(Occlusion) || !page.IsEnabled(Indirect) || page.Value(Quality) < 2 ||
                                  page.Value(TracingMode) != int(rt::Mode::Cached) || !page.IsEnabled(SVGF) || !page.IsEnabled(FilterAO) || !page.IsEnabled(FilterGI) ||
                                  (page.Value(Radius) == 4 && page.Value(BounceDistance) < 3)))
             return false;
-        if (row == BounceDistance && !page.IsEnabled(Indirect))
+        if ((row == BounceDistance || row == BounceReservoirs) && !page.IsEnabled(Indirect))
             return false;
         if (row == SVGF && !page.IsEnabled(Occlusion) && !page.IsEnabled(Indirect))
             return false;

@@ -299,9 +299,58 @@ The queue intervals overlapped in 171 of 172 sampled frames during the sweep. Ov
 
 ### ReSTIR direct lighting
 
-With Cached tracing, **Ray Tracing → Shadows → ReSTIR DI** can sample groups of at least three dim fixed lights during camera movement. Strong lights, explosions and fires keep individual shadow queries. The shader weights candidates by their unoccluded contribution and merges the fresh draw with up to two draws from the previous frame, one at the projected receiver and one at a neighbour. It checks the contributor set, depth and normal, evaluates the weights at the new point and traces the selected shadow against current geometry. After movement stops, the next frame resolves sampled receivers exactly before caching them.
+**Ray Tracing → Shadows → ReSTIR DI** has two forms. With Cached tracing it samples groups of at least three dim fixed lights during camera movement. Strong lights, explosions and fires keep individual shadow queries. The shader weights candidates by their unoccluded contribution and merges the fresh draw with up to two draws from the previous frame, one at the projected receiver and one at a neighbour. It checks the contributor set, depth and normal, evaluates the weights at the new point and traces the selected shadow against current geometry. After movement stops, the next frame resolves sampled receivers exactly before caching them. The two 16-byte records per receiver cost 15.8 MiB at 960×540. On the RX 7600, moving through two Vratska Dockyard views at native 1080p Ultra, median RT time went from 7.60 to 7.81 ms and from 6.64 to 6.89 ms. The extra light selection and history traffic outweighed the saved rays there.
 
-The two 16-byte records per receiver cost 15.8 MiB at 960×540. Unavailable buffer space, descriptor limits or incompatible tracing settings leave the ordinary light loop active. With GI on, the indirect probe path must also be available. The option defaults to off. On the RX 7600, moving through two Vratska Dockyard views at native 1080p Ultra, median RT time went from 7.60 to 7.81 ms and from 6.64 to 6.89 ms. The extra light selection and history traffic outweighed the saved rays there.
+With Full or Level tracing and GI on, the option replaces the local light loop with one shadowed light per receiver. Every emitter except flames enters a fresh weighted draw by its unoccluded brightness. Flames keep exact queries, since they flicker faster than history can follow, and so does a receiver reached by only one emitter. The fresh draw merges with the record of the projected receiver and of one previous-frame neighbour on the same plane. A reused record counts only while its emitter still reaches the receiver. The chosen light's shadow ray is traced against current geometry, and a shadowed choice is stored with zero weight so that the next frame does not keep drawing it. The result goes through the diffuse history and its filter with the bounce light, so the option requires GI filtering. Each receiver keeps one 16-byte record in each of two generations: 15.8 MiB at 960×540.
+
+Tivliz Unit 5, RX 7600, native 1080p Ultra, Full tracing, median span of the traced passes:
+
+| View | Off | ReSTIR DI | Change |
+|---|---:|---:|---:|
+| P0 pan | 14.39 ms | 13.71 ms | −4.7% |
+| P0 still | 13.81 ms | 13.56 ms | −1.8% |
+| P2 pan | 10.16 ms | 10.31 ms | +1.5% |
+| P2 still | 10.03 ms | 10.19 ms | +1.6% |
+| P4 pan | 12.49 ms | 12.80 ms | +2.5% |
+| P4 still | 12.26 ms | 12.49 ms | +1.9% |
+| P7 pan | 18.20 ms | 16.07 ms | −11.7% |
+| P7 still | 18.09 ms | 15.98 ms | −11.7% |
+
+The gain grows with the number of lights that reach a receiver: P7 faces the full tube array, while P2 and P4 see few fixtures. Still brightness against the exact loop was 0.988 to 1.000 of the reference. The small loss sits in penumbrae, where a shadowed choice briefly suppresses a partly visible light. Motion jitter in the same views dropped by 0.8% to 3.2%.
+
+### ReSTIR GI
+
+**Ray Tracing → Global Illumination → Settings → ReSTIR GI** keeps each receiver's bounce path, the hit point, its normal and radiance, in two 16-byte records per generation, and reuses it the next frame and at neighbours. The fresh bounce ray is traced as before. Its path merges with the projected receiver's stored path, weighted by its confidence, up to 20 frames. Only this temporal result is stored. Spatial winners are not stored: their reconnection Jacobian drifted upward over frames and caused white blowouts. Three previous-frame receivers within 10 lighting cells are then merged into the shaded result when they lie on the receiver's plane with a matching normal. The neighbour Jacobian is limited to the range ½ to 2, and paths shorter than 10 cm in either segment are discarded. Both limits removed sparkles on eaves and trunks. The reused path costs one extra visibility ray from the receiver to the stored hit, or toward the sky within the bounce reach for downward rays. An occluded path is shaded black, never replaced by a visible one, since replacement brightened the image by 29% to 72%.
+
+The stored weight is not reduced when the path is occluded. Storing zero weight biased foliage strongly toward darkness, because random per-frame visibility, under wind, repeatedly empties the reservoirs. The remaining bias is local. In Treneska Unit 1, the GI view of the foliage was 11% darker at one view and 3% brighter at another. In the final image, the difference was 1.2% and 0.2%. Motion jitter in the GI view dropped by 2%, and the snow is visibly smoother.
+
+Tivliz Unit 5, the same setup as above:
+
+| View | Off | ReSTIR GI | Change |
+|---|---:|---:|---:|
+| P0 pan | 14.39 ms | 15.34 ms | +6.6% |
+| P0 still | 13.81 ms | 14.84 ms | +7.4% |
+| P2 pan | 10.16 ms | 11.27 ms | +11.0% |
+| P2 still | 10.03 ms | 11.21 ms | +11.8% |
+| P4 pan | 12.49 ms | 13.81 ms | +10.6% |
+| P4 still | 12.26 ms | 13.67 ms | +11.5% |
+| P7 pan | 18.20 ms | 19.23 ms | +5.7% |
+| P7 still | 18.09 ms | 19.31 ms | +6.8% |
+
+With both options, one lighting stage resamples bounce paths and lights:
+
+| View | Off | Both | Change |
+|---|---:|---:|---:|
+| P0 pan | 14.39 ms | 14.91 ms | +3.6% |
+| P0 still | 13.81 ms | 14.76 ms | +6.9% |
+| P2 pan | 10.16 ms | 11.59 ms | +14.0% |
+| P2 still | 10.03 ms | 11.47 ms | +14.4% |
+| P4 pan | 12.49 ms | 14.12 ms | +13.0% |
+| P4 still | 12.26 ms | 13.95 ms | +13.8% |
+| P7 pan | 18.20 ms | 17.37 ms | −4.6% |
+| P7 still | 18.09 ms | 17.26 ms | −4.6% |
+
+Both options default to off. Without storage-buffer capacity, the ordinary paths remain active. GI reservoirs take 31.6 MiB at 960×540, and with ReSTIR DI 47.5 MiB.
 
 ### Regression routes
 

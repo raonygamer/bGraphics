@@ -1,0 +1,199 @@
+// ReSTIR GI: spatiotemporal resampling of diffuse bounce paths.
+// Each receiver keeps one path vertex with its unbiased contribution weight
+// and confidence. The fresh bounce competes with the receiver's reprojected
+// reservoir and with neighbouring reservoirs of the previous frame. Reused
+// vertices are reconnected to this receiver with the solid angle Jacobian
+// and evaluated for its normal and the air between them. A reused winner is
+// traced again, since visibility never crosses receivers.
+#pragma once
+#include "ReservoirTable.hlsli"
+
+static bool s_BounceStale = false;            // a light changed within the bounce reach
+static const float s_BounceConfidence = 20;   // confidence limit of a bounce reservoir, in fresh paths
+
+struct PathVertex
+{
+    float3 position; // bounce hit, or direction for the sky
+    float3 normal;   // facing the receiver that found it, zero for the sky
+    float3 radiance; // leaving the hit, before extinction in the air
+};
+
+void storeBounce(uint2 cell, PathVertex vertex, float weight, float confidence)
+{
+    const uint slot = recordSlot(cell, Trace.w, 0);
+    const uint2 normal = uint2(round(saturate(packNormal(vertex.normal) * .5 + .5) * 65534));
+    reservoirRecords[slot] = uint4(asuint(vertex.position), any(vertex.normal != 0) ? normal.x | (normal.y << 16) : ~0u);
+    reservoirRecords[slot + 1] = uint4(f32tof16(vertex.radiance.r) | (f32tof16(vertex.radiance.g) << 16),
+                                       f32tof16(vertex.radiance.b) | (f32tof16(confidence) << 16), asuint(weight), Trace.w + 1);
+}
+
+// The record must have been written in the previous frame.
+bool loadBounce(int2 cell, out PathVertex vertex, out float weight, out float confidence)
+{
+    const uint slot = recordSlot(uint2(cell), Trace.w ^ 1, 0);
+    const uint4 b = reservoirRecords[slot + 1];
+    const uint4 a = reservoirRecords[slot];
+    vertex.position = asfloat(a.xyz);
+    vertex.normal = a.w == ~0u ? 0 : unpackNormal(float2(a.w & 65535u, a.w >> 16) / 32767 - 1);
+    vertex.radiance = float3(f16tof32(b.x), f16tof32(b.x >> 16), f16tof32(b.y));
+    confidence = f16tof32(b.y >> 16);
+    weight = asfloat(b.z);
+    return b.w == Trace.w && weight >= 0 && confidence > 0 && all(isfinite(vertex.radiance));
+}
+
+// Integrand over the receiver's hemisphere in solid angle. The cosine
+// density of a fresh bounce cancels it to the radiance of the traced path.
+float3 bounceIntegrand(PathVertex vertex, float3 origin, float3 normal, out float3 direction, out float distance)
+{
+    if (all(vertex.normal == 0))
+    {
+        direction = vertex.position;
+        distance = s_Horizon;
+        return vertex.radiance * (saturate(dot(normal, direction)) / 3.14159265);
+    }
+    const float3 offset = vertex.position - origin;
+    distance = length(offset);
+    direction = offset / max(distance, 1e-4);
+    // The diffuse surface emits only on the side it was found from.
+    if (dot(vertex.normal, direction) >= 0)
+        return 0;
+    return vertex.radiance * (saturate(dot(normal, direction)) / 3.14159265 * exp(-Air.y * distance));
+}
+
+static const float s_ReconnectionNear = .1;   // closest reusable path vertex, in metres
+static const float s_ReconnectionRange = 2;   // largest Jacobian of a reconnection, and its reciprocal
+
+// Solid angle Jacobian of the path vertex seen from another receiver, or
+// zero where it may not be reused. Near a corner the receivers of one plane
+// see the vertex at very different distances and angles. Its Jacobian then
+// varies with the sampling jitter, and resampling keeps its largest values.
+float reconnection(PathVertex vertex, float3 from, float3 to)
+{
+    if (all(vertex.normal == 0))
+        return 1;
+    const float3 a = from - vertex.position, b = to - vertex.position;
+    const float near = dot(a, a), far = dot(b, b);
+    if (min(near, far) < s_ReconnectionNear * s_ReconnectionNear)
+        return 0;
+    const float before = abs(dot(vertex.normal, a)) * rsqrt(max(near, 1e-8));
+    const float after = abs(dot(vertex.normal, b)) * rsqrt(max(far, 1e-8));
+    return after / max(before, 1e-4) * near / max(far, 1e-8);
+}
+
+// Visibility of a reused vertex over the extent of the bounce ray that found
+// it. Below the horizon a bounce ends at its reach, where a miss counts as
+// sky, so a sky vertex below the horizon is not tested against the ground.
+bool reconnects(PathVertex vertex, float3 origin, float3 normal)
+{
+    float3 way;
+    float span;
+    bounceIntegrand(vertex, origin, normal, way, span);
+    return visible(origin, way, all(vertex.normal == 0) ? (way.y > 0 ? s_Horizon : Filter.z) : max(.003, span - .02));
+}
+
+bool reconnectable(float jacobian)
+{
+    return jacobian * s_ReconnectionRange >= 1 && jacobian <= s_ReconnectionRange;
+}
+
+// Candidates are weighted by confidence. A balance heuristic over the
+// receivers would need each one's visibility of every candidate: without
+// it, a path hidden from a neighbour behind grass blades counts as one that
+// neighbour could have drawn, and foliage darkens by a quarter.
+float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal, float depth, out float distance)
+{
+    const float3 direction = cosineDirection(normal, diffuseSample(cell, Trace.w));
+    const uint seed = hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w);
+    float3 facing;
+    const float3 gain = bounce(origin, direction, seed, distance, facing);
+    PathVertex fresh;
+    const bool sky = all(facing == 0);
+    fresh.position = sky ? direction : origin + direction * distance;
+    fresh.normal = facing;
+    // Clamp the path as the regular estimate clamps each sample, so a rare
+    // spark cannot persist for the whole confidence of a reservoir.
+    fresh.radiance = sky ? min(gain, 4) : min(gain, 4) * exp(Air.y * distance);
+    const float density = saturate(dot(normal, direction)) / 3.14159265;
+    float3 way;
+    float span;
+    PathVertex chosen = fresh;
+    float chosenTarget = brightness(bounceIntegrand(fresh, origin, normal, way, span));
+    float total = density > 0 ? chosenTarget / density : 0;
+    float confidence = 1;
+
+    // Temporal resampling with the reservoir of the reprojected receiver.
+    // It samples this receiver's surface within a cell, so its Jacobian
+    // differs from one only by the sampling jitter. A weight carried across
+    // frames would compound that difference. Only this reservoir is stored:
+    // spatial winners would carry a neighbour's Jacobian into later frames.
+    float2 lattice;
+    int2 q;
+    float3 receiver, surface;
+    PathVertex vertex;
+    float weight, count;
+    const bool history = !s_BounceStale && previousLattice(position, lattice);
+    bool seen = true;
+    if (history && reusableCell(lattice, 0, seed, position, normal, depth, q, receiver, surface) && loadBounce(q, vertex, weight, count) &&
+        reconnection(vertex, origin, origin) > 0)
+    {
+        const float target = brightness(bounceIntegrand(vertex, origin, normal, way, span));
+        const float m = min(count, s_BounceConfidence);
+        const float mass = target * weight * m;
+        confidence += m;
+        total += mass;
+        if (mass > 0 && uniformDraw(seed ^ 0xc2b2ae35u) * total < mass)
+        {
+            chosen = vertex;
+            chosenTarget = target;
+            seen = reconnects(vertex, origin, normal);
+        }
+    }
+    // A reused vertex hidden from this receiver contributes nothing this
+    // frame. Replacing it with a visible path would brighten every partly
+    // occluded receiver. Its reservoir is stored unchanged: in foliage the
+    // jittered receiver sees a vertex only in some frames, and a reservoir
+    // emptied by one hidden frame would darken it.
+    const float stored = chosenTarget > 0 ? total / (confidence * chosenTarget) : 0;
+    storeBounce(cell, chosen, stored, min(confidence, s_BounceConfidence));
+
+    // Spatial resampling for this frame's shading: the temporal reservoir
+    // and the stored reservoirs of nearby receivers.
+    PathVertex shaded = chosen;
+    float shadedTarget = chosenTarget;
+    float sum = chosenTarget * stored * confidence, votes = confidence;
+    bool neighbour = false;
+    if (history)
+    {
+        for (uint k = 1; k <= s_ReuseNeighbours; ++k)
+        {
+            if (!reusableCell(lattice, k, seed, position, normal, depth, q, receiver, surface) || !loadBounce(q, vertex, weight, count))
+                continue;
+            const float jacobian = reconnection(vertex, receiver, origin);
+            if (!reconnectable(jacobian))
+                continue;
+            // Count only a path this receiver could have drawn. One behind
+            // its surface says nothing about the light here.
+            const float target = brightness(bounceIntegrand(vertex, origin, normal, way, span));
+            const float mass = target * weight * jacobian;
+            if (!(mass > 0))
+                continue;
+            // Neighbours share the confidence of one reservoir.
+            const float m = min(count, s_BounceConfidence / s_ReuseNeighbours);
+            votes += m;
+            sum += mass * m;
+            if (uniformDraw(seed ^ (0x27d4eb2fu + k)) * sum < mass * m)
+            {
+                shaded = vertex;
+                shadedTarget = target;
+                neighbour = true;
+            }
+        }
+    }
+    if (!(shadedTarget > 0) || !(neighbour ? reconnects(shaded, origin, normal) : seen))
+        return 0;
+    // The temporal path keeps its own weight. The fresh path is visible by
+    // construction and reused ones are not, so the combined weight falls
+    // short wherever neighbours' paths are often hidden: under trees it
+    // darkened the bounce by a fifth, against a tenth with this weight.
+    return bounceIntegrand(shaded, origin, normal, way, span) * (neighbour ? sum / (votes * shadedTarget) : stored);
+}

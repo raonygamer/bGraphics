@@ -303,6 +303,22 @@ float3 local(float3 origin, float3 normal, Emitter source)
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source));
 }
 
+// Unshadowed brightness of one emitter at a receiver, for resampling.
+float importance(float3 origin, float3 normal, Emitter source)
+{
+    float3 light;
+    if (source.tubes.w > 0)
+        light = tubeIrradiance(origin, normal, source, false);
+    else
+    {
+        float3 direction;
+        float distance;
+        light = source.colour.rgb * (falloff(origin, source, direction, distance) * saturate(dot(normal, direction)));
+    }
+    const float power = max(light.r, max(light.g, light.b));
+    return power < .001 ? 0 : power;
+}
+
 float3 nearby(float3 origin, float3 normal)
 {
     float3 sum = 0;

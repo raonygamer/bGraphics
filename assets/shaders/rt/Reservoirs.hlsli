@@ -24,21 +24,6 @@ bool sampledLastFrame(uint2 cell)
     return Grid.w && Trace.w && reservoirs[sampleSlot(cell, Trace.w ^ 1)].frame == Trace.w;
 }
 
-float importance(float3 origin, float3 normal, Emitter source)
-{
-    float3 light;
-    if (source.tubes.w > 0)
-        light = tubeIrradiance(origin, normal, source, false);
-    else
-    {
-        float3 direction;
-        float distance;
-        light = source.colour.rgb * (falloff(origin, source, direction, distance) * saturate(dot(normal, direction)));
-    }
-    const float power = max(light.r, max(light.g, light.b));
-    return power < .001 ? 0 : power;
-}
-
 float draw(uint seed)
 {
     return (hash(seed) >> 8) * (1. / 16777216);

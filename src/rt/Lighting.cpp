@@ -90,6 +90,7 @@ namespace graphics::rt
         std::array<gpu::Image, 2> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
         gpu::Buffer Reservoirs;             ///< Per-receiver direct candidate and its weight in two generations.
         bool ReservoirFailure = false;      ///< Retry only when replacing the field.
+        unsigned Records = 0;               ///< Reservoir records per receiver and generation: two for a bounce path, one for an emitter.
         gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
         bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
@@ -259,19 +260,32 @@ namespace graphics::rt
         };
         constexpr unsigned SurfaceSteps[] = { 4, 3, 2, 2 };
         constexpr unsigned AirSteps[] = { 8, 6, 5, 4 };
-        const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached;
         const auto stride = SurfaceSteps[options.Quality];
         const VkDeviceSize cells = VkDeviceSize((full.width + stride - 1) / stride) * ((full.height + stride - 1) / stride);
-        const bool resample = options.Resample && options.Shadows && programs.SupportsReservoirs && options.Tracing == Mode::Cached &&
+        // Spatiotemporal reservoirs keep their stochastic estimates in the
+        // filtered diffuse history. Bounce paths take two records per receiver
+        // and an emitter one. Outside Cached, light resampling covers every
+        // local emitter; Cached keeps its hybrid for dim fixtures.
+        const bool bounces = options.BounceReservoirs && options.Indirect;
+        const bool emitters = options.Resample && options.Shadows && options.Indirect && options.Tracing != Mode::Cached;
+        const unsigned wanted = (bounces ? 2u : 0u) + (emitters ? 1u : 0u);
+        const unsigned records = programs.SupportsReservoirs && cells * 2 * wanted * sizeof(UInt4) <= device.Properties.limits.maxStorageBufferRange ? wanted : 0u;
+        const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached && !records;
+        const bool resample = options.Resample && options.Shadows && programs.SupportsReservoirs && options.Tracing == Mode::Cached && !records &&
                               (!options.Indirect || probes) && data.Lights.size() >= 3 && cells * 2 * sizeof(UInt4) <= device.Properties.limits.maxStorageBufferRange;
         // Pending submissions keep the previous buffer alive through their own field.
-        if (surface && ((!probes && surface->Probes.Handle) || (!resample && surface->Reservoirs.Handle)))
+        if (surface && ((!probes && surface->Probes.Handle) || (!resample && !records && surface->Reservoirs.Handle) || (surface->Reservoirs.Handle && surface->Records != records)))
             surface.reset();
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
         if (probes)
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
         if (resample && (!probes || surface->Probes.Handle))
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, cells);
+        if (records)
+        {
+            LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, records * cells);
+            surface->Records = records;
+        }
         prepare(air, AirSteps[options.Quality], unsigned((parameters.Air[1] > 0 && options.View == Debug::Off) || options.View == Debug::Scattering), parameters.Volume, cache);
         const bool specular = options.Reflects() && !options.DeferredReflections && mask && pass.Colour.View;
         // The cache encodes distances from .002 through 120 m and reserves
@@ -459,7 +473,11 @@ namespace graphics::rt
             const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
             const auto regular = surface->Direct.Handle ? mixed : single;
             const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
-            integrate(*surface, surface->Reservoirs.Handle ? sampled : regular);
+            const bool direct = surface->Direct.Handle;
+            const auto reused = surface->Records == 3 ? (direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance)
+                              : surface->Records == 2 ? (direct ? Stage::BounceMixed : Stage::BounceIrradiance)
+                                                      : (direct ? Stage::EmitterMixed : Stage::EmitterIrradiance);
+            integrate(*surface, !surface->Reservoirs.Handle ? regular : surface->Records ? reused : sampled);
         }
         if (specular && (frame.Reflections || frame.Radiance))
         {
