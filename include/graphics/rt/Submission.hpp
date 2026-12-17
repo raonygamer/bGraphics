@@ -54,11 +54,13 @@ namespace graphics::rt
         std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
         std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
         static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
-        static constexpr std::uint32_t LightingBytes = 352;   ///< Space for emitters and dynamic bounds.
+        static constexpr std::uint32_t LightingBytes = 368;   ///< Space for emitters and dynamic bounds.
         std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
         std::shared_ptr<gpu::Image> Radiance;                 ///< Unfiltered specular signal referenced by pending commands.
         std::shared_ptr<ReflectionField> Reflections;         ///< Reflection hit records referenced by pending commands.
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
+        const gpu::Image* CellGuide = nullptr;                ///< This frame's lighting cell surfaces, owned by Surface.
+        const gpu::Image* CellLight = nullptr;                ///< Exact direct light of those cells, owned by Surface.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.
         std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.

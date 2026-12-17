@@ -34,7 +34,12 @@ namespace graphics::raster
                 return sun;
             const auto& sky = *geometry->Sky;
             std::ranges::copy(sky.Ambient, sun.Ambient.begin());
-            std::ranges::copy(sky.Colour, sun.Tint.begin());
+            // The height of a finite billboard shifts with the camera. A tint
+            // that followed it would reset the lighting history at every step.
+            if (sky.Colour)
+                std::ranges::copy(*sky.Colour, sun.Tint.begin());
+            else if (!sun.Moon && !sun.Centre)
+                std::ranges::copy(scene::SkyLight::Sunlight(sun.Direction[1]), sun.Tint.begin());
             sun.Tint[3] = sky.Strength;
             sun.Ambient[3] = .25f * (sun.Ambient[0] + 2 * sun.Ambient[1] + sun.Ambient[2]);
             return sun;

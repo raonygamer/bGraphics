@@ -130,6 +130,15 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 
+static const float s_FaintLight = .02; // irradiance below which a penumbra needs no extra rays
+
+// Pairs of visibility rays across an emitter. A contribution too faint to
+// show steps in its penumbra needs only one.
+uint aperturePairs(float weight, Emitter source)
+{
+    return weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < s_FaintLight ? 1 : Trace.z + 1;
+}
+
 // Opposite pairs on a unit disk. The sample frame is independent of the camera.
 static const float2 s_Disk[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
 
@@ -148,7 +157,9 @@ float3 flameOffset(Emitter source, uint layer, uint count)
 // smooth range window centred on that sphere as individual samples move.
 float flameIrradiance(float3 origin, float3 normal, Emitter source)
 {
-    const uint count = (Trace.z + 1) * 2;
+    float3 axis;
+    float span;
+    const uint count = aperturePairs(falloff(origin, source, axis, span), source) * 2;
     float sum = 0;
     for (uint i = 0; i < count; ++i)
     {
@@ -221,7 +232,7 @@ float apertureRay(float3 centre, float3 shift, float shell, out float3 ray)
     return dot(centre, ray) - sqrt(max(0, shell * shell - dot(offset, offset)));
 }
 
-float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source)
+float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source, uint pairs)
 {
     const float radius = source.radius;
     if (radius <= 0)
@@ -234,7 +245,6 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     const float3 x = tangent * min(radius, distance);
     const float3 y = cross(axis, x);
     const float3 centre = direction * distance;
-    const uint pairs = Trace.z + 1;
     uint open = 0;
     uint2 edge = 0xffffffffu;
     float furthest = 0;
@@ -267,19 +277,33 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
 // opposite halves of the visible spans to separate the edges they resolve.
 float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows)
 {
-    float light = 0;
     const float range = tubeRange(origin, source);
     const float peak = max(source.colour.r, max(source.colour.g, source.colour.b));
+    Tube segments[2];
+    float2 strength = 0;
+    [unroll]
     for (uint i = 0; i < 2; ++i)
     {
-        const Tube segment = tubeAt(origin, normal, source, i ? 1 : -1);
-        if (segment.weight <= 0)
+        segments[i] = tubeAt(origin, normal, source, i ? 1 : -1);
+        if (segments[i].weight > 0)
+            strength[i] = tubeCosine(segments[i], normal) * range;
+    }
+    // A fixture too faint to show steps in its penumbra takes one ray, from
+    // the middle of its stronger tube, for both.
+    const bool faint = (strength.x + strength.y) * peak < s_FaintLight;
+    float light = 0;
+    for (uint k = 0; k < 2; ++k)
+    {
+        const uint j = faint ? uint(strength.y > strength.x) : k;
+        if (strength[j] <= 0)
             continue;
         float3 ray;
-        const float distance = tubeRay(segment, source, .25 + .5 * i, ray);
-        const float strength = tubeCosine(segment, normal) * range * exp(-Air.y * distance);
-        if (strength * peak > .0005 && (!shadows || segment.inside || visible(origin, ray, max(.003, distance))))
-            light += strength;
+        const float distance = tubeRay(segments[j], source, faint ? .5 : .25 + .5 * j, ray);
+        const float share = (faint ? strength.x + strength.y : strength[j]) * exp(-Air.y * distance);
+        if (share * peak > .0005 && (!shadows || segments[j].inside || visible(origin, ray, max(.003, distance))))
+            light += share;
+        if (faint)
+            break;
     }
     return light * source.colour.rgb;
 }
@@ -296,7 +320,7 @@ float3 local(float3 origin, float3 normal, Emitter source)
     weight *= saturate(dot(normal, direction));
     if (weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < .001)
         return 0;
-    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source));
+    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source, aperturePairs(weight, source)));
 }
 
 // Unshadowed brightness of one emitter at a receiver, for resampling.

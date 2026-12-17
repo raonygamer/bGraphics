@@ -8,14 +8,13 @@
       0.12564,
       0.12696
     ],
-    "colour": [
-      1.0,
-      0.98519198,
-      0.93087407
-    ],
+    "colour": null,
     "strength": 0.30524,
     "moon": false,
-    "angles": null
+    "angles": [
+      262,
+      30
+    ]
   },
   "medium": {
     "density": 1,

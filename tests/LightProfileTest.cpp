@@ -37,6 +37,28 @@ int main()
         }
     if (total != 42)
         return 2;
+    // One sun lights every unit of a mission. Treneska (1) and Vratska (6)
+    // keep per-unit directions that follow their sky billboards.
+    for (unsigned level = 0; level < std::size(Counts); ++level)
+    {
+        if (level == 1 || level == 6 || !Counts[level])
+            continue;
+        const auto first = LightProfile::Read(LIGHTING_DIRECTORY, { level, 1 }).Sky;
+        for (int unit = 2; unit <= Counts[level]; ++unit)
+            if (LightProfile::Read(LIGHTING_DIRECTORY, { level, unit }).Sky.Angles != first.Angles)
+                return 9;
+    }
+    // Sunlight reddens towards the horizon. Moonlight keeps its own tint.
+    for (unsigned level = 0; level < std::size(Counts); ++level)
+        for (int unit = 1; unit <= Counts[level]; ++unit)
+        {
+            const auto sky = LightProfile::Read(LIGHTING_DIRECTORY, { level, unit }).Sky;
+            if (sky.Moon != sky.Colour.has_value())
+                return 15;
+        }
+    const auto high = graphics::scene::SkyLight::Sunlight(1), low = graphics::scene::SkyLight::Sunlight(.515f), horizon = graphics::scene::SkyLight::Sunlight(-1);
+    if (std::abs(low[1] - .871f) > .002f || std::abs(low[2] - .617f) > .002f || high[0] != 1 || !(high[2] > low[2] && low[2] > horizon[2]) || !(horizon[1] > horizon[2]) || horizon[2] < 0)
+        return 16;
 
     const Area area = { 3, 1 };
     Scratch files;
@@ -81,7 +103,7 @@ int main()
     settings.Lights[0].Source.Parts = 0x8000000000000001ULL;
     settings.Save(files.Path, area);
     auto saved = LightProfile::Read(files.Path, area);
-    if (saved.Infer || saved.Lights.size() != 4 || saved.Sky.Angles != settings.Sky.Angles || saved.Bloom != settings.Bloom || saved.Air.Anisotropy != -.5f || saved.Lights[2].Enabled || saved.Lights[2].Source.Aperture != .08f)
+    if (saved.Infer || saved.Lights.size() != 4 || saved.Sky.Angles != settings.Sky.Angles || saved.Sky.Colour != settings.Sky.Colour || saved.Bloom != settings.Bloom || saved.Air.Anisotropy != -.5f || saved.Lights[2].Enabled || saved.Lights[2].Source.Aperture != .08f)
         return 3;
     std::vector<Fixture> lights;
     saved.Append(lights);

@@ -315,8 +315,9 @@ namespace graphics::rt
         {
             auto lighting = options;
             lighting.ShareRays = share;
+            // Reflections read the lighting cells of the visible surfaces.
             if (options.View == Debug::Reflections)
-                lighting.Shadows = lighting.Indirect = lighting.Volume = false;
+                lighting.Volume = false;
             if (inspect)
             {
                 lighting.Shadows = DirectView(options.View);

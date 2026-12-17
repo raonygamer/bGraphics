@@ -45,6 +45,7 @@ namespace graphics::rt
         Reflections.reset();
         Radiance.reset();
         Surface.reset();
+        CellGuide = CellLight = nullptr;
         Air.reset();
     }
 
@@ -63,7 +64,7 @@ namespace graphics::rt
         const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
         const auto iterations = index > wavelet ? 4u : 0u;
         const auto set = replay ? sets.back() : sets.at(index + (index == wavelet ? step : iterations));
-        std::array<VkWriteDescriptorSet, 22> updates = {};
+        std::array<VkWriteDescriptorSet, 24> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
         {
@@ -132,6 +133,15 @@ namespace graphics::rt
         const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &scene;
+        // Reflection hits on visible surfaces read the lighting cells. Without
+        // them the depth view keeps both bindings valid and the flag is clear.
+        const VkDescriptorImageInfo cellGuide = { .imageView = CellGuide ? CellGuide->View : pass.Depth.View, .imageLayout = CellGuide ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        const VkDescriptorImageInfo cellLight = { .imageView = CellLight ? CellLight->View : pass.Depth.View, .imageLayout = CellLight ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        if (specular)
+        {
+            bind(6, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &cellGuide;
+            bind(10, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &cellLight;
+        }
         // Diagnostics display the integral alone and have no colour input.
         if (stage == Stage::Haze || stage == Stage::HazeMasked)
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = pass.Colour.View ? &scene : &resolved;

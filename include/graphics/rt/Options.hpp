@@ -97,7 +97,7 @@ namespace graphics::rt
         /// @return Whether to separate direct light from filtered diffuse illumination.
         bool DenoiseGI() const noexcept
         {
-            return Enabled && Indirect && SVGF && FilterGI && (View == Debug::Off || View == Debug::Indirect);
+            return Enabled && Indirect && SVGF && FilterGI && (View == Debug::Off || View == Debug::Indirect || View == Debug::Reflections);
         }
 
         /// @return Whether any lighting program contributes to the image.

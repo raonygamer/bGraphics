@@ -86,7 +86,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
     }
     static const float s_Kernel[3] = { 3.0 / 8, 1.0 / 4, 1.0 / 16 };
     const Plane plane = planeAt(guide, id.xy);
-    const float tolerance = s_Sharpness * sqrt(smoothedVariance(id.xy, cell, centre.y)) + 0.01;
+    const float sharpness = rcp(s_Sharpness * sqrt(smoothedVariance(id.xy, cell, centre.y)) + 0.01);
     const int reach = int(Sequence.y);
     float value = centre.x, variance = centre.y, total = 1;
     for (int y = -reach; y <= reach; ++y)
@@ -98,7 +98,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
             const int slot = cell + 12 * y + x;
             const float2 other = tap(q, slot);
             const float weight = s_Kernel[abs(x)] * s_Kernel[abs(y)] / (s_Kernel[0] * s_Kernel[0]) *
-                                 surfaceWeight(plane, q - int2(id.xy), surface(q, slot)) * exp(-abs(other.x - centre.x) / tolerance);
+                                 surfaceWeight(plane, q - int2(id.xy), surface(q, slot), abs(other.x - centre.x) * sharpness);
             value += weight * other.x;
             variance += weight * weight * other.y;
             total += weight;

@@ -6,6 +6,7 @@
 #include <format>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 
@@ -136,6 +137,19 @@ namespace graphics::scene
         return std::format("level_{:02}_unit_{:02}.json", Level, Unit);
     }
 
+    Fixture::Point SkyLight::Sunlight(float height) noexcept
+    {
+        // Optical depth of one vertical atmosphere in the red, green and blue
+        // of sRGB: Rayleigh scattering and aerosols at an Angstrom turbidity
+        // of 0.05, integrated over a 5778 K spectrum.
+        constexpr Fixture::Point Depth = { .1418f, .2131f, .3912f };
+        constexpr float Degrees = 180 / std::numbers::pi_v<float>;
+        const float sine = std::clamp(height, 0.f, 1.f);
+        // Kasten and Young's relative air mass stays finite at the horizon.
+        const float mass = 1 / (sine + .50572f * std::pow(std::asin(sine) * Degrees + 6.07995f, -1.6364f));
+        return { 1, std::exp(mass * (Depth[0] - Depth[1])), std::exp(mass * (Depth[0] - Depth[2])) };
+    }
+
     LightProfile LightProfile::Read(const std::filesystem::path& root, Area area)
     {
         const auto file = root / area.File();
@@ -146,7 +160,8 @@ namespace graphics::scene
         LightProfile profile;
         const auto& sky = document.at("sky");
         profile.Sky.Ambient = Vector(sky.at("ambient"), 0, 16);
-        profile.Sky.Colour = Vector(sky.at("colour"), 0, 16);
+        if (!sky.at("colour").is_null())
+            profile.Sky.Colour = Vector(sky.at("colour"), 0, 16);
         profile.Sky.Strength = Number(sky.at("strength"), 0, 16);
         profile.Sky.Moon = sky.at("moon").get<bool>();
         if (!sky.at("angles").is_null())
@@ -186,7 +201,7 @@ namespace graphics::scene
 
     void LightProfile::Save(const std::filesystem::path& root, Area area) const
     {
-        const JSON sky = { { "ambient", Sky.Ambient }, { "colour", Sky.Colour }, { "strength", Sky.Strength }, { "moon", Sky.Moon }, { "angles", Sky.Angles ? JSON(*Sky.Angles) : JSON(nullptr) } };
+        const JSON sky = { { "ambient", Sky.Ambient }, { "colour", Sky.Colour ? JSON(*Sky.Colour) : JSON(nullptr) }, { "strength", Sky.Strength }, { "moon", Sky.Moon }, { "angles", Sky.Angles ? JSON(*Sky.Angles) : JSON(nullptr) } };
         const JSON medium = { { "density", Air.Density }, { "scattering", Air.Scattering }, { "absorption", Air.Absorption }, { "anisotropy", Air.Anisotropy } };
         const JSON bloom = { { "strength", Bloom.Strength }, { "threshold", Bloom.Threshold }, { "radius", Bloom.Radius } };
         JSON document = { { "version", 1 }, { "level", area.Level }, { "unit", area.Unit }, { "sky", sky }, { "medium", medium }, { "bloom", bloom }, { "lights", Infer ? JSON(nullptr) : Encode(Lights) } };

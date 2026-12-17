@@ -1,6 +1,8 @@
 #include "Hit.hlsli"
 
 Texture2D<float4> SceneColour : register(t5);
+Texture2D<float4> CellGuide : register(t3);
+Texture2D<float4> CellLight : register(t7);
 
 // World-space shading uses the same triangle and diffuse mip whether or not
 // the hit is on screen. Reconstruct UVs from the ray and triangle plane so
@@ -37,11 +39,64 @@ float3 diffuseAt(uint unit, uint primitive, float3 origin, float3 direction, out
 static const uint s_Live = 2u << 29;
 static const uint s_LiveCode = 0xffff0u;
 
+// A hit on a visible surface takes the exact direct light that the lighting
+// cells traced for it this frame, reconstructed as the composite does for the
+// surface itself. Only cells on the hit's plane count. Hits off screen,
+// behind other geometry or across a silhouette trace their own light rays.
+bool cellLight(float3 hit, float3 normal, out float3 light)
+{
+    light = 0;
+    if (!Cells.x)
+        return false;
+    const float3 offset = hit - cameraPosition();
+    const float3 view = mul((float3x3)ViewToWorld, offset);
+    if (view.z <= .05)
+        return false;
+    const float2 ndc = view.xy / view.z * ProjectionXY.xy + ProjectionXY.zw;
+    const float2 pixel = (ndc - float2(-1, 1)) / float2(2, -2) * Viewport.zw + Viewport.xy;
+    if (any(pixel < Viewport.xy) || any(pixel >= Viewport.xy + Viewport.zw))
+        return false;
+    float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+    if (Trace.x)
+        uv -= Jitter / Grid.z;
+    const int2 base = int2(floor(uv + .5));
+    const float2 f = uv - base;
+    float3 sum = 0;
+    float weight = 0;
+    [unroll]
+    for (int i = 0; i < 9; ++i)
+    {
+        const int2 tap = int2(i % 3, i / 3) - 1;
+        const int2 cell = clamp(base + tap, 0, int2(Grid.xy) - 1);
+        const float4 guide = CellGuide.Load(int3(cell, 0));
+        const float3 facing = unpackNormal(guide.xy);
+        if (guide.w <= 0 || dot(facing, normal) < .9)
+            continue;
+        const float3 delta = worldDirection(viewRay(samplePixel(cell)) * guide.w) - offset;
+        const float plane = dot(facing, delta) / (.005 + .002 * view.z);
+        const float range = max(0, abs(guide.w - view.z) / (.02 + .05 * view.z) - 1);
+        const float2 outer = .5 + f * tap;
+        const float2 kernel = select(tap == 0, .75 - f * f, .5 * outer * outer);
+        const float support = rcp(1 + plane * plane + range * range);
+        const float w = kernel.x * kernel.y * support * support;
+        sum += w * CellLight.Load(int3(cell, 0)).rgb;
+        weight += w;
+    }
+    // The composite fills a partial footprint from .375 of the kernel.
+    if (weight < .375)
+        return false;
+    light = sum / weight;
+    return true;
+}
+
 float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, float distance)
 {
     const float3 sky = sqrt(skyRadiance(direction));
     const float3 start = hit + .012 * normal;
-    float3 light = Ambient.rgb + nearby(start, normal);
+    float3 local;
+    if (!cellLight(hit, normal, local))
+        local = nearby(start, normal);
+    float3 light = Ambient.rgb + local;
     const float cosine = saturate(dot(normal, Sun.xyz));
     if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
         light += Tint.rgb * (cosine * Tint.w);

@@ -23,13 +23,19 @@ namespace graphics::scene
     };
 
     /// Ambient fill and the distant source. Missing angles follow the sky mesh.
+    /// A missing colour follows the height of a sun with angles. Other sources keep their default tint.
     struct SkyLight
     {
         Fixture::Point Ambient = {};                ///< Indirect RGB irradiance.
-        Fixture::Point Colour = { 1, 1, 1 };        ///< Sun or moon tint.
+        std::optional<Fixture::Point> Colour;       ///< Sun or moon tint.
         float Strength = 0;                         ///< Distant source intensity.
         bool Moon = false;                          ///< Night sky.
         std::optional<std::array<float, 2>> Angles; ///< Azimuth from +X towards +Z and elevation in degrees.
+
+        /// Sunlight after its path through clear air. Lower suns cross more air, which scatters blue light out first.
+        /// @param height Sine of the elevation. Values below the horizon count as the horizon.
+        /// @return Linear RGB with a red channel of one.
+        static Fixture::Point Sunlight(float height) noexcept;
     };
 
     /// Homogeneous participating medium. Coefficients are in inverse metres at unit density.

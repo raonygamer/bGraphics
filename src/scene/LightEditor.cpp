@@ -34,6 +34,7 @@ namespace graphics::scene
         constexpr Key Radius = 17;                                 ///< Finite light source radius.
         constexpr Key Placement = 18;                              ///< Object key in the unit.
         constexpr Key Parts = 19;                                  ///< Emitting part mask.
+        constexpr Key Tint = 31;                                   ///< Colour mode of the distant source.
         constexpr Key Present = 29;                                ///< Emission permitted by the game state.
         constexpr Key Colour = 20;                                 ///< First source RGB control.
         constexpr Key Ambient = 23;                                ///< First sky RGB control.
@@ -90,7 +91,7 @@ namespace graphics::scene
                         entry.Defaults = profile;
                     else if (created)
                     {
-                        entry.Defaults.Sky = { {}, { 1, .85f, .6f }, .4f };
+                        entry.Defaults.Sky = { {}, Point{ 1, .85f, .6f }, .4f };
                         entry.Defaults.Infer = true;
                     }
                     entry.Current = std::move(profile);
@@ -109,7 +110,7 @@ namespace graphics::scene
         auto& entry = it->second;
         if (created)
         {
-            entry.Defaults.Sky = { {}, { 1, .85f, .6f }, .4f };
+            entry.Defaults.Sky = { {}, Point{ 1, .85f, .6f }, .4f };
             entry.Defaults.Infer = entry.Current.Infer = true;
             entry.Current.Sky = entry.Defaults.Sky;
         }
@@ -277,7 +278,9 @@ namespace graphics::scene
             if (sky.Angles)
                 angles(*sky.Angles);
             number(Strength, "STRENGTH", sky.Strength);
-            rgb(Colour, "SOURCE", sky.Colour);
+            rows.push_back({ Tint, Kind::Adjust, "SOURCE COLOUR", sky.Colour ? "MANUAL" : "SUN HEIGHT" });
+            if (sky.Colour)
+                rgb(Colour, "SOURCE", *sky.Colour);
             rgb(Ambient, "AMBIENT", sky.Ambient);
         }
         else
@@ -399,8 +402,10 @@ namespace graphics::scene
                 sky.Angles = sky.Angles ? std::nullopt : std::optional(entry.Defaults.Sky.Angles.value_or(std::array{ 45.f, 45.f }));
             else if (row == Strength)
                 adjust(sky.Strength, .05f);
-            else if (row >= Colour && row < Ambient)
-                adjust(sky.Colour[row - Colour], .05f);
+            else if (row == Tint)
+                sky.Colour = sky.Colour ? std::nullopt : std::optional(entry.Defaults.Sky.Colour.value_or(SkyLight::Sunlight(sky.Angles ? std::sin((*sky.Angles)[1] * Radians) : 1.f)));
+            else if (sky.Colour && row >= Colour && row < Ambient)
+                adjust((*sky.Colour)[row - Colour], .05f);
             else if (row >= Ambient && row < Position)
                 adjust(sky.Ambient[row - Ambient], .01f);
             else if (sky.Angles && (row == Azimuth || row == Elevation))

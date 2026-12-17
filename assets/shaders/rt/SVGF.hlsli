@@ -27,11 +27,17 @@ Plane planeAt(float4 guide, int2 texel)
     return plane;
 }
 
-float surfaceWeight(Plane plane, int2 delta, float4 other)
+// The cosine's 64th power by six squarings, and one exponential for the
+// plane distance and any further penalty. Both match pow and a product of
+// exponentials, without their transcendental instructions in the tap loop.
+float surfaceWeight(Plane plane, int2 delta, float4 other, float penalty = 0)
 {
     if (other.w <= 0)
         return 0;
     const float distance = dot(plane.gradient, float3(delta * other.w, other.w - plane.depth));
-    const float cosine = saturate(dot(plane.normal, normalize(other.xyz)));
-    return pow(cosine, 64) * exp(-abs(distance));
+    float facing = saturate(dot(plane.normal, normalize(other.xyz)));
+    [unroll]
+    for (int i = 0; i < 6; ++i)
+        facing *= facing;
+    return facing * exp(-abs(distance) - penalty);
 }

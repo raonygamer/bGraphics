@@ -218,6 +218,8 @@ In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms a
 
 With single-sample native rendering, Cached tracing can reproject the previous hit into a steady view. Two banks of three R32U planes occupy 24 bytes per pixel in total (47.5 MiB at 1920×1080). Only the first plane is accessed for empty pixels. Receiver depth stays binary16, the response is rounded to eight bits and the octahedral normal retains both 16-bit axes. Distances from 2 mm to 120 m use four exponent and 16 fraction bits. Two reserved codes distinguish foliage from transient hits. Static units with over 524287 triangles bypass the cache. A clear record means no receiver. A valid record with zero distance means sky. A displaced hit expires on the next frame. The resolve always uses the current snapshot, lighting and visibility.
 
+A hit on a surface that is also on screen takes its local light from the lighting cells of the same frame. Those cells hold the exact direct light of the visible receivers, traced before the reflection pass. The hit is projected to the screen and reads the 3×3 cells around it with the kernel the composite uses. Only cells on the plane of the hit count, with normals within about 26 degrees. Below 0.375 of the kernel's support the hit traces its own light rays, as does any hit off screen or behind other geometry. Ambient light and the sun ray are unchanged. The cells need Shadows, Global Illumination and its filter. With resampled lights the hits always trace their own rays, because resampled light is noisy at each receiver.
+
 Depth or normal disagreement, a changed streamed unit, changed cutouts, a changed distance limit, a frame gap and dynamic blockers invalidate hits. A moving eye, fast turn, projection jitter, wind, MSAA or unavailable history storage takes the original per-sample path. A world without reflective draws needs neither the colour snapshot nor reflection dispatch. The Reflections diagnostic still draws an empty mask for such a frame.
 
 On the Naszran Foundry sewer view, the median RT interval at rest changed from 3.90 to 3.38 ms. During translation it changed from 8.71 to 8.62 ms with the direct path selected. Both timings exclude video recording. The first prototype kept the cache active during translation. That added a resolve when most intersections had to be traced again.
@@ -266,6 +268,31 @@ Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these s
 | OcclusionMasked (0.26.25) | 80 → 64 | 4,096 → 4,096 | 12 → 16 |
 
 In Tivliz Unit 5 at native 1080p Ultra with Full tracing, the 0.26.23 change reduced the mixed lighting dispatch by 9% to 18%. The median span of the traced passes fell by 3.6% to 5.3%, from 14.39 to 13.82 ms at P0, 10.16 to 9.62 ms at P2, 12.49 to 11.83 ms at P4 and 18.20 to 17.53 ms at P7 during pans. The rays are unchanged. Still frames differed from the base build by 0.20 to 0.46 of 255 on average, against 0.23 to 0.34 between two base runs, with brightness ratios of 1.0000 to 1.0004. In 0.26.24 the air pass shares the query too. Its light march first sets up both path segments of a source, then traces them, so the source is not held across the traversal. Scattering fell by 12% to 20% and the span by a further 0.6% to 2.3%. In 0.26.25 the reflection pass shades static and moving hits through one lighting call. Before, a moving hit was lit inside the intersection, so the pass held two copies of the light loop. RoughRays went from 78 to 47 KiB of code and its time fell by 1% to 9%, most where many lights reach the reflected surfaces. A moving hit's colour is no longer rounded to 8 bits before the 7-bit signal. AO and refinement trace normal recovery with constant flags, one traversal for alpha cards and one for solid geometry. With the choice made at run time, masked AO needed 80 registers instead of 64. OcclusionMasked fell by 6% to 9%. The lighting passes keep one traversal with run-time flags, because a second copy made Mixed 1.6% slower.
+
+In 0.26.29 reflection hits on visible surfaces read the direct light of the lighting cells instead of tracing it again. The occlusion filter also replaces a power and a second exponential in each tap with multiplications. The span of the traced passes changed as follows, as the mean of two runs per build in the same test.
+
+| View | Before | 0.26.29 | Change |
+|---|---:|---:|---:|
+| P0 still | 12.95 ms | 11.83 ms | −8.6% |
+| P0 pan | 12.93 ms | 11.88 ms | −8.1% |
+| P2 still | 9.78 ms | 9.70 ms | −0.8% |
+| P4 still | 11.74 ms | 11.50 ms | −2.1% |
+| P4 pan | 11.82 ms | 11.63 ms | −1.6% |
+| P7 still | 16.86 ms | 15.90 ms | −5.7% |
+| P7 pan | 16.90 ms | 15.56 ms | −7.9% |
+
+The filter accounts for about 0.09 ms of it. No rays were added.
+
+0.26.29 also takes one pair of shadow rays, instead of the preset's count, toward an emitter whose contribution at the receiver stays below 0.02. A fluorescent fixture that faint takes one ray for both halves of its tube. Such a light is too weak to show steps in its penumbra. Measured on top of the changes above:
+
+| View | Still | Pan |
+|---|---:|---:|
+| P0 | −6.6% | −8.5% |
+| P2 | −1.2% | −1.2% |
+| P4 | −1.7% | −2.6% |
+| P7 | −25.0% | −24.9% |
+
+Still captures of Tivliz Units 5 and 7 differed by at most 0.034 of 255 in mean brightness. In Naszran Foundry Units 4 and 5 the mean absolute difference was at most 0.225 of 255. The difference in Naszran Town Unit 4 was no larger than between two captures of the same build. Frame-to-frame change during pans stayed within 1%.
 
 From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
 

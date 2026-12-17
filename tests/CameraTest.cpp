@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <foundry/black/Camera.hpp>
 #include <graphics/raster/Lighting.hpp>
@@ -193,8 +194,12 @@ int main()
         return 33;
     geometry.Unit = 2;
     geometry.Sky = graphics::scene::LightProfile::Read(LIGHTING_DIRECTORY, { geometry.LevelID, geometry.Unit }).Sky;
+    if (!Lighting::Resolve(*camera, &geometry).SameSource(gulag))
+        return 37;
+    // Without angles the resident sky mesh steers the source, which keeps the mesh's tint.
+    geometry.Sky->Angles.reset();
     const auto indoor = Lighting::Resolve(*camera, &geometry);
-    if (indoor.Centre != sky.Centre || indoor.Direction != sky.Direction || indoor.Ambient != gulag.Ambient || indoor.Tint != gulag.Tint || indoor.SameSource(sky))
+    if (indoor.Centre != sky.Centre || indoor.Direction != sky.Direction || indoor.Ambient != gulag.Ambient || !std::equal(sky.Tint.begin(), sky.Tint.begin() + 3, indoor.Tint.begin()) || indoor.Tint[3] != gulag.Tint[3] || indoor.SameSource(sky))
         return 34;
     geometry.Unit = 1;
     geometry.LevelID = 9;
