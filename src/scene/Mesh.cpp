@@ -158,24 +158,48 @@ namespace graphics::scene
                 Fixture::Point High = {};    ///< Maximum, equal to Low without a lens.
             };
 
+            /// @param model Model with local joint frames.
+            /// @param joint Joint of the batch, or 255 for model space.
+            /// @param sources Emission measured in the same space as the vertices.
+            /// @return Whether the bind transform chain reaches a root.
+            bool Bind(const black::UnitModel& model, std::uint8_t joint, std::span<Fixture> sources) const
+            {
+                int frame = joint == 255 ? -1 : joint;
+                for (unsigned n = 0; frame != -1 && n < model.FrameCount && n < 256; ++n)
+                {
+                    Fixture::Matrix pose = {};
+                    if (frame < 0 || unsigned(frame) >= model.FrameCount || !model.Frames || !model.Parents || !Read(model.Frames + frame, pose) || !Read(model.Parents + frame, frame))
+                        return false;
+                    for (auto& source : sources)
+                        source.Transform(pose);
+                }
+                return frame == -1;
+            }
+
             /// @param address Relocated model.
             /// @param model Its relocated material and vertex tables.
             /// @param fitting Emitting faces before placement.
             void FindFaces(GPointer<black::UnitModel> address, const black::UnitModel& model, Fitting& fitting)
             {
-                for (unsigned i = 0; i < model.Count; ++i)
+                for (unsigned i = 0; i < model.Count && i < 64; ++i)
                 {
                     const auto& part = parts[i];
                     const auto& stream = streams[i];
-                    if (part.Frame != 255 || part.Material < 0 || unsigned(part.Material) + sizeof(black::ModelMaterial) > model.MaterialBytes || stream.Stride != 24)
+                    if (part.Material < 0 || unsigned(part.Material) + sizeof(black::ModelMaterial) > model.MaterialBytes || stream.Stride != 24)
                         continue;
                     black::ModelMaterial material = {};
+                    if (!Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) || (material.Class != 0 && material.Class != 2))
+                        continue;
                     black::UnitTexture texture = {};
-                    if (!Read((model.Materials + part.Material).As<black::ModelMaterial>(), material) || (material.Class != 0 && material.Class != 2) || !Read(material.Texture, texture))
+                    if (material.Texture && !Read(material.Texture, texture))
                         continue;
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
-                    const bool tubes = name == "LobbyStripLight" && fitting.Lights.size() <= 1 && fitting.Glow != Fixture::Point{};
-                    if ((!tubes && name != "JL_Bnk_Light") || !Array(stream.Draws, stream.Count, draws))
+                    const bool tubes = name == "WhiteLight" || (name == "LobbyStripLight" && fitting.Glow != Fixture::Point{});
+                    const bool projector = name == "JL_Bnk_Light" && part.Frame == 255;
+                    // Untextured disks in wall lights share the joint of the
+                    // additive cone. Without a matched cone they supply no light.
+                    const bool lens = material.Class == 0 && (name == "Bulb" || (!material.Texture && fitting.Glow != Fixture::Point{}));
+                    if ((!tubes && !projector && !lens) || !Array(stream.Draws, stream.Count, draws))
                         continue;
                     const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
                     triangles.clear();
@@ -185,10 +209,16 @@ namespace graphics::scene
                     if (triangles.empty() || !Array(base, count * stream.Stride, bytes, 65536 * 24))
                         continue;
                     Fixture::Point low, high;
+                    faces.clear();
                     for (std::size_t j = 0; j < triangles.size(); ++j)
                     {
                         Fixture::Point position;
                         std::memcpy(position.data(), bytes.data() + triangles[j] * stream.Stride, sizeof(position));
+                        if (lens)
+                        {
+                            faces.push_back(position);
+                            continue;
+                        }
                         if (!j)
                             low = high = position;
                         for (unsigned k = 0; k < 3; ++k)
@@ -197,23 +227,28 @@ namespace graphics::scene
                             high[k] = std::max(high[k], position[k]);
                         }
                     }
-                    if (tubes)
-                    {
-                        // A short glow surrounding a suspended strip does not
-                        // define a cone. The emitting faces still define the pair.
-                        auto source = fitting.Lights.empty() ? Fixture{ {}, fitting.Glow } : fitting.Lights.front();
-                        if (!source.FitTubes(low, high))
-                            continue;
-                        source.Parts = i < 64 ? std::uint64_t{ 1 } << i : 0;
-                        fitting.Lights.assign(1, source);
-                        mesh.Emissive.push_back(stream.Physical & 0x0fffffffu);
-                    }
-                    else
+                    if (projector)
                     {
                         fitting.Low = low;
                         fitting.High = high;
+                        continue;
                     }
-                    return;
+                    Fixture source = { {}, fitting.Glow == Fixture::Point{} ? Fixture::Point{ 1, 1, 1 } : fitting.Glow };
+                    source.Parts = std::uint64_t{ 1 } << i;
+                    if (lens)
+                    {
+                        if (!source.FitLens(faces) || !Bind(model, part.Frame, std::span(&source, 1)) || !source.Attach(fitting.Lights, name == "Bulb"))
+                            continue;
+                    }
+                    else
+                    {
+                        if (fitting.Lights.size() > 1 || !source.FitTubes(low, high, fitting.Glow != Fixture::Point{}) || !Bind(model, part.Frame, std::span(&source, 1)))
+                            continue;
+                        if (!fitting.Lights.empty())
+                            source.Colour = fitting.Lights.front().Colour;
+                        fitting.Lights.assign(1, source);
+                    }
+                    mesh.Emissive.push_back(stream.Physical & 0x0fffffffu);
                 }
             }
 
@@ -257,20 +292,11 @@ namespace graphics::scene
                     Additive(base, (model.Parameters + part.Parameters).As<black::AdditiveParameters>(), true, local, false, &output.Glow);
                     for (auto& light : local)
                         light.Parts = i < 64 ? std::uint64_t{ 1 } << i : 0;
-                    int frame = part.Frame == 255 ? -1 : part.Frame;
-                    for (unsigned n = 0; frame != -1 && n < model.FrameCount && n < 256; ++n)
-                    {
-                        Fixture::Matrix pose = {};
-                        if (frame < 0 || unsigned(frame) >= model.FrameCount || !model.Frames || !model.Parents || !Read(model.Frames + frame, pose) || !Read(model.Parents + frame, frame))
-                            break;
-                        for (auto& source : local)
-                            source.Transform(pose);
-                    }
-                    if (frame == -1)
+                    if (!local.empty() && Bind(model, part.Frame, local))
                         for (const auto& source : local)
                             source.Add(output.Lights);
                 }
-                if (lighting && (!beams.empty() || output.Glow != Fixture::Point{}))
+                if (lighting)
                     FindFaces(address, model, output);
             }
 
@@ -302,6 +328,7 @@ namespace graphics::scene
                     for (auto light : fitting.Lights)
                     {
                         light.Transform(placement.Matrix);
+                        light.Model = key[0] | (std::uint64_t{ key[1] } << 32);
                         light.Object = placement.Keys[2] | (std::uint64_t{ placement.Keys[3] } << 32);
                         light.Add(mesh.Fixtures);
                     }
@@ -597,6 +624,7 @@ namespace graphics::scene
             std::vector<black::UnitDraw> draws;                       ///< Current material.
             std::vector<std::uint16_t> indices;                       ///< One indexed range.
             std::vector<std::uint32_t> triangles;                     ///< Current material's expanded indices.
+            std::vector<Fixture::Point> faces;                        ///< Triangle positions of a candidate luminous lens.
             std::vector<std::byte> bytes;                             ///< Interleaved source stream.
         };
     }

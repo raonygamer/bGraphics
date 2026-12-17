@@ -29,7 +29,7 @@ namespace graphics::scene
         float Range = 7;                 ///< Influence radius in metres.
         float HalfLength = 0;            ///< Distance from the centre of a shaft to either end, zero for a lamp.
         std::array<float, 2> Radii = {}; ///< Transverse radii at the bright and dim ends.
-        float BeamCosine = .83f;         ///< Cosine of the visible beam half-angle.
+        float BeamCosine = .83f;         ///< Half-angle cosine. Zero on a bare tube pair radiating to both sides.
         Point Tube = {};                 ///< Half span of a fluorescent tube, zero for compact sources.
         float Spacing = 0;               ///< Distance from the fitting centre to either tube.
         float Aperture = 0;              ///< Radius in metres of a bulb, tube or projector lens.
@@ -37,12 +37,25 @@ namespace graphics::scene
         bool Skylight = false;    ///< Atmospheric strip with two dim ends and a bright middle.
         std::uint64_t Object = 0; ///< Unit placement key of a breakable fitting. Zero for static sources.
         std::uint64_t Parts = 0;  ///< Emissive parts in the model's intact state. Zero accepts any live representation.
+        std::uint64_t Model = 0;  ///< Source model shared by placements, for photometric calibration.
 
         /// Anchor a twin fluorescent fitting to the emissive faces inside the housing.
         /// @param minimum Lower bound of the tube pair in model space.
         /// @param maximum Upper bound of the tube pair in model space.
-        /// @return Whether the two tubes form a valid horizontal pair.
-        bool FitTubes(const Point& minimum, const Point& maximum);
+        /// @param enclosed Whether the fixture has a directional reflector.
+        /// @return Whether the two tubes form a valid pair.
+        bool FitTubes(const Point& minimum, const Point& maximum, bool enclosed = true);
+
+        /// Measure the luminous aperture and its outward axis from the oriented surface.
+        /// @param faces Expanded triangle list in model space, excluding the housing.
+        /// @return Whether the mesh has a finite, open emitting side.
+        bool FitLens(std::span<const Point> faces);
+
+        /// Match an aperture to the glow components belonging to the same fitting.
+        /// @param lights Inferred sources in the coordinate system of this lens.
+        /// @param allowNew Whether the material independently identifies an emitter.
+        /// @return Whether this surface contributed to a source.
+        bool Attach(std::vector<Fixture>& lights, bool allowNew) const;
 
         /// @param live Highest-detail parts remaining on the owner before camera culling.
         /// @return Whether the emitting component survives. An empty selection follows the whole object.

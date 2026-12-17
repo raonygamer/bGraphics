@@ -134,13 +134,14 @@ Each packaged file in `assets/lighting/` supplies a version 1 profile for one of
 | --- | --- |
 | `sky` | RGB ambient fill, source colour, strength, moon flag and angles in degrees. Azimuth runs from +X toward +Z, elevation toward +Y. Null angles use the resident sky mesh when present. |
 | `medium` | Relative density, scattering and absorption per metre, and Henyey–Greenstein anisotropy from −0.9 to 0.9. Positive values favour forward scattering. The medium is homogeneous within the active unit. |
+| `models` | Optional table keyed by 16-digit hexadecimal model IDs. An entry supplies `strength` and optionally `colour` to all inferred instances of a fitting. A saved, explicit light list takes precedence. |
 | `lights` | Null reconstructs fixtures from the player's level geometry. Save after lighting loads to materialize the complete list. An array replaces that unit's fixtures. An empty array deliberately removes them. Dynamic lights still follow the game. |
 | Each light | World position in metres, RGB colour, linear strength, optional enabled flag, range, direction and cone_cosine. A zero direction is omnidirectional. Nonzero directions are normalized. Keep tube and spacing data for fluorescent fittings. |
 | `lights[].object` | Optional placement ID within this unit. Use the 16 hexadecimal digits of the catalog's `secondary_key`, including leading zeros, as a JSON string. The model key identifies a shared asset and cannot distinguish instances. |
 | `lights[].parts` | Optional 16-digit hexadecimal mask of emitting model parts. Requires `object`. Any surviving selected part keeps this light active. Without a mask the whole placement owns it. |
 | `bloom` | Optional post-process strength, highlight threshold and filter radius. Zero strength skips the image capture and filter. Bloom uses resolved scene colour before the HUD. |
 
-Fluorescent fittings use the two luminous tubes in model space, including fittings with only a short halo. `source_radius` records one tube’s radius. For the traced inverse-square path, the inferred intensity scales with the combined projected area, relative to the 16 cm diameter compact bulb in the same level. This estimates relative output from the meshes. No absolute photometry is available. Older tube entries with zero radius keep their supplied intensity.
+Fluorescent fittings use the two luminous tubes in model space, with exposed pairs emitting on both sides of their mounting plane. A zero cone cosine on a pair denotes a bare pair. The long axis sets the projected area and the short axis sets the separation plane. This includes fittings with only a short halo. `source_radius` records one tube’s radius. For the traced inverse-square path, the inferred intensity scales with the combined projected area, relative to the 16 cm diameter compact bulb in the same level. This estimates relative output from the meshes. No absolute photometry is available. Older tube entries with zero radius keep their supplied intensity.
 
 Inferred model lights carry their placement ID and emitting part mask. When the unit activates, the runtime links them to compact or compound instances. It reads component damage states before visibility and LOD selection. A missing or disabled owner, or the loss of the selected part, stops its light. A restored part can emit again. Static zone lights and custom entries without an ID remain independent.
 
@@ -151,3 +152,16 @@ Save Unit writes a temporary file and replaces the writable override only on suc
 For point lights, `source_radius` is the radius of the luminous surface in metres. It controls the apparent source size and the shadow penumbra. `range` controls the reach. A radius of zero gives a point sample. The editor exposes the radius under each point light. When importing an older list, reset the unit to infer source sizes from its meshes, then save to keep them.
 
 The volume pass uses single scattering. Extinction is density times the sum of the two coefficients. The renderer attenuates the eye segment with exponential transmittance and integrates each local source over its intersection with the view ray. Sunlight and moonlight use visibility along the fitted direction. Diffuse skylight uses phase-weighted directions that escape the level above the horizon. A sealed room receives no direct sky scattering. The renderer filters the scattering integral separately from surface lighting and combines both in linear light. Light on surfaces and in the air comes from the same emitters. Authored gradient shapes help infer fixture axes during loading. They supply no additional radiance to the volume pass. Smoke particles rendered by the game do not provide a 3D density field.
+
+## Campaign regression captures
+
+The camera routes in [scenes](../../tools/lighting/scenes) use disc level IDs and one-based units. Each view contains player X, Y, Z in metres followed by heading and pitch in radians. Use the same 16:9 viewport, FOV, weather, game state and render scale on each pass. Let the unit settle and the history converge before taking stills. Record a continuous walk for the named movement channels. Compare native resolution and upscaling in separate runs.
+
+Place captures under `out/check/level_00_unit_01/windows/` and the corresponding directory for each view. For each required channel supply a binary RGB8 P6 file such as `local.ppm` and a sibling `local.json` containing the live `level`, `camera` and `scene` responses from the debug client, the active boolean `rt` setting and the numeric debug `mode`. Use `original` with RT disabled and lightmaps enabled, `rt` for the final image, and the pass names in [check.py](../../tools/lighting/check.py) for diagnostics. Downsample stills to 320×180 by area averaging. Movement files such as `rt.motion.ppm` contain consecutive 128×72 P6 frames at 12 Hz. Keep game imagery outside the repository.
+
+Each probe gives a channel, a left/top/right/bottom rectangle in percent, a measure and its accepted interval. The measures use display luma from 0 to 255. Contrast is the 95th minus the 5th percentile. Clipping is the percentage of pixels at 250 or above. A scene must include both a matching original and a final RT capture. Missing passes, displaced cameras, wrong units, blackouts and transient exposure jumps fail the run. Inspect motion recordings separately for local shimmer, aliasing and trails that do not change average exposure.
+
+```sh
+python3 -B tools/lighting/test_check.py
+python3 -B tools/lighting/check.py out/check --level 0 --unit 1
+```

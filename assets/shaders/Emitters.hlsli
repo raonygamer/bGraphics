@@ -8,6 +8,7 @@ struct Emitter
     float4 shape;
 #ifdef LIGHTING
     float4 tubes;
+    float radius;
 #endif
 };
 
@@ -43,6 +44,7 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
         source.shape = asfloat(emitters.Load4(offset + 48));
 #ifdef LIGHTING
         source.tubes = 0;
+        source.radius = source.cone.w <= -1 ? colour.w : 0;
 #endif
         if (colour.w < 0 && source.cone.w > -1)
         {
@@ -54,13 +56,29 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
                 source.colour.rgb *= -source.shape.w;
 #endif
                 source.shape.w = source.cone.w;
-                source.cone.w = min(.36, source.cone.w);
+                // Without a reflector either side of the tube may face
+                // the receiver. Keep its frame to sample the two axes.
+                source.cone.w = source.shape.w == 0 ? -1 : min(.36, source.cone.w);
             }
 #ifdef LIGHTING
             source.tubes = float4(source.shape.xyz, -colour.w);
 #endif
             source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
             source.colour.w = 1;
+        }
+        else if (source.shape.y < 0 && source.cone.w > -1)
+        {
+            // A measured directed lens shares the same 64-byte leaf as
+            // analytic lamps. A live light never has negative attenuation.
+#ifdef LIGHTING
+            source.radius = -source.shape.y;
+            source.colour.rgb *= source.shape.z;
+            source.colour.w = source.shape.x;
+            source.cone.w = 0;
+            source.shape.w = 1;
+#else
+            source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
+#endif
         }
 #ifdef LIGHTING
         // The tree contains inferred and edited fixtures. Convert intensity

@@ -4,16 +4,16 @@
   "unit": 1,
   "sky": {
     "ambient": [
-      0.12572,
-      0.12676,
-      0.12666
+      0.1697,
+      0.1711,
+      0.171
     ],
     "colour": [
       1.0,
       0.97920027,
       0.93587676
     ],
-    "strength": 0.35962,
+    "strength": 0.4477,
     "moon": false,
     "angles": [
       30,
@@ -22,14 +22,27 @@
   },
   "medium": {
     "density": 1,
-    "scattering": 0.003,
-    "absorption": 0.009,
-    "anisotropy": 0.25
+    "scattering": 0.011,
+    "absorption": 0.006,
+    "anisotropy": 0.28
   },
   "bloom": {
-    "strength": 0,
-    "threshold": 0.75,
-    "radius": 1
+    "strength": 0.26,
+    "threshold": 0.66,
+    "radius": 1.15
   },
-  "lights": null
+  "lights": null,
+  "models": {
+    "5b4073d7a8b97c00": {
+      "strength": 6,
+      "colour": [
+        1,
+        0.97,
+        0.71
+      ]
+    },
+    "5b4071c5790b664c": {
+      "strength": 2
+    }
+  }
 }

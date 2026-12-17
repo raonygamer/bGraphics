@@ -169,6 +169,18 @@ namespace graphics::scene
         profile.Infer = document.at("lights").is_null();
         if (!profile.Infer)
             profile.Lights = Decode(document.at("lights"));
+        else if (document.contains("models"))
+        {
+            const auto& models = document.at("models");
+            Require(models.is_object() && models.size() <= 4096);
+            for (const auto& [key, entry] : models.items())
+            {
+                Photometry output = { Number(entry.at("strength"), 0, 16), std::nullopt };
+                if (entry.contains("colour"))
+                    output.Colour = Vector(entry.at("colour"), 0, 16);
+                Require(profile.Models.emplace(Identifier(key), output).second);
+            }
+        }
         return profile;
     }
 
@@ -177,7 +189,15 @@ namespace graphics::scene
         const JSON sky = { { "ambient", Sky.Ambient }, { "colour", Sky.Colour }, { "strength", Sky.Strength }, { "moon", Sky.Moon }, { "angles", Sky.Angles ? JSON(*Sky.Angles) : JSON(nullptr) } };
         const JSON medium = { { "density", Air.Density }, { "scattering", Air.Scattering }, { "absorption", Air.Absorption }, { "anisotropy", Air.Anisotropy } };
         const JSON bloom = { { "strength", Bloom.Strength }, { "threshold", Bloom.Threshold }, { "radius", Bloom.Radius } };
-        const JSON document = { { "version", 1 }, { "level", area.Level }, { "unit", area.Unit }, { "sky", sky }, { "medium", medium }, { "bloom", bloom }, { "lights", Infer ? JSON(nullptr) : Encode(Lights) } };
+        JSON document = { { "version", 1 }, { "level", area.Level }, { "unit", area.Unit }, { "sky", sky }, { "medium", medium }, { "bloom", bloom }, { "lights", Infer ? JSON(nullptr) : Encode(Lights) } };
+        if (Infer)
+            for (const auto& [key, output] : Models)
+            {
+                auto& model = document["models"][std::format("{:016x}", key)];
+                model["strength"] = output.Strength;
+                if (output.Colour)
+                    model["colour"] = *output.Colour;
+            }
         std::filesystem::create_directories(root);
         const auto target = root / area.File();
         auto temporary = target;
@@ -197,6 +217,20 @@ namespace graphics::scene
             std::filesystem::remove(temporary, ignored);
             throw;
         }
+    }
+
+    void LightProfile::Resolve()
+    {
+        if (!Infer)
+            return;
+        for (auto& lamp : Lights)
+            if (auto it = Models.find(lamp.Source.Model); it != Models.end())
+            {
+                lamp.Strength = it->second.Strength;
+                if (it->second.Colour)
+                    lamp.Source.Colour = *it->second.Colour;
+            }
+        Infer = false;
     }
 
     void LightProfile::Append(std::vector<Fixture>& lights, std::span<const std::uint8_t> active) const

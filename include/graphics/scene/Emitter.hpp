@@ -12,6 +12,8 @@ namespace graphics::scene
     /// axis and half length in Cone and the end radii, lens radius and skylight flag in Shape.
     /// A negative Colour.w encodes half the tube spacing. Shape.xyz then
     /// holds the tube half span in place of the standard fixture attenuation.
+    /// For directed disks Shape.y stores the negative radius. Shape.xz
+    /// store the cosine exponent and normalized peak intensity.
     struct Emitter
     {
         static constexpr float Explosion = -3; ///< Isotropic transient with an authored world origin.

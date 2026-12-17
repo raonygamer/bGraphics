@@ -40,6 +40,33 @@ int main()
 
     const Area area = { 3, 1 };
     Scratch files;
+    {
+        constexpr std::uint64_t street = 0x5b4073d7a8b97c00ULL;
+        const Area city = { 0, 1 };
+        const LightProfile profile = LightProfile::Read(LIGHTING_DIRECTORY, city);
+        profile.Save(files.Path, city);
+        auto loaded = LightProfile::Read(files.Path, city);
+        Fixture head = { { 2, 3, 4 }, { 1, 1, 1 }, { 0, -1, 0 } };
+        head.Model = street;
+        head.Object = 1;
+        head.Parts = 2;
+        loaded.Lights.push_back({ head });
+        head.Object = 2;
+        loaded.Lights.push_back({ head });
+        head.Model = 0;
+        loaded.Lights.push_back({ head });
+        loaded.Resolve();
+        if (loaded.Infer || loaded.Lights[0].Strength <= 1 || loaded.Lights[0].Strength != loaded.Lights[1].Strength ||
+            loaded.Lights[1].Source.Colour[2] >= 1 || loaded.Lights[1].Source.Object != 2 || loaded.Lights[0].Source.Parts != 2 ||
+            loaded.Lights[2].Strength != 1 || loaded.Lights[2].Source.Colour[2] != 1)
+            return 20;
+        loaded.Lights[1].Strength = .25f;
+        loaded.Save(files.Path, city);
+        auto custom = LightProfile::Read(files.Path, city);
+        custom.Resolve();
+        if (custom.Infer || custom.Lights.size() != 3 || custom.Lights[1].Strength != .25f)
+            return 21;
+    }
     LightProfile settings = LightProfile::Read(LIGHTING_DIRECTORY, area);
     settings.Infer = false;
     settings.Bloom = { .2f, .5f, 2 };

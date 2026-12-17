@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <numbers>
 #include <numeric>
 
 namespace graphics::scene
@@ -38,23 +39,113 @@ namespace graphics::scene
         }
     }
 
-    bool Fixture::FitTubes(const Point& minimum, const Point& maximum)
+    bool Fixture::FitTubes(const Point& minimum, const Point& maximum, bool enclosed)
     {
         const auto extent = Difference(maximum, minimum);
-        // Wall fittings and suspended fittings have different local axes.
-        const int along = extent[0] > extent[2] ? 0 : 2;
-        const int across = 2 - along;
-        if (!(extent[along] > extent[across] && extent[across] > 2 * extent[1] && extent[1] > 0 && extent[along] < 8))
+        // The long dimension follows the tubes. The thinnest dimension
+        // points into the backing, including on the side-mounted local frame.
+        std::array<unsigned, 3> order = { 0, 1, 2 };
+        std::ranges::sort(order, {}, [&](unsigned i)
+        {
+            return extent[i];
+        });
+        const auto [depth, across, along] = order;
+        if (!(extent[along] > extent[across] && extent[across] > 2 * extent[depth] && extent[depth] > 0 && extent[along] < 8))
             return false;
-        // Put the source just outside the lower faces of the two hexagonal
-        // tubes, above the separate protective bars in the zone mesh.
-        Position = { (minimum[0] + maximum[0]) * .5f, minimum[1] - .002f, (minimum[2] + maximum[2]) * .5f };
-        Axis = { 0, -1, 0 };
+        for (unsigned i = 0; i < 3; ++i)
+            Position[i] = std::midpoint(minimum[i], maximum[i]);
+        // Bare tube meshes occur with both handednesses in a single
+        // room. A short local axis provides a separation plane, not a
+        // reflector. Use the cylinder centres and let actual roofs block light.
+        if (enclosed)
+            Position[depth] = minimum[depth] - .002f;
+        else
+            BeamCosine = 0;
+        Axis = {};
+        Axis[depth] = -1;
         Tube = {};
         Tube[along] = extent[along] * .5f;
-        Aperture = extent[1] * .5f;
-        Spacing = .5f * (extent[across] - extent[1] * 2 / std::sqrt(3.f));
+        Aperture = extent[depth] * .5f;
+        Spacing = .5f * (extent[across] - extent[depth] * 2 / std::sqrt(3.f));
         Range = LampRange;
+        return true;
+    }
+
+    bool Fixture::FitLens(std::span<const Point> faces)
+    {
+        if (faces.empty() || faces.size() % 3)
+            return false;
+        Point area = {}, centre = {};
+        float surface = 0;
+        for (std::size_t i = 0; i < faces.size(); i += 3)
+        {
+            const auto a = Difference(faces[i + 1], faces[i]);
+            const auto b = Difference(faces[i + 2], faces[i]);
+            const Point normal = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+            const float weight = Length(normal);
+            for (unsigned j = 0; j < 3; ++j)
+            {
+                area[j] += normal[j];
+                centre[j] += weight * (faces[i][j] + faces[i + 1][j] + faces[i + 2][j]);
+            }
+            surface += weight;
+        }
+        // Side faces cancel. A closed decoration or two-sided card has
+        // negligible vector area even if it uses the same bulb texture.
+        const float projected = Length(area);
+        if (!(projected > .2f * surface && projected > .0001f && projected < 2.f))
+            return false;
+        Point axis;
+        for (unsigned j = 0; j < 3; ++j)
+        {
+            axis[j] = area[j] / projected;
+            centre[j] /= 3 * surface;
+        }
+        // Shift the disk to the leading plane so a curved cover cannot
+        // shadow its own centre. Preserve the aperture's projected area.
+        float front = 0;
+        for (const auto& vertex : faces)
+        {
+            const auto offset = Difference(vertex, centre);
+            front = std::max(front, std::inner_product(offset.begin(), offset.end(), axis.begin(), 0.f));
+        }
+        for (unsigned i = 0; i < 3; ++i)
+            Position[i] = centre[i] + (front + .002f) * axis[i];
+        Axis = axis;
+        Aperture = std::sqrt(.5f * projected / std::numbers::pi_v<float>);
+        BeamCosine = .5f;
+        Range = LampRange;
+        return true;
+    }
+
+    bool Fixture::Attach(std::vector<Fixture>& lights, bool allowNew) const
+    {
+        Fixture fitted = *this;
+        // One housing can carry several individually destructible heads.
+        // A highlight or a second shell of the same head is not a second lamp.
+        bool matched = false;
+        for (auto it = lights.begin(); it != lights.end();)
+        {
+            if ((it->Aperture > 0 && it->Axis != Point{}) || Length(Difference(Position, it->Position)) > Aperture + .45f ||
+                (it->Axis != Point{} && std::inner_product(Axis.begin(), Axis.end(), it->Axis.begin(), 0.f) < .5f))
+            {
+                ++it;
+                continue;
+            }
+            if (!matched || it->Range > fitted.Range)
+            {
+                fitted.Colour = it->Colour;
+                fitted.Range = it->Range;
+                fitted.Radii = it->Radii;
+                if (it->Axis != Point{})
+                    fitted.BeamCosine = it->BeamCosine;
+            }
+            matched = true;
+            it = lights.erase(it);
+        }
+        if (!matched && !allowNew)
+            return false;
+        lights.push_back(fitted);
         return true;
     }
 
@@ -114,15 +205,20 @@ namespace graphics::scene
         if (!(Length(Position) < 100000 && Length(Axis) < 1.01f && Length(Colour) > 0 && Length(Colour) < 16))
             return;
         for (auto& other : lights)
-            if ((!Object || !other.Object || Object == other.Object) && Length(Difference(Position, other.Position)) < .45f)
+        {
+            // Adjacent heads on a single pole can break independently.
+            if (Object && other.Object && (Object != other.Object || (Parts && other.Parts && !(Parts & other.Parts))))
+                continue;
+            if (Length(Difference(Position, other.Position)) < .45f)
             {
                 // Several fixtures contain both an additive halo and a smaller
                 // luminous volume. At equal range the latter locates the bulb.
                 const bool bulb = Range == other.Range && Aperture > 0 && Axis == Point{} && other.Axis == Point{} && (!other.Aperture || Aperture < other.Aperture);
-                if (Range > other.Range || bulb)
+                if ((Aperture > 0 && !other.Aperture) || (Range > other.Range && (!other.Aperture || Aperture > 0)) || bulb)
                     other = *this;
                 return;
             }
+        }
         lights.push_back(*this);
     }
 
@@ -381,7 +477,10 @@ namespace graphics::scene
                     radius = std::max(radius, std::sqrt(std::max(0.f, squared - along * along)));
                 }
             }
-            const bool projector = !result.Skylight && directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
+            // A broad beam tapering from an opening is daylight, not a
+            // compact projector. The ray scene already contains the frame.
+            const bool opening = !model && result.Radii[0] > .5f && result.Radii[0] > result.Radii[1];
+            const bool projector = !opening && !result.Skylight && directed && size <= 18.f && distance < 20.f && Length(Difference(capHigh, capLow)) <= 1.5f;
             if (sheet || (sheets && !model && !projector && directed && size > 2.3f))
             {
                 if (!sheets || !directed || !(opacity > 0))

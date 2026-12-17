@@ -243,6 +243,19 @@ int main()
     };
     std::vector<Fixture> fixtures;
     const std::uint32_t beam[] = { 0, 1, 2, 2, 1, 3 }, invalid[] = { 1, 2, 4 };
+    {
+        // Veblensk's windows have several overlapping broad, tapering
+        // gradients. They must never inject an electric lamp into the room.
+        const Fixture::Vertex window[] = {
+            { { -.7f, 4, 0 }, 1, 0xffffff, {} },
+            { { .7f, 4, 0 }, 1, 0xffffff, {} },
+            { { -.3f, 0, 0 }, 1, 0, {} },
+            { { .3f, 0, 0 }, 1, 0, {} }
+        };
+        std::vector<Fixture> openings;
+        if (Fixture::Extract(window, beam, { 1, 1, 1 }, false, fixtures, &openings) != Gradient::Shaft || !fixtures.empty() || openings.size() != 1)
+            return 74;
+    }
     if (Fixture::Extract(strip, invalid, { 1, 1, 1 }, true, fixtures) != Gradient::Other || !fixtures.empty())
         return 16;
     if (Fixture::Extract(strip, beam, { 1, .5f, .2f }, false, fixtures) != Gradient::Shaft || fixtures.size() != 1)
@@ -377,6 +390,29 @@ int main()
     if (records.size() != 1 || records.front().Position[3] < 4 || records.front().Cone[1] != 1 || records.front().Shape[3] <= records.front().Cone[3])
         return 45;
     Fixture pair = lamps[0];
+    {
+        Fixture head = pair;
+        head.Object = 12;
+        head.Parts = 2;
+        std::vector<Fixture> array = { head };
+        head.Position[2] += .2f;
+        head.Parts = 4;
+        head.Add(array);
+        head.Add(array);
+        if (array.size() != 2 || array[0].Parts != 2 || array[1].Parts != 4)
+            return 75;
+    }
+    Fixture bare;
+    if (!bare.FitTubes({ -.03f, -.1f, -.85f }, { .03f, .1f, .85f }, false) || bare.Position != Fixture::Point{} || bare.BeamCosine != 0 || bare.Spacing <= 0)
+        return 72;
+    // Two of Veblensk's three exposed fittings have the opposite short
+    // axis to the first one. They must reach both sides of their frame.
+    Fixture ceiling[] = { bare, bare };
+    ceiling[1].Position[2] += 1;
+    records.clear();
+    graphics::scene::Emitter::Build(ceiling, records);
+    if (records.size() != 3 || records[0].Position[0] != -bare.Range || records[0].Colour[0] != bare.Range || records[1].Cone[3] != 0)
+        return 73;
     Fixture suspended = {};
     if (!suspended.FitTubes({ -.77829f, .02303f, -.07188f }, { .79281f, .07627f, .11379f }) ||
         std::abs(suspended.Tube[0] - .78555f) > .0001f || suspended.Tube[2] != 0 ||
@@ -471,6 +507,51 @@ int main()
         graphics::scene::Emitter::Build(fitted, bulbs);
         if (bulbs.size() != 1 || bulbs.front().Colour[3] != .08f || bulbs.front().Position[3] != 10)
             return 63;
+    }
+    {
+        using Point = Fixture::Point;
+        // A tilted two-triangle lens. Uneven tessellation must not bias
+        // either its projected area or its position towards shared corners.
+        const Point a = { -.2f, -.075f, -.1f }, b = { .2f, .075f, -.1f }, c = { .2f, .075f, .1f }, d = { -.2f, -.075f, .1f };
+        const Point faces[] = { a, b, c, c, d, a };
+        const Point closed[] = { a, b, c, c, d, a, c, b, a, a, d, c };
+        Fixture lens = { {}, { 1, 1, 1 } };
+        if (lens.FitLens({}) || lens.FitLens(std::span(faces).first(2)) || lens.FitLens(closed) || !lens.FitLens(faces))
+            return 64;
+        if (std::abs(lens.Axis[0] - .35112f) > .0001f || std::abs(lens.Axis[1] + .93633f) > .0001f || std::abs(lens.Position[1] + .001873f) > .00001f ||
+            std::abs(lens.Aperture * lens.Aperture * 3.14159265f - std::hypot(.08f, .03f)) > .00001f)
+            return 65;
+        lens.Parts = 2;
+        Fixture diffuse = { { 0, -.15f, 0 }, { .8f, .7f, .6f }, { 0, -1, 0 }, 14 };
+        diffuse.BeamCosine = .9f;
+        diffuse.Parts = 1;
+        auto other = diffuse;
+        other.Position[0] = 2;
+        std::vector<Fixture> fittings = { other };
+        if (lens.Attach(fittings, false) || fittings.size() != 1)
+            return 66;
+        fittings.push_back(diffuse);
+        if (!lens.Attach(fittings, false) || fittings.size() != 2 || fittings[0].Position != other.Position || fittings[1].Position != lens.Position ||
+            fittings[1].Parts != 2 || fittings[1].Axis != lens.Axis || fittings[1].Colour != diffuse.Colour || fittings[1].Range != 14)
+            return 67;
+        std::vector<graphics::scene::Emitter> tree;
+        graphics::scene::Emitter::Build(std::span(fittings).last(1), tree);
+        const auto& narrow = tree.front();
+        if (tree.size() != 1 || narrow.Shape[1] != -lens.Aperture || std::abs(std::pow(diffuse.BeamCosine, narrow.Shape[0]) - .5f) > .00001f)
+            return 68;
+        const float flux = narrow.Shape[2] / (narrow.Shape[0] + 1);
+        tree.clear();
+        graphics::scene::Emitter::Build(std::span(&lens, 1), tree);
+        if (std::abs(flux - tree.front().Shape[2] / 2) > .00001f)
+            return 69;
+
+        // The Veblensk pair is mounted on model X with its tubes along Z.
+        Fixture stripLight = {};
+        if (!stripLight.FitTubes({ -.028f, -.099f, -.85f }, { .028f, .099f, .85f }) || stripLight.Axis[0] != -1 || stripLight.Tube[2] != .85f)
+            return 70;
+        stripLight.Transform({ { { 0, 1, 0, 0 }, { 1, 0, 0, 0 }, { 0, 0, -1, 0 }, { 2, 4, 1, 1 } } });
+        if (std::abs(stripLight.Position[1] - 3.97f) > .0001f || stripLight.Axis[1] != -1 || stripLight.Tube[2] != -.85f)
+            return 71;
     }
     return 0;
 }

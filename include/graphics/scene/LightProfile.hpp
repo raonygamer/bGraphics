@@ -3,6 +3,7 @@
 #include <graphics/scene/Fixture.hpp>
 
 #include <filesystem>
+#include <map>
 #include <optional>
 
 /// World-space lighting authored per mission unit.
@@ -59,14 +60,22 @@ namespace graphics::scene
         bool Enabled = true; ///< Include in the next lighting tree.
     };
 
+    /// Measured output of a fitting shared by several placed objects.
+    struct Photometry
+    {
+        float Strength;                       ///< Intensity at the reference emitting area.
+        std::optional<Fixture::Point> Colour; ///< Spectrum when the material only supplies white.
+    };
+
     /// Data shared by the runtime, editor and offline tests.
     struct LightProfile
     {
-        SkyLight Sky;             ///< Environment used when this unit is current.
-        Lens Bloom;               ///< Optional optical bloom.
-        Medium Air;               ///< Local optical properties.
-        std::vector<Lamp> Lights; ///< Sources for direct and indirect lighting and scattering.
-        bool Infer = false;       ///< Derive fixtures from the resident mesh until an explicit list is available.
+        SkyLight Sky;                               ///< Environment used when this unit is current.
+        Lens Bloom;                                 ///< Optional optical bloom.
+        Medium Air;                                 ///< Local optical properties.
+        std::vector<Lamp> Lights;                   ///< Sources for direct and indirect lighting and scattering.
+        std::map<std::uint64_t, Photometry> Models; ///< Inference overrides by model key, independent of placement.
+        bool Infer = false;                         ///< Derive fixtures from the resident mesh until an explicit list is available.
 
         /// @param root Directory containing unit JSON files.
         /// @param area Expected file identity.
@@ -76,6 +85,9 @@ namespace graphics::scene
         /// @param root User lighting directory.
         /// @param area Target unit.
         void Save(const std::filesystem::path& root, Area area) const;
+
+        /// Finish inference once the unit is resident. An explicit light list always wins.
+        void Resolve();
         /// @param lights Merged surface lights of resident units.
         /// @param active Current physical state per source. Empty for a static profile.
         void Append(std::vector<Fixture>& lights, std::span<const std::uint8_t> active = {}) const;

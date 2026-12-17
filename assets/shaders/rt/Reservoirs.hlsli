@@ -29,7 +29,8 @@ float importance(float3 origin, float3 normal, Emitter source)
     float3 direction;
     float distance;
     const float weight = falloff(origin, source, direction, distance) * saturate(dot(normal, direction));
-    return weight < .001 ? 0 : weight * max(source.colour.r, max(source.colour.g, source.colour.b));
+    const float power = weight * max(source.colour.r, max(source.colour.g, source.colour.b));
+    return power < .001 ? 0 : power;
 }
 
 float draw(uint seed)

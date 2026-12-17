@@ -110,14 +110,21 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     distance = sqrt(squared);
     direction = offset / distance;
     float weight = 1;
-    if (source.cone.w > -1)
+    if (source.tubes.w > 0 && source.cone.w < 0)
+    {
+        // Projected area of a bare cylinder, ignoring its opaque caps.
+        float axial = dot(normalize(source.tubes.xyz), direction);
+        weight = sqrt(saturate(1 - axial * axial));
+    }
+    else if (source.cone.w > -1)
     {
         float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
         weight *= pow(alignment, source.colour.w);
     }
     weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
-    const float radius = source.cone.w <= -1 ? source.colour.w : 0;
-    const float radiusSquared = max(squared, radius * radius);
+    // A disk seen on-axis subtends a projected solid angle of
+    // πR²/(r²+R²). A sphere presents the full hemisphere inside its shell.
+    const float radiusSquared = source.cone.w > -1 ? squared + source.radius * source.radius : max(squared, source.radius * source.radius);
     weight /= max(.01, dot(source.shape.xyz, float3(1, distance, radiusSquared)));
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
@@ -161,13 +168,15 @@ float diskVisibility(float3 origin, float3 centre, float3 x, float3 y, uint2 hit
     return sampled;
 }
 
-float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius)
+float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius, float3 axis)
 {
     if (radius <= 0)
         return visible(origin, direction, max(.003, distance - .04)) ? 1 : 0;
-    const float3 tangent = normalize(cross(direction, abs(direction.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
+    // Spheres present a circular silhouette to each receiver. A flat
+    // aperture stays in its mounting plane, even at grazing angles.
+    const float3 tangent = normalize(cross(axis, abs(axis.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
     const float3 x = tangent * min(radius, distance);
-    const float3 y = cross(direction, x);
+    const float3 y = cross(axis, x);
     const float3 centre = direction * distance;
     const uint pairs = Trace.z + 1;
     uint open = 0;
@@ -223,12 +232,12 @@ float3 local(float3 origin, float3 normal, Emitter source)
     float distance;
     float weight = falloff(origin, source, direction, distance);
     weight *= saturate(dot(normal, direction));
-    if (weight < .001)
+    if (weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < .001)
         return 0;
     if (source.tubes.w > 0)
         return source.colour.rgb * (weight * tubes(origin, source));
-    float radius = source.cone.w <= -1 ? source.colour.w : 0;
-    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, radius));
+    const float3 axis = source.cone.w <= -1 ? direction : source.cone.xyz;
+    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source.radius, axis));
 }
 
 float3 nearby(float3 origin, float3 normal)

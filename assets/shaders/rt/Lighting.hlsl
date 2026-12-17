@@ -72,16 +72,17 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance)
     material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
              query.CommittedTriangleBarycentrics(), (float3x3)query.CommittedWorldToObject3x4(),
              direction, false, normal, albedo);
-    // A distant surface still blocks the sky. Keep its diffuse response
-    // without launching secondary visibility queries outside bounce reach.
-    if (distance > Filter.z)
-        return albedo * albedo * Ambient.rgb;
-    const float3 hit = origin + direction * query.CommittedRayT() + .012 * normal;
-    float3 incident = Ambient.rgb + indirectLights(hit, normal, seed);
+    // Distant walls visible through an opening still reflect the sun.
+    // Restrict the local light search to bounce reach without turning
+    // off daylight on a facade as the receiver moves across that limit.
+    const float3 hit = origin + direction * distance + .012 * normal;
+    float3 incident = Ambient.rgb;
+    if (distance < Filter.z)
+        incident += indirectLights(hit, normal, seed) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
     const float cosine = saturate(dot(normal, Sun.xyz));
-    if (cosine > 0 && visible(hit, Sun.xyz, s_Horizon))
+    if (cosine > 0 && Tint.w > 0 && visible(hit, Sun.xyz, s_Horizon))
         incident += Tint.rgb * (cosine * Tint.w);
-    return (albedo * albedo) * min(incident, 3);
+    return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);
 }
 
 // A negative radius denotes a radiance change at a steady flame. Refresh
@@ -127,7 +128,7 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     Emitter source;
     while (nextEmitter(cursor, Counts.x, a, b, source))
     {
-        const float radius = source.cone.w <= -1 ? source.colour.w : 0;
+        const float radius = source.radius;
         if (all(max(b, source.position.xyz + radius) >= low.xyz) && all(min(a, source.position.xyz - radius) <= high.xyz))
             return true;
     }
@@ -213,9 +214,28 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
         const float3 perpendicular = offset - along * direction;
         const float radial = dot(perpendicular, perpendicular);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
-        const float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
+        float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
+        if (source.cone.w >= 0)
+        {
+            // Discard the half-space behind a directed aperture, including
+            // when the entire contributing segment fits between two taps.
+            const float slope = dot(direction, source.cone.xyz);
+            const float plane = dot(offset, source.cone.xyz);
+            if (slope > .00001)
+                lo = max(lo, plane / slope);
+            else if (slope < -.00001)
+                hi = min(hi, plane / slope);
+            else if (plane >= 0)
+                continue;
+        }
         if (hi <= lo)
             continue;
+        // Map distance x from closest approach to x/(width+x). Uniform
+        // steps in this coordinate resolve the inverse-square peak even
+        // when a narrow fixture has a long throw. Live sources may carry
+        // their own finite attenuation core.
+        const float core = source.shape.z > 0 ? source.shape.x / source.shape.z : source.position.w * source.position.w;
+        const float width = sqrt(max(.01 / 3.14159265, radial + source.radius * source.radius + core));
         // Split at closest approach. Integrate each side before testing visibility at its
         // centre of energy, so a moving light never depends on a single random distance.
         const float split = clamp(along, lo, hi);
@@ -224,15 +244,21 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
             const float a = side ? split : lo, b = side ? hi : split;
             if (b <= a)
                 continue;
+            // Invert the map in interval form to avoid subtracting nearly
+            // equal distances far from the source. dt/du = span * Jacobian.
+            const float wa = width + abs(a - along), wb = width + abs(b - along);
             float moment = 0, energy = 0;
             [unroll]
             for (uint k = 0; k < 4; ++k)
             {
-                const float t = lerp(a, b, (k + .5) * .25);
+                const float u = (k + .5) * .25;
+                const float inv = rcp(lerp(wb, wa, u));
+                const float t = lerp(a, b, u * wa * inv);
+                const float jacobian = (wa * inv) * (wb * inv);
                 float3 axis;
                 float radius;
                 const float radiance = falloff(start + direction * t, source, axis, radius);
-                const float weight = 3.14159265 * radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
+                const float weight = jacobian * 3.14159265 * radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
                 energy += weight;
                 moment += t * weight;
             }

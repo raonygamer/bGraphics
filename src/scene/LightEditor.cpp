@@ -31,7 +31,7 @@ namespace graphics::scene
         constexpr Key Elevation = 14;                              ///< Vertical angle.
         constexpr Key Cone = 15;                                   ///< Spot cone.
         constexpr Key Place = 16;                                  ///< Snap to camera.
-        constexpr Key Radius = 17;                                 ///< Finite point source radius.
+        constexpr Key Radius = 17;                                 ///< Finite light source radius.
         constexpr Key Placement = 18;                              ///< Object key in the unit.
         constexpr Key Parts = 19;                                  ///< Emitting part mask.
         constexpr Key Present = 29;                                ///< Emission permitted by the game state.
@@ -118,11 +118,11 @@ namespace graphics::scene
         entry.Defaults.Lights.reserve(fixtures.size());
         for (const auto& source : fixtures)
             entry.Defaults.Lights.push_back({ source });
-        entry.Defaults.Infer = false;
+        entry.Defaults.Resolve();
         if (entry.Current.Infer)
         {
             entry.Current.Lights = entry.Defaults.Lights;
-            entry.Current.Infer = false;
+            entry.Current.Resolve();
         }
         Refresh();
     }
@@ -146,10 +146,10 @@ namespace graphics::scene
             if (value)
             {
                 auto& entry = units.at(pending);
-                if (value->Infer)
+                if (value->Infer && !entry.Defaults.Infer)
                 {
                     value->Lights = entry.Defaults.Lights;
-                    value->Infer = entry.Defaults.Infer;
+                    value->Resolve();
                 }
                 entry.Current = std::move(*value);
                 dirty = true;
@@ -296,10 +296,9 @@ namespace graphics::scene
             if (s.Axis != Point{})
             {
                 angles(Angles(s.Axis));
-                number(Cone, "INNER HALF ANGLE DEG", std::acos(s.BeamCosine) / Radians);
+                number(Cone, s.Aperture > 0 && !s.Spacing ? "HALF POWER ANGLE DEG" : "INNER HALF ANGLE DEG", std::acos(s.BeamCosine) / Radians);
             }
-            else
-                number(Radius, "SOURCE RADIUS M", s.Aperture);
+            number(Radius, s.Spacing > 0 ? "TUBE RADIUS M" : "SOURCE RADIUS M", s.Aperture);
             if (s.Object)
             {
                 rows.push_back({ Placement, Kind::Info, "OBJECT ID", std::format("{:016X}", s.Object) });
@@ -421,7 +420,7 @@ namespace graphics::scene
                 adjust(lamp.Strength, .1f);
             else if (row == Range)
                 adjust(s.Range, .5f, .01f, 1000);
-            else if (row == Radius && s.Axis == Point{})
+            else if (row == Radius)
                 adjust(s.Aperture, .01f, 0, 100);
             else if (row >= Colour && row < Ambient)
                 adjust(s.Colour[row - Colour], .05f);

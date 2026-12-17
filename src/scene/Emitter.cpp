@@ -37,16 +37,16 @@ namespace graphics::scene
                 leaf.Cone[3] = std::min(.36f, light.BeamCosine);
                 leaf.Shape[3] = light.BeamCosine;
                 leaf.Colour[3] = 1;
+                // Equal flux per unit projected area, relative to the 16 cm
+                // luminous shell. The raster fallback has its own gain.
+                constexpr float ReferenceArea = std::numbers::pi_v<float> * .08f * .08f;
                 if (light.Spacing > 0)
                 {
                     std::ranges::copy(light.Tube, leaf.Shape.begin());
                     leaf.Colour[3] = -light.Spacing;
                     if (light.Aperture > 0)
                     {
-                        // Two cylindrical emitters, each projecting length times
-                        // diameter. Calibrate equal radiance against the compact
-                        // 16 cm luminous shell. The raster path uses its own gain.
-                        constexpr float ReferenceArea = std::numbers::pi_v<float> * .08f * .08f;
+                        // Two cylinders, each projecting length times diameter.
                         const auto& span = light.Tube;
                         const float area = 8 * std::hypot(span[0], span[1], span[2]) * light.Aperture;
                         if (area > 0)
@@ -55,6 +55,18 @@ namespace graphics::scene
                             leaf.Shape[3] = -area / ReferenceArea;
                         }
                     }
+                }
+                else if (light.Aperture > 0)
+                {
+                    // The measured cone angle is the half-power point of a
+                    // cosine lobe. Its integral over a hemisphere is 2π/(n+1).
+                    // Relative to a Lambertian disk, (n+1)/2 conserves flux.
+                    const float cosine = std::clamp(light.BeamCosine, .5f, .999f);
+                    const float exponent = -1.f / std::log2(cosine);
+                    const float area = std::numbers::pi_v<float> * light.Aperture * light.Aperture;
+                    leaf.Shape[0] = exponent;
+                    leaf.Shape[1] = -light.Aperture;
+                    leaf.Shape[2] = (exponent + 1) * .5f * area / ReferenceArea;
                 }
             }
             return;
@@ -74,7 +86,7 @@ namespace graphics::scene
                     const float radius = std::max({ .025f, fixture.Radii[0], fixture.Radii[1] });
                     before = after = std::min(fixture.Range, std::abs(direction) * fixture.HalfLength + radius + .001f);
                 }
-                else if (direction != 0 && fixture.BeamCosine >= 0)
+                else if (direction != 0 && (fixture.BeamCosine > 0 || fixture.Spacing == 0))
                 {
                     // A directed lamp only reaches the front hemisphere. Keep
                     // the one-metre luminous cap used by the volume integral.
