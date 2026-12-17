@@ -436,11 +436,17 @@ namespace graphics::rt
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
             dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
+            const bool volume = trace == Stage::Scattering;
+            Keep(pass, volume ? "air-guide" : "surface-guide", t.Guide[i]);
+            Keep(pass, volume ? "air-raw" : "surface-raw", *signal);
+            if (direct)
+                Keep(pass, "surface-direct", *direct);
             if (t.FilterAir)
             {
                 // The trace has consumed the previous guide. Leave its new
                 // counterpart and the unfiltered history intact for next frame.
                 dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1] });
+                Keep(pass, "air-filtered", t.Guide[i ^ 1]);
             }
             else if (diffuse && trace != Stage::Scattering)
             {
@@ -451,9 +457,13 @@ namespace graphics::rt
                 dispatch(Stage::Denoise, { .Guides = &t.Guide[i], .Signal = signal, .Output = first });
                 dispatch(Stage::DenoiseWide, { .Guides = &t.Guide[i], .Signal = first, .History = direct ? direct : signal, .Output = result });
                 signal = result;
+                Keep(pass, "surface-filtered", *signal);
             }
             else if (soften)
+            {
                 dispatch(Stage::Penumbra, { .Guides = &t.Guide[i], .Output = signal });
+                Keep(pass, "surface-filtered", *signal);
+            }
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
@@ -481,10 +491,11 @@ namespace graphics::rt
             const auto regular = surface->Direct.Handle ? mixed : single;
             const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
             const bool direct = surface->Direct.Handle;
-            const auto reused = surface->Records == 3 ? (direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance)
-                              : surface->Records == 2 ? (direct ? Stage::BounceMixed : Stage::BounceIrradiance)
-                                                      : (direct ? Stage::EmitterMixed : Stage::EmitterIrradiance);
-            integrate(*surface, !surface->Reservoirs.Handle ? regular : surface->Records ? reused : sampled);
+            const auto reused = surface->Records == 3   ? (direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance)
+                                : surface->Records == 2 ? (direct ? Stage::BounceMixed : Stage::BounceIrradiance)
+                                                        : (direct ? Stage::EmitterMixed : Stage::EmitterIrradiance);
+            integrate(*surface, !surface->Reservoirs.Handle ? regular : surface->Records ? reused
+                                                                                         : sampled);
         }
         if (specular && (frame.Reflections || frame.Radiance))
         {
@@ -500,6 +511,10 @@ namespace graphics::rt
             vkCmdDispatch(pass.Commands, (full.width + 7) / 8, (full.height + 7) / 8, planes);
             Order(pass.Commands, Compute, Fragment);
             Mark(pass.Commands, Name(stage));
+            if (signal)
+                Keep(pass, "reflection-raw", *signal);
+            if (result)
+                Keep(pass, "reflection-hits", *result);
             const auto resolve = signal ? Stage::RoughResolve : Stage::ReflectionResolve;
             pass.Draw(programs.Get(resolve, pass, options.View == Debug::Reflections), programs.Layout, frame.Bind(pass, resolve, { .History = signal ? signal : result, .Mask = mask }));
             Mark(pass.Commands, Name(resolve));

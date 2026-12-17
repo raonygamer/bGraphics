@@ -55,7 +55,7 @@ namespace graphics::gpu
         std::swap(Size, other.Size);
     }
 
-    void Buffer::Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address, std::span<const std::uint32_t> families)
+    void Buffer::Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address, std::span<const std::uint32_t> families, VkMemoryPropertyFlags preferred)
     {
         Owner = device.Handle;
         if (address)
@@ -78,7 +78,7 @@ namespace graphics::gpu
             .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
             .pNext = address ? &flags : nullptr,
             .allocationSize = requirements.size,
-            .memoryTypeIndex = device.Find(requirements.memoryTypeBits, properties, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+            .memoryTypeIndex = device.Find(requirements.memoryTypeBits, properties, preferred)
         };
         Check(vkAllocateMemory(Owner, &allocation, nullptr, &Memory), "vkAllocateMemory(buffer)");
         Check(vkBindBufferMemory(Owner, Handle, Memory, 0), "vkBindBufferMemory");
@@ -99,6 +99,8 @@ namespace graphics::gpu
         std::swap(Handle, other.Handle);
         std::swap(Memory, other.Memory);
         std::swap(View, other.View);
+        std::swap(Size, other.Size);
+        std::swap(Format, other.Format);
     }
 
     Image::~Image()
@@ -114,8 +116,10 @@ namespace graphics::gpu
     void Image::Create(const Device& device, VkExtent2D size, VkFormat format, std::uint32_t levels, VkImageUsageFlags additional, std::uint32_t layers, VkImageAspectFlags aspect)
     {
         Owner = device.Handle;
+        Size = size;
+        Format = format;
         const VkImageCreateInfo info{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = layers, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = (aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_USAGE_STORAGE_BIT : 0) | VK_IMAGE_USAGE_SAMPLED_BIT | additional, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = { size.width, size.height, 1 }, .mipLevels = levels, .arrayLayers = layers, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = (aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_USAGE_STORAGE_BIT : 0) | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | additional, .sharingMode = VK_SHARING_MODE_EXCLUSIVE
         };
         Check(vkCreateImage(Owner, &info, nullptr, &Handle), "vkCreateImage");
         VkMemoryRequirements requirements = {};

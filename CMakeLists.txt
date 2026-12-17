@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.29 LANGUAGES C CXX)
+project(bGraphics VERSION 0.26.30 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -53,6 +53,7 @@ add_library(bGraphics SHARED
     src/rt/Acceleration.cpp
     src/rt/OpacityAtlas.cpp
     src/rt/LiveScene.cpp
+    src/gpu/Capture.cpp
     src/gpu/Resources.cpp
     src/gpu/LightBuffer.cpp
     src/gpu/Programs.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/gpu/Capture.hpp>
 #include <graphics/gpu/Timer.hpp>
 #include <graphics/raster/LightSet.hpp>
 #include <graphics/rt/Options.hpp>
@@ -31,6 +32,14 @@ namespace graphics::rt
         /// @param lights Local sources at the current world boundary.
         /// @param lens Original projection before subpixel jitter.
         void Record(runner::render::Backend& backend, gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
+
+        /// Selects where the next recording copies its signals.
+        ///
+        /// @param target Capture of this frame, or null to copy nothing.
+        void SetCapture(gpu::Capture* target) noexcept
+        {
+            capture = target;
+        }
 
         /// Resolves a lighting diagnostic again after the title's translucent effects.
         /// @param backend Playback backend for the original attachments.
@@ -75,6 +84,12 @@ namespace graphics::rt
         /// @param frame Slot retaining the integrated volume.
         /// @param mask Foreground stencil, if available.
         void DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask);
+        /// Copies a finished signal when this frame is being captured.
+        ///
+        /// @param pass Recording scope outside rendering.
+        /// @param name Pass and role.
+        /// @param image Signal in general layout.
+        void Keep(const gpu::Pass& pass, std::string_view name, const gpu::Image& image);
         /// @param commands Recording continuing the current slot.
         /// @param label Work recorded since the preceding mark.
         void Mark(VkCommandBuffer commands, std::string_view label);
@@ -103,6 +118,7 @@ namespace graphics::rt
         RayDevice device;                                              ///< Dispatch functions and immutable limits.
         std::unique_ptr<gpu::Timer> timer;                             ///< Created when timing is first requested, kept while queries may be in flight.
         bool timing = false;                                           ///< Whether the current slot records timestamps.
+        gpu::Capture* capture = nullptr;                               ///< Borrowed while its frame is recorded.
         Programs programs;                                             ///< Lazily created pipelines.
         std::deque<Submission> frames;                                 ///< Transient references retained until the renderer reuses that slot.
         std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.

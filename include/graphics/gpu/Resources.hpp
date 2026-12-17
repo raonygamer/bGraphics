@@ -55,7 +55,8 @@ namespace graphics::gpu
         /// @param mapped Whether to map it for initial uploads or streaming writes.
         /// @param address Optional device address query loaded by the runner.
         /// @param families Distinct queue families sharing the buffer, empty for exclusive access.
-        void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr, std::span<const std::uint32_t> families = {});
+        /// @param preferred Memory wanted where available. Cached memory suits buffers the host reads.
+        void Create(const Device& device, VkDeviceSize size, VkBufferUsageFlags usage, bool mapped, PFN_vkGetBufferDeviceAddressKHR address = nullptr, std::span<const std::uint32_t> families = {}, VkMemoryPropertyFlags preferred = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     };
 
     /// Image shared between compute dispatches as a storage or sampled image.
@@ -65,6 +66,8 @@ namespace graphics::gpu
         VkImage Handle = VK_NULL_HANDLE;        ///< Signal or guide image.
         VkDeviceMemory Memory = VK_NULL_HANDLE; ///< Device-local storage.
         VkImageView View = VK_NULL_HANDLE;      ///< Single colour aspect.
+        VkExtent2D Size = {};                   ///< Extent of the first mip level.
+        VkFormat Format = VK_FORMAT_UNDEFINED;  ///< Storage format.
         /// Empty until allocated.
         Image() = default;
         /// The allocation has one owner.

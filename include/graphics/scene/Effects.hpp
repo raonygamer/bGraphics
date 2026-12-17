@@ -1,7 +1,9 @@
 #pragma once
 
 #include <foundry/GPointer.hpp>
+#include <foundry/debug/http/ModCommand.hpp>
 #include <graphics/fsr/Options.hpp>
+#include <graphics/gpu/Capture.hpp>
 #include <graphics/raster/Options.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Camera.hpp>
@@ -208,8 +210,16 @@ namespace graphics::scene
         std::uint64_t reconstructed = UINT64_MAX;   ///< Last frame with temporal reconstruction requested.
         std::uint64_t traced = UINT64_MAX;          ///< Last frame using the acceleration structures.
         std::uint64_t drawn = UINT64_MAX;           ///< Last frame accepted during playback.
-        bool listening = false;                     ///< Observer and game hook installed.
-        std::atomic<bool> failed = { false };       ///< Permanent GPU initialization failure.
-        std::unique_ptr<rt::Renderer> renderer;     ///< Device state only used during playback.
+        /// Answers the debugger's `bgraphics.capture`.
+        ///
+        /// @param command Optional `name` of a new capture, otherwise asks for the last one's outcome.
+        /// @return Progress, or the written surfaces.
+        foundry::debug::http::JSON AnswerCapture(const foundry::debug::http::Command& command);
+        std::filesystem::path captures;                                 ///< Folder of named captures.
+        gpu::Capture capture;                                           ///< Surface copies, released after the renderer has waited on the device.
+        std::optional<foundry::debug::http::ModCommand> captureCommand; ///< Debugger access, present while the observer runs.
+        bool listening = false;                                         ///< Observer and game hook installed.
+        std::atomic<bool> failed = { false };                           ///< Permanent GPU initialization failure.
+        std::unique_ptr<rt::Renderer> renderer;                         ///< Device state only used during playback.
     };
 }

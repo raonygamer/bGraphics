@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.285` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.29.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.439 or newer and bFoundry `^1.1.287` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.30.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -78,6 +78,8 @@ Open **F7 → Ray Tracing** during a mission. Choose **Lights** for the nearest 
 
 
 The surface and volume histories retire independently. Changing quality, streaming another unit, switching diagnostics or skipping a world frame resets the affected histories. Lights invalidate the areas inside their previous and current ranges. Moving geometry affects the receivers along its shadow and within bounce reach. The query tests leaf, grass and fence opacity at each candidate hit. Sky light and local light can pass through the holes. Blended particles and the first-person model stay outside the acceleration structures. Lighting baked directly into a diffuse texture remains part of the image. The **Lightmaps** control is independent.
+
+The debug HTTP server can save [every pass surface of one frame](docs/Capture.md) for tests.
 
 See [visibility reuse and measurements](docs/Visibility.md) for the limits of the cache and [lighting on the USA disc](docs/lighting/README.md) for the local catalog generator.
 

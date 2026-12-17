@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
@@ -117,7 +118,8 @@ namespace graphics::scene
     Effects::Effects(const foundry::ModContext& context) :
         host(context.Runner),
         level(*host.Machine, context.Directory / "assets" / "lighting", context.DataDirectory / "lighting"),
-        directory(context.Directory / "assets" / "shaders")
+        directory(context.Directory / "assets" / "shaders"),
+        captures(context.DataDirectory / "captures")
     {
         // Skip the material batch before it binds the additive shader. Other
         // additive streams, including independent halos, still submit normally.
@@ -245,6 +247,11 @@ namespace graphics::scene
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
+        using foundry::debug::http::ModCommand;
+        captureCommand.emplace(context.ID, "capture", ModCommand::Effect::Change, "Copies the next frame's pass surfaces to NumPy files under `name`. Without it, returns the last capture.", [this](const auto& command)
+        {
+            return AnswerCapture(command);
+        });
     }
 
     Effects::~Effects()
@@ -476,13 +483,53 @@ namespace graphics::scene
         }
     }
 
+    foundry::debug::http::JSON Effects::AnswerCapture(const foundry::debug::http::Command& command)
+    {
+        using foundry::debug::http::JSON;
+        if (command.Arguments.contains("name"))
+        {
+            const auto name = command.Arguments.at("name").get<std::string>();
+            if (name.empty() || !std::ranges::all_of(name, [](char c)
+            {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            }))
+                throw std::invalid_argument("name");
+            if (!capture.Request(captures / name))
+                return { { "error", "a capture is in progress" } };
+            return { { "pending", true } };
+        }
+        using Stage = gpu::Capture::Stage;
+        const auto report = capture.GetReport();
+        switch (report.Progress)
+        {
+        case Stage::Idle:
+            return { { "error", "nothing captured" } };
+        case Stage::Failed:
+            return { { "error", report.Error } };
+        case Stage::Done:
+            break;
+        default:
+            return { { "pending", true } };
+        }
+        JSON result = { { "frame", report.Frame }, { "directory", report.Directory.string() }, { "surfaces", JSON::array() } };
+        for (const auto& entry : report.Entries)
+            result["surfaces"].push_back({ { "name", entry.Name }, { "width", entry.Size.width }, { "height", entry.Size.height }, { "format", entry.Format } });
+        return result;
+    }
+
     void Effects::Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
     {
+        if (capture.IsRecording(frame.Frame))
+        {
+            if (const auto shown = gpu::Pass::Inspect(backend, frame))
+                capture.Add(*shown, "final", shown->Colour, { frame.Size.Width, frame.Size.Height });
+        }
         generation->Record(backend, frame);
     }
 
     void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
     {
+        capture.Retire(backend.GetFrameIndex());
         generation->SetSignals(nullptr);
         bool available = generation->CanGenerate() && !generation->HasFailed() && generation->IsAvailable(backend);
 #ifdef _WIN32
@@ -513,6 +560,11 @@ namespace graphics::scene
 
     void Effects::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
     {
+        if (capture.IsRecording(scene.Frame))
+        {
+            if (const auto lit = gpu::Pass::Open(backend, { .Frame = scene.Frame, .Color = scene.Source, .Size = scene.Size }, true))
+                capture.Add(*lit, "scene", lit->Colour, { scene.Size.Width, scene.Size.Height });
+        }
         if (!renderer || traced != scene.Frame || replayFailed || !Available())
             return;
         try
@@ -561,9 +613,13 @@ namespace graphics::scene
         const bool trace = marker.Settings.Active() && (!marker.Settings.NeedsActors() || marker.ActorsReady) && traced != pass.Frame;
         if (!first && !trace)
             return;
-        auto recording = runner::render::vulkan::Pass::Open(backend, pass, trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections);
+        const bool armed = capture.IsArmed();
+        auto recording = runner::render::vulkan::Pass::Open(backend, pass, armed || (trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections));
         if (!recording)
             return;
+        const bool captured = capture.Begin(*recording, pass.Frame);
+        if (armed && captured)
+            capture.Add(*recording, "scene-original", recording->Colour, { pass.Size.Width, pass.Size.Height });
         drawn = pass.Frame;
         if (first && CanReconstruct())
         {
@@ -611,6 +667,7 @@ namespace graphics::scene
         {
             if (!renderer)
                 renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
+            renderer->SetCapture(captured ? &capture : nullptr);
             renderer->Record(backend, *recording, pass, marker.Camera, marker.Settings, *geometry, poses, lens, playback);
             traced = pass.Frame;
         }

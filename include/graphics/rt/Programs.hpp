@@ -13,51 +13,51 @@ namespace graphics::rt
     /// GPU entry points sharing the view and effect constants.
     enum class Stage
     {
-        Occlusion,          ///< Reconstruct guides and trace the hemisphere.
-        OcclusionMasked,    ///< Guides and hemisphere queries with grass coverage.
-        Temporal,           ///< History reprojection and moments.
-        Variance,           ///< Short-history spatial variance.
-        Wavelet,            ///< Edge-stopping filtering.
-        Refine,             ///< Per-pixel tracing on unsupported thin surfaces.
-        RefineMasked,       ///< Thin receivers with grass coverage from the world pass.
-        Composite,          ///< Visibility applied to the world.
-        DebugView,          ///< Static geometry or depth agreement.
-        Cached,             ///< World-space reuse with live rays close to animated geometry.
-        Masked,             ///< Keep the first-person model and transparent draws out of the late composite.
-        LocalWavelet,       ///< First wavelet pass with shared neighbourhoods.
-        Heatmap,            ///< Unfiltered diagnostic values for the AO grid.
-        Irradiance,         ///< Surface visibility or indirect light.
-        Mixed,              ///< Direct visibility over independently accumulated indirect light.
-        Probes,             ///< Diffuse queries with world-space irradiance samples.
-        MixedProbes,        ///< World-space samples and direct lighting.
-        Resampled,          ///< Reuse local emitter samples for direct lighting.
-        ResampledProbes,    ///< Combine emitter reservoirs with irradiance probes.
-        BounceIrradiance,   ///< Indirect light resampled through bounce reservoirs.
-        BounceMixed,        ///< Direct visibility over reservoir-resampled indirect light.
-        EmitterIrradiance,  ///< Local emitters resampled through reservoirs into the diffuse history.
-        EmitterMixed,       ///< Direct visibility over reservoir-resampled local emitters.
+        Occlusion,           ///< Reconstruct guides and trace the hemisphere.
+        OcclusionMasked,     ///< Guides and hemisphere queries with grass coverage.
+        Temporal,            ///< History reprojection and moments.
+        Variance,            ///< Short-history spatial variance.
+        Wavelet,             ///< Edge-stopping filtering.
+        Refine,              ///< Per-pixel tracing on unsupported thin surfaces.
+        RefineMasked,        ///< Thin receivers with grass coverage from the world pass.
+        Composite,           ///< Visibility applied to the world.
+        DebugView,           ///< Static geometry or depth agreement.
+        Cached,              ///< World-space reuse with live rays close to animated geometry.
+        Masked,              ///< Keep the first-person model and transparent draws out of the late composite.
+        LocalWavelet,        ///< First wavelet pass with shared neighbourhoods.
+        Heatmap,             ///< Unfiltered diagnostic values for the AO grid.
+        Irradiance,          ///< Surface visibility or indirect light.
+        Mixed,               ///< Direct visibility over independently accumulated indirect light.
+        Probes,              ///< Diffuse queries with world-space irradiance samples.
+        MixedProbes,         ///< World-space samples and direct lighting.
+        Resampled,           ///< Reuse local emitter samples for direct lighting.
+        ResampledProbes,     ///< Combine emitter reservoirs with irradiance probes.
+        BounceIrradiance,    ///< Indirect light resampled through bounce reservoirs.
+        BounceMixed,         ///< Direct visibility over reservoir-resampled indirect light.
+        EmitterIrradiance,   ///< Local emitters resampled through reservoirs into the diffuse history.
+        EmitterMixed,        ///< Direct visibility over reservoir-resampled local emitters.
         ReservoirIrradiance, ///< Bounce paths and local emitters both resampled through reservoirs.
-        ReservoirMixed,     ///< Direct visibility over resampled bounce paths and local emitters.
-        Scattering,         ///< Integrated illumination in the air.
-        FilterAir,          ///< Spatial reconstruction of the scattering integral.
-        Denoise,            ///< Variance-guided diffuse light filter.
-        DenoiseWide,        ///< Dilated second pass and direct visibility resolve.
-        Penumbra,           ///< Filter sky visibility without the GI denoiser.
-        RoughRays,          ///< Trace and shade the incident specular signal.
-        RoughCached,        ///< Reproject or trace and shade for the rough resolve.
-        ReflectionRays,     ///< Reproject or trace single-sample intersections.
-        ForegroundRays,     ///< Rough reflection rays only for the late foreground.
-        Relight,            ///< Apply opaque lighting.
-        RelightMasked,      ///< Apply lighting outside the foreground.
-        Haze,               ///< Add single scattering.
-        HazeMasked,         ///< Add scattering outside the foreground.
-        Specular,           ///< Trace image reflections on glossy receivers.
-        RoughResolve,       ///< Filter the specular signal before blending.
-        ReflectionResolve,  ///< Shade the current hit with current lighting.
-        Foreground,         ///< Light the viewmodel drawn over the blurred scene.
-        ForegroundSpecular, ///< Direct reflections for late foreground materials.
-        ForegroundResolve,  ///< Separate bindings for a second rough resolve in the same submission.
-        Fullscreen          ///< Full-screen triangle.
+        ReservoirMixed,      ///< Direct visibility over resampled bounce paths and local emitters.
+        Scattering,          ///< Integrated illumination in the air.
+        FilterAir,           ///< Spatial reconstruction of the scattering integral.
+        Denoise,             ///< Variance-guided diffuse light filter.
+        DenoiseWide,         ///< Dilated second pass and direct visibility resolve.
+        Penumbra,            ///< Filter sky visibility without the GI denoiser.
+        RoughRays,           ///< Trace and shade the incident specular signal.
+        RoughCached,         ///< Reproject or trace and shade for the rough resolve.
+        ReflectionRays,      ///< Reproject or trace single-sample intersections.
+        ForegroundRays,      ///< Rough reflection rays only for the late foreground.
+        Relight,             ///< Apply opaque lighting.
+        RelightMasked,       ///< Apply lighting outside the foreground.
+        Haze,                ///< Add single scattering.
+        HazeMasked,          ///< Add scattering outside the foreground.
+        Specular,            ///< Trace image reflections on glossy receivers.
+        RoughResolve,        ///< Filter the specular signal before blending.
+        ReflectionResolve,   ///< Shade the current hit with current lighting.
+        Foreground,          ///< Light the viewmodel drawn over the blurred scene.
+        ForegroundSpecular,  ///< Direct reflections for late foreground materials.
+        ForegroundResolve,   ///< Separate bindings for a second rough resolve in the same submission.
+        Fullscreen           ///< Full-screen triangle.
     };
 
     /// @param stage Entry point.

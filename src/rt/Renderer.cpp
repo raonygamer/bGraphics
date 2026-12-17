@@ -183,6 +183,12 @@ namespace graphics::rt
             timer->Mark(commands, label);
     }
 
+    void Renderer::Keep(const gpu::Pass& pass, std::string_view name, const gpu::Image& image)
+    {
+        if (capture && image.Handle)
+            capture->Add(pass, name, image);
+    }
+
     void Renderer::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
     {
         const auto& info = diagnostic.Source;
@@ -384,12 +390,16 @@ namespace graphics::rt
         const auto* metrics = options.Heatmap() ? &t.Metrics : nullptr;
         const bool temporal = options.View == Debug::Rejection;
         dispatch(trace, { .Guides = priorGuides, .Signal = share ? bounce : nullptr, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
+        Keep(pass, "occlusion-guide", *guides);
+        Keep(pass, "occlusion-raw", t.Noisy);
         auto* input = &t.Noisy;
         if (filter)
         {
             dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments, .Third = temporal ? metrics : nullptr });
             dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
             input = &t.Work[1];
+            Keep(pass, "occlusion-moments", *moments);
+            Keep(pass, "occlusion-accumulated", *input);
             for (std::uint32_t step = 0; step < preset.Steps; ++step)
             {
                 auto* output = &t.History;
@@ -399,8 +409,11 @@ namespace graphics::rt
                 input = output;
             }
         }
+        if (filter)
+            Keep(pass, "occlusion-filtered", *input);
         if (half)
             dispatch(mask ? Stage::RefineMasked : Stage::Refine, { .Guides = guides, .Signal = input, .History = filter ? &t.Refined[index ^ 1] : guides, .Output = &t.Refined[index], .Mask = mask });
+        Keep(pass, "occlusion-refined", t.Refined[index]);
         if (metrics)
             pass.Draw(programs.Get(Stage::Heatmap, pass, true), programs.Layout, frame.Bind(pass, Stage::Heatmap, { .Signal = metrics }));
         else
