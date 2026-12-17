@@ -37,10 +37,6 @@ namespace graphics::raster
         /// @param slot Stable pool slot for the active pass, or zero for an instantaneous observation.
         /// @return Whether the effect is lighting its surroundings.
         bool AddEffect(Vector origin, std::string_view name, float start, float time, std::uint32_t slot = 0);
-        /// @param origin Base of a live flame effect.
-        /// @param small Whether the template represents a small fire.
-        /// @param time Simulation time in seconds, frozen with the game.
-        void AddFire(Vector origin, bool small, float time);
 
     private:
         /// Copy of a fireball independent of its sprite allocation.
@@ -57,6 +53,10 @@ namespace graphics::raster
         unsigned mission = 0;      ///< Level owning the effect clock.
         float clock = 0;           ///< Simulation time at the start of collection.
 
+        /// @param origin Base of a live flame effect.
+        /// @param name Particle template controlling the plume's extent.
+        /// @param time Simulation time in seconds, frozen with the game.
+        void AddFire(Vector origin, std::string_view name, float time);
         /// @param origin World pivot.
         /// @param scale Template size.
         /// @param age Elapsed simulation seconds.

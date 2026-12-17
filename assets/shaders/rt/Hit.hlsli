@@ -98,39 +98,97 @@ bool visible(float3 origin, float3 direction, float distance)
     return blocker(origin, direction, distance) == 0;
 }
 
-// Direct point or spot irradiance, limited to the visible part of the emitter's range.
-float falloff(float3 origin, Emitter source, out float3 direction, out float distance)
+// A fire fills a volume. Its light can escape above the rim of a barrel
+// or through a car window even when the effect pivot is occluded.
+bool plume(Emitter source)
 {
-    const float3 offset = source.position.xyz - origin;
+    return source.cone.w == -2 && source.cone.x > 0;
+}
+
+// A luminous line of half-length h contributes the average of
+// r / (r² + x²)^(3/2) along its axis. The projected width of the tube
+// goes to zero end-on. A point approximation burns out the middle.
+float cylinder(float3 delta, Emitter source)
+{
+    const float h = length(source.tubes.xyz);
+    const float3 axis = source.tubes.xyz / h;
+    const float x = dot(axis, delta);
+    const float3 radial = delta - axis * x;
+    const float r2 = max(dot(radial, radial), source.radius * source.radius);
+    const float2 ends = x + float2(-h, h);
+    const float2 angles = ends * rsqrt(r2 + ends * ends);
+    return (angles.y - angles.x) * rsqrt(r2) / (2 * h);
+}
+
+// Direct point or spot irradiance, limited to the visible part of the emitter's range.
+float falloff(float3 origin, Emitter source, out float3 direction, out float distance, float3 shift = 0)
+{
+    const float3 centre = source.position.xyz - origin;
+    const float3 offset = centre + shift;
     const float squared = dot(offset, offset);
     direction = 0;
     distance = 0;
-    if (squared >= source.position.w * source.position.w || squared < .0001)
+    if (dot(centre, centre) >= source.position.w * source.position.w || squared < .0001)
         return 0;
     distance = sqrt(squared);
     direction = offset / distance;
     float weight = 1;
     if (source.tubes.w > 0 && source.cone.w < 0)
     {
-        // Projected area of a bare cylinder, ignoring its opaque caps.
-        float axial = dot(normalize(source.tubes.xyz), direction);
-        weight = sqrt(saturate(1 - axial * axial));
+        // A single indirect ray already samples a point on the tube.
+        if (source.radius > 0 && all(shift == 0))
+            weight = cylinder(offset, source) * max(squared, source.radius * source.radius);
+        else
+        {
+            const float axial = dot(normalize(source.tubes.xyz), direction);
+            weight = sqrt(saturate(1 - axial * axial));
+        }
     }
     else if (source.cone.w > -1)
     {
         float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
         weight *= pow(alignment, source.colour.w);
     }
-    weight *= 1 - smoothstep(.55, 1, distance / source.position.w);
+    weight *= 1 - smoothstep(.55, 1, length(centre) / source.position.w);
     // A disk seen on-axis subtends a projected solid angle of
     // πR²/(r²+R²). A sphere presents the full hemisphere inside its shell.
-    const float radiusSquared = source.cone.w > -1 ? squared + source.radius * source.radius : max(squared, source.radius * source.radius);
+    const float r2 = source.radius * source.radius;
+    const float radiusSquared = source.cone.w > -1 ? squared + r2 : max(squared, plume(source) ? 0 : r2);
     weight /= max(.01, dot(source.shape.xyz, float3(1, distance, radiusSquared)));
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 
 // Opposite pairs on a unit disk. The sample frame is independent of the camera.
 static const float2 s_Disk[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
+
+// Cone.xy is a fit to the inverse CDF of emitted power along the column.
+// Opposite offsets integrate the width without moving with the camera.
+float3 flameOffset(Emitter source, uint layer, uint count)
+{
+    const float h = (2 * layer + 1.) / count - 1;
+    const float rise = source.cone.x * h + source.cone.y * (1.5 * h * h - .5);
+    const float2 disc = s_Disk[min(layer, count - 1 - layer)] * source.radius;
+    const float2 offset = layer < count / 2 ? disc : -disc;
+    return float3(offset.x, rise, offset.y);
+}
+
+// The traversal bounds a whole light by its influence sphere. Keep the
+// smooth range window centred on that sphere as individual samples move.
+float flameIrradiance(float3 origin, float3 normal, Emitter source)
+{
+    const uint count = (Trace.z + 1) * 2;
+    float sum = 0;
+    for (uint i = 0; i < count; ++i)
+    {
+        float3 ray;
+        float distance;
+        const float weight = falloff(origin, source, ray, distance, flameOffset(source, i, count));
+        const float cosine = saturate(dot(normal, ray));
+        if (cosine > 0 && visible(origin, ray, max(.003, distance - .002)))
+            sum += cosine * weight;
+    }
+    return sum / count;
+}
 
 // Intersect the plane through the receiver and a real blocker edge with the
 // finite light disk. Use the circular segment area only if this single edge
@@ -179,6 +237,20 @@ float emitterBias(Emitter source)
     return source.cone.w <= -1 ? source.radius + .002 : .002;
 }
 
+// Intersect a sample in the projected disk with a luminous sphere, or
+// stop at the sample itself for a planar lens. Work in the small offset
+// from the centre to avoid cancellation at distance.
+float apertureRay(float3 centre, float3 shift, float shell, out float3 ray)
+{
+    const float3 delta = centre + shift;
+    const float distance = max(.0001, length(delta));
+    ray = delta / distance;
+    if (shell <= 0)
+        return distance;
+    const float3 offset = cross(shift, ray);
+    return dot(centre, ray) - sqrt(max(0, shell * shell - dot(offset, offset)));
+}
+
 float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source)
 {
     const float radius = source.radius;
@@ -201,20 +273,11 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
         const float3 shift = s_Disk[i].x * x + s_Disk[i].y * y;
         for (uint side = 0; side < 2; ++side)
         {
-            const float3 delta = centre + (side ? -shift : shift);
-            const float lengthToSample = length(delta);
-            const float3 ray = delta / lengthToSample;
+            float3 ray;
+            const float endpoint = apertureRay(centre, side ? -shift : shift, sphere ? radius : 0, ray);
             if (dot(normal, ray) <= 0)
                 continue;
             uint2 hit;
-            float endpoint = lengthToSample;
-            if (sphere)
-            {
-                // First intersection with the luminous shell. Work in
-                // the small offset from the centre to avoid cancellation.
-                const float3 offset = cross(shift, ray);
-                endpoint = dot(centre, ray) - sqrt(max(0, radius * radius - dot(offset, offset)));
-            }
             const float gap = intersectLight(origin, ray, max(.003, endpoint - .002), 0, 0, true, hit);
             if (gap == 0)
                 open |= 1u << (2 * i + side);
@@ -230,17 +293,30 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     return diskVisibility(origin, centre, x, y, edge, open, pairs);
 }
 
-// The fluorescent mesh is behind its grille. The gap is smaller than the
-// endpoint bias for ordinary projectors. Sample both tubes in world space.
-float tubes(float3 origin, Emitter source)
+// A bare tube's axis is inside the opaque cylinder. Sample the side
+// facing the receiver, retaining the true gap to a grille or housing.
+float3 tubeOffset(float3 origin, Emitter source, float side, float along)
 {
     const float3 span = source.tubes.xyz;
-    const float3 side = normalize(cross(source.cone.xyz, span)) * source.tubes.w;
-    const float3 sample = side + .5 * span;
+    const float3 across = normalize(cross(source.cone.xyz, span));
+    float3 shift = across * (side * source.tubes.w) + span * along;
+    if (source.radius > 0)
+    {
+        const float3 axis = normalize(span);
+        const float3 delta = origin - source.position.xyz - shift;
+        const float3 radial = delta - axis * dot(axis, delta);
+        shift += radial * (source.radius * rsqrt(max(1e-10, dot(radial, radial))));
+    }
+    return shift;
+}
+
+float tubes(float3 origin, Emitter source)
+{
     float light = 0;
     for (uint j = 0; j < 2; ++j)
     {
-        const float3 delta = source.position.xyz - origin + (j ? -sample : sample);
+        const float side = j ? -1 : 1;
+        const float3 delta = source.position.xyz - origin + tubeOffset(origin, source, side, .5 * side);
         const float distance = max(.005, length(delta));
         if (visible(origin, delta / distance, distance - .002))
             light += .5;
@@ -250,6 +326,8 @@ float tubes(float3 origin, Emitter source)
 
 float3 local(float3 origin, float3 normal, Emitter source)
 {
+    if (plume(source))
+        return source.colour.rgb * flameIrradiance(origin, normal, source);
     float3 direction;
     float distance;
     float weight = falloff(origin, source, direction, distance);

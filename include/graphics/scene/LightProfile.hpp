@@ -44,7 +44,7 @@ namespace graphics::scene
     /// Camera response applied after light transport.
     struct Lens
     {
-        float Strength = 0;     ///< Fraction of highlight intensity spread over the picture.
+        float Strength = 0;     ///< Optical depth of scattering at the lens.
         float Threshold = .75f; ///< Lower bound for highlights.
         float Radius = 1;       ///< Filter footprint multiplier.
         /// @param other Another unit snapshot.

@@ -62,6 +62,18 @@ class LightingChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too few noise frames"):
             stability([clean], rect)
 
+    def test_shaft_cutoff(self):
+        """A hard boundary through open air is visible even in an otherwise smooth frame."""
+        def beam(step):
+            row = bytes(x // 4 + (step if x > 160 else 0) for x in range(320) for _ in range(3))
+            return Image(320, 180, row * 180)
+
+        region = [25, 20, 75, 60]
+        clean, cutoff = beam(0), beam(18)
+        self.assertLess(measure(cutoff, clean, region, "grain"), 1)
+        self.assertLess(measure(clean, clean, region, "grain-p99"), 1)
+        self.assertGreater(measure(cutoff, clean, region, "grain-p99"), 3)
+
     def test_fixtures(self):
         """A removed housing link or a disk classified as a point changes the inventory."""
         light = dict(direction=[0, -1, 0], source_radius=.08, enabled=True, strength=2,
@@ -100,6 +112,16 @@ class LightingChecks(unittest.TestCase):
                 motion(good[:15]+[flat(change)]+good[16:], area)
         with self.assertRaisesRegex(ValueError, "movement"):
             motion([good[0]] * 30, area)
+
+    def test_crossing(self):
+        """A brief loss of scattering may be too dim to trigger the flash threshold."""
+        area = [20, 20, 70, 60]
+        beam = [flat(10 + i % 3) for i in range(32)]
+        motion(beam, area, 5)
+        beam[14:19] = [flat(i) for i in (8, 6, 3, 6, 9)]
+        motion(beam, area)
+        with self.assertRaisesRegex(ValueError, "minimum luma"):
+            motion(beam, area, 5)
 
     def test_lamp(self):
         """Retaining the overall mean while losing one lamp still fails."""

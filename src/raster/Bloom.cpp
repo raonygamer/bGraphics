@@ -1,5 +1,7 @@
 #include <graphics/raster/Bloom.hpp>
 
+#include <cmath>
+
 namespace graphics::raster
 {
     /// Quarter-resolution separable filter scratch images.
@@ -55,7 +57,8 @@ namespace graphics::raster
         if (!slot || slot->Extent.width != size.width || slot->Extent.height != size.height)
             slot = std::make_unique<Targets>(device, pass.Commands, size);
         programs.Begin(pass);
-        const std::array<float, 8> parameters = { 1.f / info.Size.Width, 1.f / info.Size.Height, 1.f / size.width, 1.f / size.height, options.Strength, options.Threshold, options.Radius, 0 };
+        const float fraction = -std::expm1(-options.Strength);
+        const std::array<float, 8> parameters = { 1.f / info.Size.Width, 1.f / info.Size.Height, 1.f / size.width, 1.f / size.height, fraction, options.Threshold, options.Radius, 0 };
         const auto constants = programs.Write(std::as_bytes(std::span(parameters)));
         const VkExtent2D groups = { (size.width + 7) / 8, (size.height + 7) / 8 };
         const auto light = slot->Highlights.View;
@@ -63,6 +66,6 @@ namespace graphics::raster
         programs.Run(pass, "Highlights", groups, { { 8, pass.Colour.View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { 36, light } }, constants);
         programs.Run(pass, "BloomX", groups, { { 8, light }, { 36, temporary } }, constants);
         programs.Run(pass, "BloomY", groups, { { 8, temporary }, { 36, light } }, constants);
-        programs.Draw(pass, "Bloom", { { 8, light } }, constants, gpu::Output::Modulate);
+        programs.Draw(pass, "Bloom", { { 8, light }, { 9, pass.Colour.View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } }, constants, gpu::Output::Modulate);
     }
 }

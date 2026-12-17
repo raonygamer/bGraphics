@@ -14,6 +14,8 @@ namespace graphics::scene
     /// holds the tube half span in place of the standard fixture attenuation.
     /// For directed disks Shape.y stores the negative radius. Shape.xz
     /// store the cosine exponent and normalized peak intensity.
+    /// A fire stores its vertical quantile coefficients in Cone.xy and
+    /// the height of its radiance centroid above the effect pivot in Cone.z.
     struct Emitter
     {
         static constexpr float Explosion = -3; ///< Isotropic transient with an authored world origin.

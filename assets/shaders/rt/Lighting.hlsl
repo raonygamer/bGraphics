@@ -29,9 +29,16 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
     Emitter source;
     while (nextEmitter(cursor, Counts.x, hit, hit, source))
     {
+        // One unbiased stratum per diffuse path, independent of light selection.
+        const uint sample = hash(seed + cursor) & 7u;
+        float3 shift = 0;
+        if (plume(source))
+            shift = flameOffset(source, sample, 8);
+        else if (source.tubes.w > 0)
+            shift = tubeOffset(hit, source, sample & 1 ? 1 : -1, .5 * (sample >> 1) - .75);
         float3 axis;
         float distance;
-        const float strength = falloff(hit, source, axis, distance) * saturate(dot(normal, axis));
+        const float strength = falloff(hit, source, axis, distance, shift) * saturate(dot(normal, axis));
         const float power = strength * brightness(source.colour.rgb);
         if (strength < .001 || power <= 0)
             continue;
@@ -41,7 +48,7 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
         {
             tint = source.colour.rgb * (strength / power);
             selected = axis;
-            limit = distance - emitterBias(source);
+            limit = distance - (plume(source) ? .002 : emitterBias(source));
         }
     }
     if (total <= 0)
@@ -130,19 +137,70 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high, bool
     Emitter source;
     while (nextEmitter(cursor, Counts.x, a, b, source))
     {
-        const float radius = source.radius;
+        const float3 radius = source.radius + abs(source.tubes.xyz) + source.tubes.w +
+                              (plume(source) ? float3(0, source.cone.x + abs(source.cone.y), 0) : 0);
         if (all(max(b, source.position.xyz + radius) >= low.xyz) && all(min(a, source.position.xyz - radius) <= high.xyz))
             return true;
     }
     return false;
 }
 
+// Intersect the camera segment with the emitting half of a spotlight.
+// Relative to the closest approach, the cone inequality is
+// slope*x - plane >= cosine*sqrt(x*x + radial). For a cone facing the
+// camera one root of the squared equation belongs to the opposite nappe.
+bool clipSpot(float3 direction, float3 perpendicular, float along, float radial, float4 cone, inout float lo, inout float hi)
+{
+    const float slope = dot(direction, cone.xyz);
+    const float plane = dot(perpendicular, cone.xyz);
+    const float cosine = cone.w;
+    if (cosine <= 0)
+    {
+        if (slope > 0)
+            lo = max(lo, along + plane / slope);
+        else if (slope < 0)
+            hi = min(hi, along + plane / slope);
+        else
+            return plane < 0;
+        return hi > lo;
+    }
+
+    const float a = (slope - cosine) * (slope + cosine);
+    const float b = slope * plane;
+    const float c = plane * plane - cosine * cosine * radial;
+    const float delta = plane * plane + a * radial;
+    if (a <= 0 && (plane >= 0 || delta <= 0))
+        return false;
+
+    // Evaluate the near root by the product of the roots. This also
+    // handles a camera ray parallel to a generator of the cone (a = 0).
+    const float root = cosine * sqrt(max(delta, 0));
+    const float q = b + (b < 0 ? -root : root);
+    const float nearRoot = q != 0 ? c / q : 0;
+    if (a < 0)
+    {
+        const float farRoot = q / a;
+        lo = max(lo, along + min(nearRoot, farRoot));
+        hi = min(hi, along + max(nearRoot, farRoot));
+    }
+    else
+    {
+        const float edge = along + (plane < 0 ? nearRoot : q / a);
+        if (slope > 0)
+            lo = max(lo, edge);
+        else
+            hi = min(hi, edge);
+    }
+    return hi > lo;
+}
+
+
 // A cone of neighbouring eye rays projects a finite footprint at each
 // scattering site. Keep partial transmission through foliage and grilles.
 // No receiver plane or surface shadow filter is involved in the medium.
-float airVisibility(float3 origin, float3 direction, float radius, float extent)
+float airVisibility(float3 origin, float3 direction, float radius, float extent, float limit = s_Horizon)
 {
-    RayDesc ray = { origin, .002, direction, s_Horizon };
+    RayDesc ray = { origin, .002, direction, limit };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
     float clear = 1;
@@ -182,6 +240,31 @@ uint stratum(uint2 cell)
     return ((bits.x & 1u) << 3) | ((bits.y & 1u) << 2) | (bits.x & 2u) | ((bits.y & 2u) >> 1);
 }
 
+// Stratify visibility over the emitting aperture as well as the path.
+// An unoccluded point still uses the full integrated radiance.
+float localVisibility(float3 p, Emitter source, uint sample, float3 shift, float footprint)
+{
+    const float3 centre = source.position.xyz - p;
+    float shell = 0;
+    if (source.tubes.w > 0)
+        shift = tubeOffset(p, source, sample & 1 ? 1 : -1, .5 * (sample >> 1) - .75);
+    else if (!plume(source) && source.radius > 0)
+    {
+        const bool sphere = source.cone.w <= -1;
+        if (sphere && dot(centre, centre) <= source.radius * source.radius)
+            return 1;
+        const float3 axis = sphere ? normalize(centre) : source.cone.xyz;
+        const float3 tangent = normalize(cross(axis, abs(axis.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
+        const float2 disk = s_Disk[sample >> 1] * (sample & 1 ? -source.radius : source.radius);
+        shift = disk.x * tangent + disk.y * cross(axis, tangent);
+        shell = sphere ? source.radius : 0;
+    }
+    float3 ray;
+    const float distance = apertureRay(centre, shift, shell, ray);
+    const float bias = source.radius > 0 ? .002 : emitterBias(source);
+    return distance <= bias ? 1 : airVisibility(p, ray, footprint, 0, max(.003, distance - bias));
+}
+
 float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 distant)
 {
     distant = 0;
@@ -197,7 +280,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     const float spread = Grid.z / (Viewport.w * abs(ProjectionXY.y));
     const uint rank = stratum(cell) * 16 + stratum(cell >> 2);
     const float2 jitter = randomPair(cell, uint(age));
-    const float shift = (rank + jitter.x) / 256;
+    const float shift = frac((rank + jitter.x) / 256 + age * .61803399);
     if (any(Ambient.rgb > 0) && loss > 0)
     {
         const uint samples = 1 + ((1 + Trace.z) >> 1);
@@ -239,29 +322,22 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
         const float radial = dot(perpendicular, perpendicular);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
         float lo = max(0, along - halfChord), hi = min(distance, along + halfChord);
-        if (source.cone.w >= 0)
-        {
-            // Discard the half-space behind a directed aperture, including
-            // when the entire contributing segment fits between two taps.
-            const float slope = dot(direction, source.cone.xyz);
-            const float plane = dot(offset, source.cone.xyz);
-            if (slope > .00001)
-                lo = max(lo, plane / slope);
-            else if (slope < -.00001)
-                hi = min(hi, plane / slope);
-            else if (plane >= 0)
-                continue;
-        }
         if (hi <= lo)
             continue;
+        if (source.cone.w >= 0)
+        {
+            if (!clipSpot(direction, perpendicular, along, radial, source.cone, lo, hi))
+                continue;
+        }
         // Map distance x from closest approach to x/(width+x). Uniform
         // steps in this coordinate resolve the inverse-square peak even
         // when a narrow fixture has a long throw. Live sources may carry
         // their own finite attenuation core.
         const float core = source.shape.z > 0 ? source.shape.x / source.shape.z : source.position.w * source.position.w;
         const float width = sqrt(max(.01 / 3.14159265, radial + source.radius * source.radius + core));
-        // Split at closest approach. Integrate each side before testing visibility at its
-        // centre of energy, so a moving light never depends on a single random distance.
+        // The integral spans many different occluders. Interleave the
+        // distance and source samples across a 4x4 patch. Keep the analytic
+        // radiance sum for unobstructed paths through the entire patch.
         const float split = clamp(along, lo, hi);
         for (uint side = 0; side < 2; ++side)
         {
@@ -271,7 +347,11 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
             // Invert the map in interval form to avoid subtracting nearly
             // equal distances far from the source. dt/du = span * Jacobian.
             const float wa = width + abs(a - along), wb = width + abs(b - along);
-            float moment = 0, energy = 0;
+            const uint index = (rank >> 4) ^ (side * 15u);
+            // Permute the path strata so each aperture sample occurs twice.
+            const uint sample = ((index * 11u) & 15u) >> 1;
+            const float3 flame = plume(source) ? flameOffset(source, sample, 8) : 0;
+            float4 weights;
             [unroll]
             for (uint k = 0; k < 4; ++k)
             {
@@ -281,19 +361,25 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
                 const float jacobian = (wa * inv) * (wb * inv);
                 float3 axis;
                 float radius;
-                const float radiance = falloff(start + direction * t, source, axis, radius);
+                const float radiance = falloff(start + direction * t, source, axis, radius, flame);
                 const float weight = jacobian * 3.14159265 * radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
-                energy += weight;
-                moment += t * weight;
+                weights[k] = weight;
             }
+            const float energy = dot(weights, 1.);
             if (energy <= 0)
                 continue;
-            const float3 p = start + direction * (moment / energy);
-            const float3 toLight = source.position.xyz - p;
-            const float range = length(toLight);
-            const float bias = emitterBias(source);
-            if (range <= bias || visible(p, toLight / max(range, .001), max(.003, range - bias)))
-                result += source.colour.rgb * (energy * (b - a) * .25 * Air.x);
+            // Stratify visibility by radiant energy, avoiding steps as a
+            // shadow cuts across the previous single centre-of-energy ray.
+            const float target = energy * ((index + .5) / 16);
+            const float3 cdf = float3(weights.x, weights.x + weights.y, dot(weights.xyz, 1.));
+            const uint bin = uint(target >= cdf.x) + uint(target >= cdf.y) + uint(target >= cdf.z);
+            const float accumulated = bin ? cdf[max(1u, bin) - 1] : 0;
+            const float quantile = saturate((target - accumulated) / max(1e-12, weights[bin]));
+            const float u = (bin + quantile) * .25;
+            const float t = lerp(a, b, u * wa / lerp(wb, wa, u));
+            const float3 p = start + direction * t;
+            const float open = localVisibility(p, source, sample, flame, t * spread);
+            result += source.colour.rgb * (open * energy * (b - a) * .25 * Air.x);
         }
     }
     return result;
@@ -395,7 +481,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const float3 centre = lerp(eye, old, fraction);
     const float footprint = 2 * Grid.z * centre.z / (Viewport.w * abs(OldLens.y));
     const float travel = length(eye) / max(.001, footprint);
-    if (centre.z <= 0 || travel >= 3)
+    if (centre.z <= 0 || travel >= 5)
         return 0;
     const float2 ndc = centre.xy / centre.z * OldLens.xy + OldLens.zw;
 #else
@@ -424,12 +510,12 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
             continue;
         const float2 kernel = 1 - abs(lattice - q);
         const float age = History.Load(int3(q, 0)).w;
-        total += kernel.x * kernel.y * (1 - error) * min(2., age) * float4(prior.rgb, 1);
+        total += kernel.x * kernel.y * (1 - error) * min(7., age) * float4(prior.rgb, 1);
     }
     if (total.w < .05)
         return 0;
     guide = float4(total.rgb / total.w, depth);
-    return float4(0, 0, 0, total.w * (1 - smoothstep(.5, 3, travel)));
+    return float4(0, 0, 0, total.w * (1 - smoothstep(.5, 5, travel)));
 #else
     // Interpolate only diffuse history. A moving eye or projection jitter can
     // otherwise switch a surface between two independent sample sequences.
@@ -492,7 +578,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float trust = 1;
     const float3 start = cameraPosition();
     const float reach = .02;
-    const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 4 : 1;
+    const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 12 : 1;
 #else
     if (isSky(stored))
     {
@@ -573,13 +659,16 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef VOLUME
-    // Moving geometry can change sky visibility independently of the eye.
-    // Updating a local source only invalidates the deterministic integral.
-    const float age = !motion && !refresh ? min(old.w, limit - 1) : 0;
-    const float sequence = !Grid.w || stationary || !age ? floor(age) : float(Trace.w & 255u);
+    // The broad sky and the narrow sun have different response times.
+    // Preserve diffuse confidence through local changes, but re-evaluate
+    // the solar disk promptly when a caster moves through its path.
+    const float age = min(old.w, limit - 1);
+    const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
     float3 distant;
     const float3 local = scattering(start, position, id.xy, sequence, distant);
-    const float3 sky = lerp(distant, guide.rgb, age / (age + 1));
+    const float diskAge = motion || wind ? min(1., age) : age;
+    const float3 history = float3(age, age, diskAge);
+    const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
     Guide[id.xy] = float4(sky, depth);
     Light[id.xy] = float4(local, age + 1);
 #else

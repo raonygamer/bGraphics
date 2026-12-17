@@ -11,6 +11,33 @@ namespace graphics::raster
         constexpr float BlastDuration = 1.5f; ///< Same envelope for visible and retired sprites.
         constexpr float FireRange = 8.f;      ///< Metres for a full-size fire.
         constexpr float FireRed = 1.16f;      ///< Peak colour channel at mean intensity.
+
+        /// Radiance-weighted height distribution of a world fire, in metres.
+        struct Plume
+        {
+            float Rise;   ///< Mean height above the title's effect pivot.
+            float Spread; ///< Linear term of the vertical quantile function.
+            float Skew;   ///< Second Legendre coefficient of the same function.
+            float Radius; ///< Horizontal extent of the luminous core.
+        };
+
+        /// @param name Fixed-width name of a title effect.
+        /// @return Moments fitted to the additive FX layers, weighted by area and emitted power.
+        Plume Distribution(std::string_view name)
+        {
+            if (name == "FL_W_FIR_S01")
+                return { .46f, .61f, .09f, .24f };
+            if (name == "FL_W_FIR_M02")
+                return { 1.19f, 1.35f, .15f, .60f };
+            if (name == "FL_W_FIR_M04")
+                return { .39f, .46f, .05f, .23f };
+            if (name == "FL_W_FIR_M01")
+                return { .85f, 2.18f, .44f, 1.34f };
+            if (name == "FL_W_FIR_M05")
+                return { .75f, 2.15f, .48f, 1.38f };
+            // Keep the compact core for other attached effects.
+            return { .2f, 0, 0, .52f };
+        }
     }
 
     void LightSet::Insert(scene::Emitter source)
@@ -45,9 +72,12 @@ namespace graphics::raster
                     return;
                 continue;
             }
-            if (flame.Cone[3] != scene::Emitter::Fire || brightness > (1.4f * FireRed / FireRange) * flame.Position[3])
+            // An additive sprite's alpha is independent of the fire's world
+            // range. Scaling this test by range let the small plume appear
+            // twice whenever the camera admitted enough of its billboards.
+            if (flame.Cone[3] != scene::Emitter::Fire || brightness > 1.4f * FireRed)
                 continue;
-            const float x = p[0] - flame.Position[0], y = p[1] - flame.Position[1], z = p[2] - flame.Position[2];
+            const float x = p[0] - flame.Position[0], y = p[1] - flame.Position[1] + flame.Cone[2], z = p[2] - flame.Position[2];
             const float height = std::clamp(y, 0.f, flame.Position[3] * .55f);
             const float width = .2f * flame.Position[3];
             if (x * x + y * y + z * z + height * (height - 2 * y) < width * width)
@@ -88,7 +118,7 @@ namespace graphics::raster
             return false;
         if (name.starts_with("FL_W_"))
         {
-            AddFire(origin, name.starts_with("FL_W_FIR_S"), time);
+            AddFire(origin, name, time);
             return true;
         }
         if (age >= BlastDuration || !name.starts_with("EX_"))
@@ -144,19 +174,20 @@ namespace graphics::raster
         Insert(burst);
     }
 
-    void LightSet::AddFire(Vector origin, bool small, float time)
+    void LightSet::AddFire(Vector origin, std::string_view name, float time)
     {
-        const float scale = small ? .5f : 1.f;
+        const auto plume = Distribution(name);
+        const float scale = name.starts_with("FL_W_FIR_S") ? .5f : 1.f;
         // The title stops submitting billboards outside the frustum. Drive the
         // slow swell and faster flutter from the world clock at each source.
         const float phase = origin[0] * 1.73f + origin[1] * 2.47f + origin[2] * .83f;
         const float pulse = .16f * std::sin(time * 12.7f + phase) + .10f * std::sin(time * 31.3f - phase) + .06f * std::sin(time * 57.9f + phase * 2.f);
-        origin[1] += .2f * scale;
+        origin[1] += plume.Rise;
         scene::Emitter fire;
-        fire.Cone[3] = scene::Emitter::Fire;
+        fire.Cone = { plume.Spread, plume.Skew, plume.Rise, scene::Emitter::Fire };
         fire.Position = origin;
         fire.Position[3] = FireRange * scale;
-        fire.Colour = { FireRed * scale * (1.f + pulse), .70f * scale * (1.f + 1.2f * pulse), .40f * scale * (1.f + 1.4f * pulse), .52f * scale };
+        fire.Colour = { FireRed * scale * (1.f + pulse), .70f * scale * (1.f + 1.2f * pulse), .40f * scale * (1.f + 1.4f * pulse), plume.Radius };
         Insert(fire);
     }
 

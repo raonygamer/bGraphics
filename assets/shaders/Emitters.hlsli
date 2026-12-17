@@ -53,6 +53,14 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
             if (source.shape.w < 0)
             {
 #ifdef LIGHTING
+                // An exposed pair is measured along the cylinder axes. Recover
+                // its radius from the projected area in 8 cm bulb units.
+                // Enclosed pairs already lie on their emitting plane.
+                if (source.cone.w == 0)
+                {
+                    const float area = -source.shape.w * (3.14159265 * .08 * .08);
+                    source.radius = area / (8 * length(source.shape.xyz));
+                }
                 source.colour.rgb *= -source.shape.w;
 #endif
                 source.shape.w = source.cone.w;

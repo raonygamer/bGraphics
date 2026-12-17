@@ -6,20 +6,30 @@ Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Signal : register(t5);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Result : register(u0);
 
-// Sky visibility is integrated from a small stochastic sample set. Lamps
-// use deterministic quadrature and should keep their sharper silhouettes.
+// Reconstruct sky visibility and finite lamps independently so that
+// the broader diffuse filter preserves the shapes of local beams.
 // Guide stores weighted sky visibility, total phase weight and solar
 // visibility. Signal stores integrated local radiance in linear light.
 // Filter visibility before applying the path length, phase and extinction.
 // Diffuse illumination varies over the hemisphere. The disk and finite
 // lamps retain much narrower support. Reuse the tile across both axes.
-groupshared float4 s_Sky[26 * 26];
-groupshared float4 s_Rows[26 * 8];
-groupshared float3 s_Lamps[12 * 12];
+// Keep the RGBA16F guide packed in shared memory. Even with the halo
+// and both scratch arrays the workgroup uses less than 16 KiB.
+groupshared uint2 s_Sky[32 * 32];
+groupshared float4 s_Rows[32 * 8];
+groupshared float3 s_Lamps[14 * 14];
 
-static const float s_Hemisphere[10] = { 1, .9756, .906, .8007, .6736, .5394, .4111, .2982, .2059, .1353 };
-static const float s_Sun[6] = { 1, .8825, .6065, .32465, .1353, .04394 };
-static const float s_Source[3] = { 6, 4, 1 };
+static const float s_Hemisphere[13] = { 1, 0.98361, 0.93602, 0.86178, 0.76762, 0.66151, 0.55154, 0.44489, 0.3472, 0.26215, 0.1915, 0.13534, 0.09254 };
+static const float s_Sun[6] = { 1, 0.90981, 0.68518, 0.42713, 0.22041, 0.09414 };
+// A four-cell box convolved with itself. Every 4x4 stratum has equal
+// weight on a continuous segment, with no phase left on the grid.
+static const float s_Source[4] = { 4, 3, 2, 1 };
+
+float4 loadSky(uint index)
+{
+    const uint2 packed = s_Sky[index];
+    return float4(f16tof32(packed & 65535u), f16tof32(packed >> 16));
+}
 
 void accumulateSky(inout float3 total, inout float support, float4 sample, float depth, float z, uint offset)
 {
@@ -68,51 +78,52 @@ float skyIntegral(float y)
 void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
 {
     const int2 base = int2(id.xy - local.xy);
-    for (uint i = index; i < 26 * 26; i += 64)
+    for (uint i = index; i < 32 * 32; i += 64)
     {
-        const int2 cell = clamp(base + int2(i % 26, i / 26) - 9, 0, int2(Grid.xy) - 1);
-        s_Sky[i] = Guide.Load(int3(cell, 0));
+        const int2 cell = clamp(base + int2(i % 32, i / 32) - 12, 0, int2(Grid.xy) - 1);
+        const float4 g = Guide.Load(int3(cell, 0));
+        s_Sky[i] = f32tof16(g.xy) | (f32tof16(g.zw) << 16);
     }
-    for (uint i = index; i < 12 * 12; i += 64)
+    for (uint i = index; i < 14 * 14; i += 64)
     {
-        const int2 cell = clamp(base + int2(i % 12, i / 12) - 2, 0, int2(Grid.xy) - 1);
+        const int2 cell = clamp(base + int2(i % 14, i / 14) - 3, 0, int2(Grid.xy) - 1);
         s_Lamps[i] = Signal.Load(int3(cell, 0)).rgb;
     }
     GroupMemoryBarrierWithGroupSync();
-    for (uint row = index; row < 26 * 8; row += 64)
+    for (uint row = index; row < 32 * 8; row += 64)
     {
-        const int middle = (row >> 3) * 26 + (row & 7) + 9;
-        const float z = s_Sky[middle].w;
+        const int middle = (row >> 3) * 32 + (row & 7) + 12;
+        const float z = loadSky(middle).w;
         float3 sum = 0;
         float support = 0;
         [unroll]
-        for (int x = -9; x <= 9; ++x)
-            accumulateSky(sum, support, float4(s_Sky[middle + x].rgb, 1), s_Sky[middle + x].w, z, abs(x));
+        for (int x = -12; x <= 12; ++x)
+            accumulateSky(sum, support, float4(loadSky(middle + x).rgb, 1), loadSky(middle + x).w, z, abs(x));
         s_Rows[row] = float4(sum, support);
     }
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= Grid.xy))
         return;
-    const int centre = int(index + 9 * 8);
-    const int middle = (local.y + 9) * 26 + local.x + 9;
-    const float depth = s_Sky[middle].w;
+    const int centre = int(index + 12 * 8);
+    const int middle = (local.y + 12) * 32 + local.x + 12;
+    const float depth = loadSky(middle).w;
     float3 sky = 0;
     float weight = 0;
     [unroll]
-    for (int y = -9; y <= 9; ++y)
-        accumulateSky(sky, weight, s_Rows[centre + y * 8], s_Sky[middle + y * 26].w, depth, abs(y));
+    for (int y = -12; y <= 12; ++y)
+        accumulateSky(sky, weight, s_Rows[centre + y * 8], loadSky(middle + y * 32).w, depth, abs(y));
     const float scale = rcp(.05 + .06 * depth);
-    const int lamp = (local.y + 2) * 12 + local.x + 2;
+    const int lamp = (local.y + 3) * 14 + local.x + 3;
     float4 lamps = 0;
     [unroll]
-    for (int y = -2; y <= 2; ++y)
+    for (int y = -3; y <= 3; ++y)
     {
         [unroll]
-        for (int x = -2; x <= 2; ++x)
+        for (int x = -3; x <= 3; ++x)
         {
-            const float error = (s_Sky[middle + y * 26 + x].w - depth) * scale;
+            const float error = (loadSky(middle + y * 32 + x).w - depth) * scale;
             const float w = s_Source[abs(x)] * s_Source[abs(y)] / (1 + error * error);
-            lamps += w * float4(s_Lamps[lamp + y * 12 + x], 1);
+            lamps += w * float4(s_Lamps[lamp + y * 14 + x], 1);
         }
     }
     const float3 ray = worldDirection(viewRay(samplePixel(id.xy)));
@@ -122,6 +133,6 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     const float visibleSky = sky.x / max(1e-7, sky.y);
     const float visibleSun = sky.z / weight;
     const float3 dome = Ambient.rgb * (skyIntegral(direction.y) * visibleSky);
-    const float3 disk = Tint.rgb * (3.14159265 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * visibleSun);
+    const float3 disk = Tint.rgb * (3.14159325 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * visibleSun);
     Result[id.xy] = float4(lamps.rgb / lamps.w + fraction * (dome + disk), 1);
 }

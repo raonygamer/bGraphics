@@ -117,8 +117,10 @@ def measure(image, reference, rect, metric):
     """Check both the spatial result and the colour of the illumination."""
     if metric in SHADOW_MEASURES:
         return grating(image, reference, rect)[metric]
-    if metric == "grain":
-        return fmean(map(abs, detail(image, rect)))
+    if metric in ("grain", "grain-p99"):
+        residuals = list(map(abs, detail(image, rect)))
+        # An isolated step in a shaft can pass the average noise check.
+        return fmean(residuals) if metric == "grain" else reading(residuals, "p99")
     if metric == "blue-red":
         return fmean(image.region(rect, colour=True))
     samples = image.region(rect)
@@ -155,7 +157,7 @@ def stability(sequence, rect):
     return fmean(spatial), fmean(temporal)
 
 
-def motion(sequence, rect):
+def motion(sequence, rect, minimum=0):
     """Check a continuous camera pass for freezes, dropped illumination and one-frame flashes."""
     previous = None
     changes, exposure = [], []
@@ -169,6 +171,7 @@ def motion(sequence, rect):
     require(len(changes) >= 20, "too few motion frames")
     require(max(changes) > 1 and sum(x > .5 for x in changes) > len(changes) / 5, "no sustained movement")
     require(min(exposure) > .1 * median(exposure), "blackout during movement")
+    require(min(exposure) >= minimum, f"minimum luma {min(exposure):.2f} below {minimum}")
     spike = max(abs(b - (a+c)/2) for a, b, c in zip(exposure, exposure[1:], exposure[2:]))
     require(spike < max(5, .2 * median(exposure)), f"exposure spike {spike:.2f}")
     return len(exposure), spike
@@ -198,11 +201,13 @@ def check_scene(root, level, unit, scene):
         value = measure(images[channel], images[compare], rect, metric)
         if not low <= value <= high:
             errors.append(f"{channel} {rect} {metric} {value:.2f} outside [{low}, {high}]")
+    minimum = scene.get("minimum", {})
+    require(minimum.keys() <= scene.get("motion", {}).keys(), "minimum requires motion")
     for channel, rect in scene.get("motion", {}).items():
         require(channel in images, f"movement without a matching {channel} still")
         with (base / f"{channel}.motion.ppm").open("rb") as stream:
             try:
-                motion(frames(stream), rect)
+                motion(frames(stream), rect, minimum.get(channel, 0))
             except ValueError as error:
                 errors.append(f"{channel} {error}")
     for channel, (rect, grain, change) in scene.get("stability", {}).items():
