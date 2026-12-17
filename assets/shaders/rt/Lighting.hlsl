@@ -137,29 +137,27 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high, bool
     return false;
 }
 
-// Normalized Henyey-Greenstein phase function. Both directions point
-// away from the camera side of their respective segments.
-float phaseFunction(float cosine)
+// Estimate the fraction of the sky visible from the eye ray. Sample the
+// upper hemisphere in proportion to its radiance (1 + 2y). The phase
+// function is the only remaining weight. Preserve both sums until after
+// reconstruction so a clear sky has exactly unit visibility, even in motion.
+float2 skySample(float3 origin, float3 direction, float2 sample)
 {
-    const float g = Air.w;
-    const float d = max(.01, 1 + g * g - 2 * g * clamp(cosine, -1., 1.));
-    return (1 - g * g) * (.25 / 3.14159265) * rsqrt(d) / d;
+    const float y = .5 * (sqrt(1 + 8 * sample.x) - 1);
+    float sine, cosine;
+    sincos(6.2831853 * sample.y, sine, cosine);
+    const float2 horizontal = sqrt(saturate(1 - y * y)) * float2(cosine, sine);
+    const float3 ray = float3(horizontal.x, y, horizontal.y);
+    const float weight = 12.5663706 * phaseFunction(dot(direction, ray));
+    return float2(visible(origin, ray, s_Horizon) ? weight : 0, weight);
 }
 
-// Invert the phase CDF to sample the sky without counting light from
-// directions occluded by the level. The phase cancels against the PDF.
-float3 incidentSky(float3 origin, float3 direction, float2 sample)
+// Adjacent camera rays share the four quarters of each distance stratum.
+// Permute the other dimensions independently to cover both sky coordinates.
+uint stratum(uint2 cell)
 {
-    const float g = Air.w;
-    const float r = (1 - g * g) / (1 - g + 2 * g * sample.x);
-    const float cosine = abs(g) > .001 ? clamp((1 + g * g - r * r) / (2 * g), -1., 1.) : 2 * sample.x - 1;
-    const float3 axis = normalize(cross(direction, abs(direction.y) < .98 ? float3(0, 1, 0) : float3(1, 0, 0)));
-    float sine, cosinePhi;
-    sincos(6.2831853 * sample.y, sine, cosinePhi);
-    const float3 ray = cosine * direction + sqrt(saturate(1 - cosine * cosine)) * (axis * cosinePhi + cross(direction, axis) * sine);
-    if (ray.y <= 0 || !visible(origin, ray, s_Horizon))
-        return 0;
-    return skyRadiance(ray);
+    const uint2 bits = uint2(cell.x ^ cell.y, cell.y);
+    return ((bits.x & 1u) << 3) | ((bits.y & 1u) << 2) | (bits.x & 2u) | ((bits.y & 2u) >> 1);
 }
 
 float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 distant)
@@ -174,26 +172,22 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     // Sample the truncated exponential along the eye ray. Constant incident
     // radiance integrates analytically. Only visibility requires ray queries.
     const float loss = 1 - exp(-Air.y * distance);
-    const float scatter = loss * Air.x / max(Air.y, 1e-8);
-    // Keep the sequence stable at rest. Independent shifts for path length
-    // and sky angle prevent coherent diagonal bands over a long sight line.
-    const float shift = randomPair(cell ^ uint2(0x916b7da3u, 0xb1635d64u), uint(age)).x;
-    float3 result = 0;
-    if (any(Ambient.rgb > 0) && scatter > 0)
+    const float rank = stratum(cell);
+    const float2 jitter = randomPair(cell, uint(age));
+    const float shift = (rank + jitter.x) / 16;
+    if (any(Ambient.rgb > 0) && loss > 0)
     {
-        const uint samples = 1 + Trace.z;
-        // Stratify neighbouring rays without repeating a fixed 2x2 pattern.
-        // The camera can move before a cell has any temporal samples.
-        const float2 scramble = randomPair(cell >> 1u, 0);
-        const float2 rotation = (float2(cell & 1u) + scramble) * .5 + age * float2(.41421356, .73205081);
+        const uint samples = 1 + ((1 + Trace.z) >> 1);
+        const float2 rotation = frac((rank * float2(5, 7) + float2(jitter.y, jitter.x)) / 16 +
+                                    age * float2(.41421356, .73205081));
         for (uint k = 0; k < samples; ++k)
         {
             const float t = -log(max(1e-7, 1 - (k + shift) * loss / samples)) / max(Air.y, 1e-8);
-            result += incidentSky(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)));
+            distant.xy += skySample(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)));
         }
-        result *= scatter / samples;
+        distant.xy /= samples;
     }
-    if (Tint.w > 0 && scatter > 0)
+    if (Tint.w > 0 && loss > 0)
     {
         const uint count = 2 + 2 * Trace.z;
         float exposure = 0;
@@ -204,13 +198,12 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
             if (visible(start + t * direction, Sun.xyz, s_Horizon))
                 exposure += 1;
         }
-        result += Tint.rgb * (3.14159265 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * scatter * exposure / count);
+        distant.z = exposure / count;
     }
 
-    // Only the sky integral uses stochastic visibility samples. Local
-    // sources must never inherit radiance from a previous camera ray.
-    distant = result;
-    result = 0;
+    // Local sources have colour and finite distance. Integrate their actual
+    // radiance independently of the normalized sky and sun visibility.
+    float3 result = 0;
 
     // Use the same source shape, angular distribution, attenuation and
     // radiance as direct light and GI. Clip integration to each light sphere.
@@ -566,7 +559,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 local = scattering(start, position, id.xy, sequence, distant);
     const float3 sky = lerp(distant, guide.rgb, age / (age + 1));
     Guide[id.xy] = float4(sky, depth);
-    Light[id.xy] = float4(sky + local, age + 1);
+    Light[id.xy] = float4(local, age + 1);
 #else
     if (reset)
         old.w = min(old.w, 2);

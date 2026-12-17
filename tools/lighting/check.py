@@ -117,6 +117,8 @@ def measure(image, reference, rect, metric):
     """Check both the spatial result and the colour of the illumination."""
     if metric in SHADOW_MEASURES:
         return grating(image, reference, rect)[metric]
+    if metric == "grain":
+        return fmean(map(abs, detail(image, rect)))
     if metric == "blue-red":
         return fmean(image.region(rect, colour=True))
     samples = image.region(rect)
@@ -125,6 +127,32 @@ def measure(image, reference, rect, metric):
         require(baseline >= 2, "reference too dark for comparison")
         return fmean(samples) / baseline
     return reading(samples, metric)
+
+
+def detail(image, rect):
+    """Remove a smooth sky gradient without erasing the banding left by the ray lattice."""
+    require((image.width, image.height) == (320, 180), "use 320x180 for scattering noise")
+    left, _, right, _ = [round(n * v / 100) for n, v in zip((320, 180) * 2, rect)]
+    values = image.region(rect)
+    width = right - left
+    height = len(values) // width
+    require(min(width, height) >= 10, "noise patch too small")
+    return [values[i] - .25 * (values[i-2] + values[i+2] + values[i-2*width] + values[i+2*width])
+            for y in range(2, height-2) for i in range(y*width+2, (y+1)*width-2)]
+
+
+def stability(sequence, rect):
+    """Measure spatial and temporal noise separately on a patch free of silhouettes throughout."""
+    previous = None
+    spatial, temporal = [], []
+    for image in sequence:
+        current = detail(image, rect)
+        spatial.append(fmean(map(abs, current)))
+        if previous is not None:
+            temporal.append(fmean(abs(a-b) for a, b in zip(current, previous)))
+        previous = current
+    require(len(temporal) >= 20, "too few noise frames")
+    return fmean(spatial), fmean(temporal)
 
 
 def motion(sequence, rect):
@@ -177,6 +205,12 @@ def check_scene(root, level, unit, scene):
                 motion(frames(stream), rect)
             except ValueError as error:
                 errors.append(f"{channel} {error}")
+    for channel, (rect, grain, change) in scene.get("stability", {}).items():
+        require(channel in scene.get("motion", {}), "noise test requires motion")
+        with (base / f"{channel}.motion.ppm").open("rb") as stream:
+            spatial, temporal = stability(frames(stream), rect)
+        if spatial > grain or temporal > change:
+            errors.append(f"{channel} noise {rect} spatial {spatial:.2f}/{grain} temporal {temporal:.2f}/{change}")
     return errors
 
 

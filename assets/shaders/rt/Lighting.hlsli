@@ -75,3 +75,12 @@ float3 skyRadiance(float3 direction)
 {
     return direction.y > 0 ? Ambient.rgb * ((3. / 7.) * (1 + 2 * direction.y)) : 0;
 }
+
+// Normalized Henyey-Greenstein phase function. Both directions point
+// away from the camera side of their respective segments.
+float phaseFunction(float cosine)
+{
+    const float g = Air.w;
+    const float d = max(.01, 1 + g * g - 2 * g * clamp(cosine, -1., 1.));
+    return (1 - g * g) * (.25 / 3.14159265) * rsqrt(d) / d;
+}

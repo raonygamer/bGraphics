@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check import Image, check_scene, fixtures, frames, grating, measure, motion
+from check import Image, check_scene, fixtures, frames, grating, measure, motion, stability
 
 
 def flat(value):
@@ -40,6 +40,27 @@ class LightingChecks(unittest.TestCase):
         self.assertEqual(grating(bands([128]), raw, crop)["stripe-contrast"], 0)
         with self.assertRaisesRegex(ValueError, "missing shadow bars"):
             grating(soft, bands([128]), crop)
+
+    def test_stability(self):
+        """Diagonal bands keep mean exposure but should fail even when frozen."""
+        rect = [25, 10, 65, 60]
+
+        def sky(sign):
+            pixels = bytearray()
+            for y in range(180):
+                for x in range(320):
+                    value = 50 + y + sign * (6 if (x+y) % 8 < 4 else -6)
+                    pixels.extend([value]*3)
+            return Image(320, 180, pixels)
+
+        clean, a, b = sky(0), sky(1), sky(-1)
+        self.assertEqual(stability([clean]*24, rect), (0, 0))
+        pattern, fixed = stability([a]*24, rect)
+        self.assertGreater(pattern, 4)
+        self.assertEqual(fixed, 0)
+        self.assertEqual(stability([a, b]*12, rect), (pattern, 2*pattern))
+        with self.assertRaisesRegex(ValueError, "too few noise frames"):
+            stability([clean], rect)
 
     def test_fixtures(self):
         """A removed housing link or a disk classified as a point changes the inventory."""
