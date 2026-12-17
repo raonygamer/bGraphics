@@ -108,8 +108,8 @@ namespace graphics::scene
         // reflector. Use the cylinder centres and let actual roofs block light.
         if (enclosed)
             Position[depth] = minimum[depth] - .002f;
-        else
-            BeamCosine = 0;
+        // A flat open face has half its projected width at 60 degrees.
+        BeamCosine = enclosed ? .5f : 0.f;
         Axis = {};
         Axis[depth] = -1;
         Tube = {};

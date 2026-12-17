@@ -28,7 +28,8 @@ float importance(float3 origin, float3 normal, Emitter source)
 {
     float3 direction;
     float distance;
-    const float weight = falloff(origin, source, direction, distance) * saturate(dot(normal, direction));
+    const float weight = source.tubes.w > 0 ? tubeIrradiance(origin, normal, source, false)
+                                             : falloff(origin, source, direction, distance) * saturate(dot(normal, direction));
     const float power = weight * max(source.colour.r, max(source.colour.g, source.colour.b));
     return power < .001 ? 0 : power;
 }

@@ -53,22 +53,20 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
             if (source.shape.w < 0)
             {
 #ifdef LIGHTING
-                // An exposed pair is measured along the cylinder axes. Recover
-                // its radius from the projected area in 8 cm bulb units.
-                // Enclosed pairs already lie on their emitting plane.
-                if (source.cone.w == 0)
-                {
-                    const float area = -source.shape.w * (3.14159265 * .08 * .08);
-                    source.radius = area / (8 * length(source.shape.xyz));
-                }
+                const float area = -source.shape.w * (3.14159265 * .08 * .08);
+                source.radius = area / (8 * length(source.shape.xyz));
                 source.colour.rgb *= -source.shape.w;
 #endif
                 source.shape.w = source.cone.w;
-                // Without a reflector either side of the tube may face
-                // the receiver. Keep its frame to sample the two axes.
+#ifndef LIGHTING
                 source.cone.w = source.shape.w == 0 ? -1 : min(.36, source.cone.w);
+#endif
             }
 #ifdef LIGHTING
+            // Transverse half-power angle of the reflector. Bare tubes
+            // have no backing and can illuminate both sides of the frame.
+            source.cone.w = source.shape.w == 0 ? -1 : 0;
+            source.shape.w = -1 / log2(clamp(source.shape.w, .5, .999));
             source.tubes = float4(source.shape.xyz, -colour.w);
 #endif
             source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
