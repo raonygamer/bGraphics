@@ -59,7 +59,9 @@ namespace graphics::scene
         /// @return Parts remaining on this instance.
         std::uint64_t Select(const black::UnitModel& model, const black::CompactModel& live)
         {
-            return live.Enabled ? Select(model, live.State) : 0;
+            // The current area toggles Visible on intact models. Only damage
+            // states can remove parts from a registered world placement.
+            return Select(model, live.State);
         }
 
         /// @param model Shared damage state dictionary.
@@ -67,7 +69,7 @@ namespace graphics::scene
         /// @return All parts still present across the surviving components.
         std::uint64_t Select(const black::UnitModel& model, const black::CompoundModel& live)
         {
-            if (!live.Enabled || !live.Components || live.Count > model.ComponentCount)
+            if (!live.Components || live.Count > model.ComponentCount)
                 return 0;
             std::uint64_t mask = 0;
             for (unsigned component = 0; component < live.Count; ++component)

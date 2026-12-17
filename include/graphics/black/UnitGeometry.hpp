@@ -153,14 +153,15 @@ namespace black
         Padding<4> Unknown8; ///< State flags.
     };
 
-    /// @note USA 0x1CA5DC tests the model enable flag before the frustum test.
+    /// @note USA 0x1C8B25 clears the area visibility flag after a position test.
+    ///       0x1BE850 restores it on area changes. 0x1CA5DC tests it before frustum culling.
     ///       The signed state at 0x1CA5EC selects the part mask read at 0x1CA6E8.
     struct CompactModel
     {
         Padding<0x70> Unknown0;            ///< Spatial registration.
         UnitModel::Matrix Root;            ///< World pose supplied to the renderer at 0x1CA798.
         Padding<0x13D - 0xB0> UnknownB0;   ///< Physics and model bindings.
-        std::uint8_t Enabled;              ///< Whether the object has a visible representation.
+        std::uint8_t Visible;              ///< Whether the current area draws this object.
         Padding<0x1A4 - 0x13E> Unknown13E; ///< Simulation data.
         std::int32_t State;                ///< Current damage state, negative when absent.
     };
@@ -173,7 +174,7 @@ namespace black
         Padding<0x70> Unknown0;                       ///< Spatial registration.
         UnitModel::Matrix Root;                       ///< Current world transform.
         Padding<0x13D - 0xB0> UnknownB0;              ///< Physics and model bindings.
-        std::uint8_t Enabled;                         ///< Model enable flag read at 0x1D0F8C.
+        std::uint8_t Visible;                         ///< Area visibility tested by the raster pass at 0x1D0F8C.
         Padding<2> Unknown13E;                        ///< Other model flags.
         UnitModel::Matrix Body;                       ///< Alternate transform for physical bodies.
         Padding<0x19C - 0x180> Unknown180;            ///< Draw mask and local pose.
@@ -187,8 +188,8 @@ namespace black
 
     static_assert(offsetof(UnitModel, StateCount) == 0x68 && offsetof(UnitModel, ComponentCount) == 0x69);
     static_assert(sizeof(ModelState) == 0xD0 && offsetof(UnitModel, States) == 0x48 && sizeof(PropComponent) == 12);
-    static_assert(offsetof(CompactModel, Enabled) == 0x13D && offsetof(CompactModel, State) == 0x1A4);
-    static_assert(offsetof(CompoundModel, Enabled) == 0x13D);
+    static_assert(offsetof(CompactModel, Visible) == 0x13D && offsetof(CompactModel, State) == 0x1A4);
+    static_assert(offsetof(CompoundModel, Visible) == 0x13D);
     static_assert(offsetof(CompoundModel, Transforms) == 0x19C && offsetof(CompoundModel, Count) == 0x1F5);
 
     /// Relocated model bundle in a unit.

@@ -144,7 +144,7 @@ Fluorescent fittings use the two luminous tubes in model space, including fittin
 
 Inferred model lights carry their placement ID and emitting part mask. When the unit activates, the runtime links them to compact or compound instances. It reads component damage states before visibility and LOD selection. A missing or disabled owner, or the loss of the selected part, stops its light. A restored part can emit again. Static zone lights and custom entries without an ID remain independent.
 
-The light editor shows the ID, mask and live source status. **Absent** means the game has removed or disabled the source. **Off** is the separate, persistent editor switch. Saving while a fixture is broken preserves the authored state. For an older saved list without IDs, **Restore Defaults** recovers the inferred bindings. Back up custom edits before saving over that list.
+The light editor shows the ID, mask and live source status. **Absent** means the owner is absent from the active world or has lost the emitting part. Area and camera visibility leave intact lights and their shadow geometry in place. **Off** is the separate, persistent editor switch. Saving while a fixture is broken preserves the authored state. For an older saved list without IDs, **Restore Defaults** recovers the inferred bindings. Back up custom edits before saving over that list.
 
 Save Unit writes a temporary file and replaces the writable override only on success. Reload Unit validates the override off the frame thread and keeps the current settings on error. Restore Defaults applies the package settings and reconstructed fixtures in memory. Save explicitly to persist the reset.
 
