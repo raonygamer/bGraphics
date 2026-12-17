@@ -212,20 +212,19 @@ bool clipSpot(float3 direction, float3 perpendicular, float along, float radial,
 float airVisibility(float3 origin, float3 direction, float radius, float extent, float limit = s_Horizon)
 {
     RayDesc ray = { origin, .002, direction, limit };
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    s_Query.TraceRayInline(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
     float clear = 1;
-    while (query.Proceed())
+    while (s_Query.Proceed())
     {
-        if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
+        if (s_Query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
             continue;
-        const float footprint = radius + extent * query.CandidateTriangleRayT();
-        clear *= 1 - coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(),
-                              query.CandidateTriangleBarycentrics(), footprint, true);
+        const float footprint = radius + extent * s_Query.CandidateTriangleRayT();
+        clear *= 1 - coverage(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(),
+                              s_Query.CandidateTriangleBarycentrics(), footprint, true);
         if (clear < 1. / 255.)
-            query.CommitNonOpaqueTriangleHit();
+            s_Query.CommitNonOpaqueTriangleHit();
     }
-    return query.CommittedStatus() == COMMITTED_NOTHING ? clear : 0;
+    return s_Query.CommittedStatus() == COMMITTED_NOTHING ? clear : 0;
 }
 
 // Estimate the fraction of the sky visible from the eye ray. Sample the
@@ -272,41 +271,41 @@ float tubeScatter(float3 p, Emitter source, float3 direction)
 }
 
 // Stratify visibility over the emitting aperture as well as the path.
-// An unoccluded point still uses the full integrated radiance.
-float localVisibility(float3 p, Emitter source, uint sample, float3 shift, float footprint)
+// An unoccluded point still uses the full integrated radiance. Returns the
+// length of the visibility ray, or zero when nothing can block the source.
+float localRay(float3 p, Emitter source, uint sample, float3 shift, out float3 ray)
 {
     const float3 centre = source.position.xyz - p;
-    float shell = 0;
+    ray = 0;
     if (source.tubes.w > 0)
     {
         Tube left = tubeAt(p, 0, source, -1);
         Tube right = tubeAt(p, 0, source, 1);
         const float target = ((sample + .5) / 8) * (left.weight + right.weight);
         if (left.inside)
-            return 1;
-        float3 axis;
+            return 0;
         float distance;
         if (target < left.weight)
-            distance = tubeRay(left, source, target / left.weight, axis);
+            distance = tubeRay(left, source, target / left.weight, ray);
         else
-            distance = tubeRay(right, source, (target - left.weight) / max(1e-12, right.weight), axis);
-        return distance <= 0 ? 1 : airVisibility(p, axis, footprint, 0, max(.003, distance));
+            distance = tubeRay(right, source, (target - left.weight) / max(1e-12, right.weight), ray);
+        return distance <= 0 ? 0 : max(.003, distance);
     }
+    float shell = 0;
     if (!plume(source) && source.radius > 0)
     {
         const bool sphere = source.cone.w <= -1;
         if (sphere && dot(centre, centre) <= source.radius * source.radius)
-            return 1;
+            return 0;
         const float3 axis = sphere ? normalize(centre) : source.cone.xyz;
         const float3 tangent = normalize(cross(axis, abs(axis.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
         const float2 disk = s_Disk[sample >> 1] * (sample & 1 ? -source.radius : source.radius);
         shift = disk.x * tangent + disk.y * cross(axis, tangent);
         shell = sphere ? source.radius : 0;
     }
-    float3 ray;
     const float distance = apertureRay(centre, shift, shell, ray);
     const float bias = source.radius > 0 ? .002 : emitterBias(source);
-    return distance <= bias ? 1 : airVisibility(p, ray, footprint, 0, max(.003, distance - bias));
+    return distance <= bias ? 0 : max(.003, distance - bias);
 }
 
 float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 distant)
@@ -386,8 +385,12 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
         // distance and source samples across a 4x4 patch. Keep the analytic
         // radiance sum for unobstructed paths through the entire patch.
         const float split = clamp(along, lo, hi);
+        float3 origins[2], rays[2], shares[2];
+        float2 limits = -1, footprints = 0;
+        [unroll]
         for (uint side = 0; side < 2; ++side)
         {
+            origins[side] = rays[side] = shares[side] = 0;
             const float a = side ? split : lo, b = side ? hi : split;
             if (b <= a)
                 continue;
@@ -430,9 +433,20 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
             const float quantile = saturate((target - accumulated) / max(1e-12, weights[bin]));
             const float u = (bin + quantile) * .25;
             const float t = lerp(a, b, u * wa / lerp(wb, wa, u));
-            const float3 p = start + direction * t;
-            const float open = localVisibility(p, source, sample, flame, t * spread);
-            result += source.colour.rgb * (open * energy * (b - a) * .25 * Air.x);
+            origins[side] = start + direction * t;
+            limits[side] = localRay(origins[side], source, sample, flame, rays[side]);
+            footprints[side] = t * spread;
+            shares[side] = source.colour.rgb * (energy * (b - a) * .25 * Air.x);
+        }
+        // Trace after both path segments are set up, so that the source is
+        // not held across the traversal.
+        [loop]
+        for (uint side = 0; side < 2; ++side)
+        {
+            if (limits[side] < 0)
+                continue;
+            const float open = limits[side] > 0 ? airVisibility(origins[side], rays[side], footprints[side], 0, limits[side]) : 1;
+            result += shares[side] * open;
         }
     }
     return result;

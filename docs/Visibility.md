@@ -262,8 +262,9 @@ Compiling the Vulkan compute pipelines with RADV on the RX 7600 produced these s
 | Cached | 80 → 64 | 6,144 → 4,096 | 10 → 16 |
 | Scattering | 96 → 96 | 6,144 → 4,096 | 10 → 10 |
 | MixedMasked (0.26.23) | 128 → 112 | 8,192 → 4,096 | 8 → 9 |
+| Scattering (0.26.24) | 128 → 112 | 8,192 → 4,096 | 8 → 9 |
 
-In Tivliz Unit 5 at native 1080p Ultra with Full tracing, the 0.26.23 change reduced the mixed lighting dispatch by 9% to 18%. The median span of the traced passes fell by 3.6% to 5.3%, from 14.39 to 13.82 ms at P0, 10.16 to 9.62 ms at P2, 12.49 to 11.83 ms at P4 and 18.20 to 17.53 ms at P7 during pans. The rays are unchanged. Still frames differed from the base build by 0.20 to 0.46 of 255 on average, against 0.23 to 0.34 between two base runs, with brightness ratios of 1.0000 to 1.0004.
+In Tivliz Unit 5 at native 1080p Ultra with Full tracing, the 0.26.23 change reduced the mixed lighting dispatch by 9% to 18%. The median span of the traced passes fell by 3.6% to 5.3%, from 14.39 to 13.82 ms at P0, 10.16 to 9.62 ms at P2, 12.49 to 11.83 ms at P4 and 18.20 to 17.53 ms at P7 during pans. The rays are unchanged. Still frames differed from the base build by 0.20 to 0.46 of 255 on average, against 0.23 to 0.34 between two base runs, with brightness ratios of 1.0000 to 1.0004. In 0.26.24 the air pass shares the query too. Its light march first sets up both path segments of a source, then traces them, so the source is not held across the traversal. Scattering fell by 12% to 20% and the span by a further 0.6% to 2.3%.
 
 From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
 
