@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iterator>
 #include <map>
 #include <numbers>
@@ -29,6 +30,54 @@ namespace graphics::scene
         float Length(const Point& p)
         {
             return std::sqrt(std::inner_product(p.begin(), p.end(), p.begin(), 0.f));
+        }
+
+        /// Weld texture seams by position, preserving the strip winding when a surface is needed.
+        /// @tparam Vertex Zone vertex with an XYZ position.
+        /// @param vertices One physical stream.
+        /// @param triangles Expanded, indexed faces.
+        /// @param faces Retain complete triangles instead of unique positions.
+        /// @return One index list for each disconnected shape.
+        template <typename Vertex>
+        std::map<unsigned, std::vector<unsigned>> Connected(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, bool faces)
+        {
+            if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
+                return {};
+            std::map<Point, unsigned> points;
+            std::vector<unsigned> parent(vertices.size());
+            std::iota(parent.begin(), parent.end(), 0u);
+            const auto root = [&](unsigned i)
+            {
+                while (i != parent[i])
+                {
+                    parent[i] = parent[parent[i]];
+                    i = parent[i];
+                }
+                return i;
+            };
+            std::vector<unsigned> used;
+            for (size_t i = 0; i < triangles.size(); i += 3)
+            {
+                for (auto v : triangles.subspan(i, 3))
+                    if (v >= vertices.size() || !(Length(vertices[v].Position) < 100000))
+                        return {};
+                const auto a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+                if (vertices[a].Position == vertices[b].Position || vertices[a].Position == vertices[c].Position || vertices[b].Position == vertices[c].Position)
+                    continue;
+                for (auto v : triangles.subspan(i, 3))
+                {
+                    const auto [it, added] = points.emplace(vertices[v].Position, v);
+                    if (faces || added)
+                        used.push_back(v);
+                    parent[root(v)] = root(it->second);
+                    parent[root(a)] = root(v);
+                }
+            }
+
+            std::map<unsigned, std::vector<unsigned>> groups;
+            for (auto v : used)
+                groups[root(v)].push_back(v);
+            return groups;
         }
 
         /// @param value Packed material vertex colour.
@@ -71,7 +120,7 @@ namespace graphics::scene
         return true;
     }
 
-    bool Fixture::FitLens(std::span<const Point> faces)
+    bool Fixture::FitLens(std::span<const Point> faces, bool shell)
     {
         if (faces.empty() || faces.size() % 3)
             return false;
@@ -93,6 +142,18 @@ namespace graphics::scene
         // Side faces cancel. A closed decoration or two-sided card has
         // negligible vector area even if it uses the same bulb texture.
         const float projected = Length(area);
+        if (shell && surface > .0001f && projected < .2f * surface)
+        {
+            // An enclosed lantern emits around its axis. A sphere with
+            // the same area has the same mean projected area. Each cross
+            // product above measures twice its triangle's area.
+            for (unsigned j = 0; j < 3; ++j)
+                Position[j] = centre[j] / (3 * surface);
+            Aperture = std::sqrt(surface / (8 * std::numbers::pi_v<float>));
+            Axis = {};
+            Range = LampRange;
+            return true;
+        }
         if (!(projected > .2f * surface && projected > .0001f && projected < 2.f))
             return false;
         Point axis;
@@ -116,6 +177,88 @@ namespace graphics::scene
         BeamCosine = .5f;
         Range = LampRange;
         return true;
+    }
+
+    void Fixture::FindPanels(std::span<const std::byte> vertices, std::span<const std::uint32_t> triangles, std::uint32_t stream, std::vector<Panel>& panels)
+    {
+        struct PanelVertex
+        {
+            Fixture::Point Position;
+            std::uint32_t Colour;
+            std::array<float, 2> UV;
+        };
+
+        static_assert(sizeof(PanelVertex) == 24);
+        if (vertices.empty() || vertices.size() % sizeof(PanelVertex) || vertices.size() / sizeof(PanelVertex) > 65536)
+            return;
+        std::vector<PanelVertex> streamData(vertices.size() / sizeof(PanelVertex));
+        std::memcpy(streamData.data(), vertices.data(), vertices.size());
+        std::vector<Point> faces;
+        for (const auto& [key, indices] : Connected<PanelVertex>(streamData, triangles, true))
+        {
+            if (indices.size() < 6)
+                continue;
+            const auto& first = streamData[*std::ranges::min_element(indices)];
+            int darkest = 765, peak = 0;
+            Point low = first.Position, high = first.Position;
+            float width = 0;
+            faces.clear();
+            for (auto index : indices)
+            {
+                const auto& vertex = streamData[index];
+                const int level = Brightness(vertex.Colour);
+                darkest = std::min(darkest, level);
+                peak = std::max(peak, level);
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    low[i] = std::min(low[i], vertex.Position[i]);
+                    high[i] = std::max(high[i], vertex.Position[i]);
+                }
+                for (unsigned i = 0; i < 2; ++i)
+                    width = std::max(width, std::abs(vertex.UV[i] - first.UV[i]));
+                faces.push_back(vertex.Position);
+            }
+            // Some covers use a constant texel of a door texture, with a
+            // darker surround. Reject ordinary panels and large white decals.
+            const auto extent = Difference(high, low);
+            if (darkest < 3 * 96 || peak < 3 * 232 || std::ranges::max(extent) > 1)
+                continue;
+            Fixture panel = {};
+            const float size = std::ranges::max(extent);
+            const bool shell = size <= .3f && std::ranges::min(extent) >= .35f * size && darkest >= 3 * 232 && indices.size() >= 24;
+            if ((shell || width <= .02f) && panel.FitLens(faces, shell) && (panel.Axis == Point{} || width <= .02f))
+            {
+                Point centre;
+                for (unsigned i = 0; i < 3; ++i)
+                    centre[i] = std::midpoint(low[i], high[i]);
+                panels.push_back({ panel, { stream, first.Position }, centre });
+            }
+        }
+    }
+
+    void Fixture::AddPanels(std::vector<Fixture>& lights, std::span<const Panel> panels, std::span<const Fixture> halos, std::vector<PanelKey>& emitting)
+    {
+        for (const auto& halo : halos)
+        {
+            const Panel* best = nullptr;
+            float nearest = .25f;
+            for (const auto& panel : panels)
+            {
+                const auto delta = Difference(halo.Position, panel.Centre);
+                const float distance = Length(delta);
+                if (distance >= nearest || distance > panel.Lens.Aperture)
+                    continue;
+                nearest = distance;
+                best = &panel;
+            }
+            if (best)
+            {
+                auto light = best->Lens;
+                emitting.push_back(best->Key);
+                light.Colour = halo.Colour;
+                light.Add(lights);
+            }
+        }
     }
 
     bool Fixture::Attach(std::vector<Fixture>& lights, bool allowNew) const
@@ -327,45 +470,12 @@ namespace graphics::scene
         }
     }
 
-    Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity, bool sheet)
+    Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity, bool sheet, std::vector<Fixture>* halos)
     {
-        if (triangles.empty() || triangles.size() % 3 || vertices.size() > 65536)
-            return Gradient::Other;
-        std::map<Point, unsigned> points;
-        std::vector<unsigned> parent(vertices.size());
-        std::iota(parent.begin(), parent.end(), 0u);
-        const auto root = [&](unsigned i)
-        {
-            while (i != parent[i])
-            {
-                parent[i] = parent[parent[i]];
-                i = parent[i];
-            }
-            return i;
-        };
-        std::vector<unsigned> used;
-        for (size_t i = 0; i < triangles.size(); i += 3)
-        {
-            for (auto v : triangles.subspan(i, 3))
-                if (v >= vertices.size() || !(Length(vertices[v].Position) < 100000))
-                    return Gradient::Other;
-            const auto a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
-            if (vertices[a].Position == vertices[b].Position || vertices[a].Position == vertices[c].Position || vertices[b].Position == vertices[c].Position)
-                continue;
-            for (auto v : triangles.subspan(i, 3))
-            {
-                const auto [it, added] = points.emplace(vertices[v].Position, v);
-                if (added)
-                    used.push_back(v);
-                parent[root(v)] = root(it->second);
-                parent[root(a)] = root(v);
-            }
-        }
-
-        std::map<unsigned, std::vector<unsigned>> groups;
-        for (auto v : used)
-            groups[root(v)].push_back(v);
+        const auto groups = Connected(vertices, triangles, false);
         bool beam = false;
+        const auto firstStrip = sheets ? sheets->size() : 0;
+        std::vector<Fixture> candidates;
         // Suppress only whole streams of broad gradients. A mixed batch can
         // contain the small halos of visible bulbs as well as surface lighting.
         bool illumination = !groups.empty() && !model && opacity > 0;
@@ -461,6 +571,10 @@ namespace graphics::scene
             }
             const auto axis = Difference(bottom, top);
             const float distance = Length(axis);
+            // Treneska's tunnel uses a pair of concentric glare volumes at
+            // each wall fitting. Do not turn isolated glare into point lights.
+            if (halos && !model && opacity > 0 && size <= GlowExtent && std::ranges::min(extent) >= .5f * size)
+                result.Add(*halos);
             const bool directed = distance > size * .35f && size > GlowExtent;
             illumination &= !directed;
             beam |= directed && (sheet || model || size > 2.3f);
@@ -517,7 +631,44 @@ namespace graphics::scene
             if (model && !directed && size <= .3f && std::ranges::min(extent) >= .6f * size)
                 result.Aperture = .5f * std::ranges::min(extent);
             result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, 24.f);
-            result.Add(output);
+            if (projector && !model && sheets)
+                candidates.push_back(result);
+            else
+                result.Add(output);
+        }
+        if (!candidates.empty())
+        {
+            // A shaft crossing the boundary of a forest or a skylight can
+            // end in a sharp tip. Compare it to the long strips in the same
+            // material batch before treating that tip as a powered fitting.
+            // A localized fan has a common origin, even with parallel axes.
+            const auto strips = std::span(*sheets).subspan(firstStrip);
+            Point direction = {};
+            Point minimum = {}, maximum = {};
+            for (const auto& strip : strips)
+            {
+                Point start = {};
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    start[i] = strip.Position[i] - strip.HalfLength * strip.Axis[i];
+                    direction[i] += strip.Axis[i];
+                }
+                if (&strip == strips.data())
+                    minimum = maximum = start;
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    minimum[i] = std::min(minimum[i], start[i]);
+                    maximum[i] = std::max(maximum[i], start[i]);
+                }
+            }
+            const float aligned = Length(direction);
+            const bool distant = strips.size() >= 3 && Length(Difference(maximum, minimum)) > LampRange && aligned > .9f * strips.size();
+            for (const auto& candidate : candidates)
+            {
+                if (distant && std::inner_product(direction.begin(), direction.end(), candidate.Axis.begin(), 0.f) > .85f * aligned)
+                    continue;
+                candidate.Add(output);
+            }
         }
         if (beam)
             return Gradient::Shaft;

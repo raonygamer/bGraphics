@@ -171,7 +171,7 @@ namespace graphics::rt
         Parameters parameters = {};
         auto& current = parameters.Current;
         current.Direction = sun.Direction;
-        current.Direction[3] = .012f * options.ShadowSoftness;
+        current.Direction[3] = .00465f * options.ShadowSoftness;
         current.Tint = sun.Tint;
         parameters.Ambient = sun.Ambient;
         parameters.Tables[2] = static_cast<std::uint32_t>(actors.Positions.size() * 3);

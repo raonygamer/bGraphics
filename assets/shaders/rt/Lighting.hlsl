@@ -41,7 +41,7 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
         {
             tint = source.colour.rgb * (strength / power);
             selected = axis;
-            limit = distance - (source.tubes.w > 0 ? .002 : .04);
+            limit = distance - emitterBias(source);
         }
     }
     if (total <= 0)
@@ -113,7 +113,7 @@ void changes(float3 start, float3 end, float reach, out bool dirty, out bool res
 }
 
 // Bound the receivers that may gain or lose an actor shadow, including indirect hits.
-bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
+bool moving(float3 start, float3 end, float reach, float4 low, float4 high, bool includeLocal = true)
 {
     if (low.w == 0)
         return false;
@@ -124,6 +124,8 @@ bool moving(float3 start, float3 end, float reach, float4 low, float4 high)
     const float3 near = min(entry, exit), far = max(entry, exit);
     if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
         return true;
+    if (!includeLocal)
+        return false;
     uint cursor = 0;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, a, b, source))
@@ -160,8 +162,9 @@ float3 incidentSky(float3 origin, float3 direction, float2 sample)
     return skyRadiance(ray);
 }
 
-float3 scattering(float3 start, float3 end, uint2 cell, float age)
+float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 distant)
 {
+    distant = 0;
     if (Air.x <= 0)
         return 0;
     const float3 delta = end - start;
@@ -172,15 +175,16 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
     // radiance integrates analytically. Only visibility requires ray queries.
     const float loss = 1 - exp(-Air.y * distance);
     const float scatter = loss * Air.x / max(Air.y, 1e-8);
-    const float shift = frac(dot(float2(cell), float2(.754877666, .569840296)) + age * .618033989);
+    // Keep the sequence stable at rest. Independent shifts for path length
+    // and sky angle prevent coherent diagonal bands over a long sight line.
+    const float shift = randomPair(cell ^ uint2(0x916b7da3u, 0xb1635d64u), uint(age)).x;
     float3 result = 0;
     if (any(Ambient.rgb > 0) && scatter > 0)
     {
         const uint samples = 1 + Trace.z;
         // Stratify neighbouring rays without repeating a fixed 2x2 pattern.
         // The camera can move before a cell has any temporal samples.
-        const float2 tile = float2(cell >> 1u);
-        const float2 scramble = frac(tile * float2(.754877666, .569840296) + tile.yx * float2(.41421356, .73205081));
+        const float2 scramble = randomPair(cell >> 1u, 0);
         const float2 rotation = (float2(cell & 1u) + scramble) * .5 + age * float2(.41421356, .73205081);
         for (uint k = 0; k < samples; ++k)
         {
@@ -202,6 +206,11 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
         }
         result += Tint.rgb * (3.14159265 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * scatter * exposure / count);
     }
+
+    // Only the sky integral uses stochastic visibility samples. Local
+    // sources must never inherit radiance from a previous camera ray.
+    distant = result;
+    result = 0;
 
     // Use the same source shape, angular distribution, attenuation and
     // radiance as direct light and GI. Clip integration to each light sphere.
@@ -267,7 +276,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age)
             const float3 p = start + direction * (moment / energy);
             const float3 toLight = source.position.xyz - p;
             const float range = length(toLight);
-            const float bias = source.tubes.w > 0 ? .002 : .04;
+            const float bias = emitterBias(source);
             if (range <= bias || visible(p, toLight / max(range, .001), max(.003, range - bias)))
                 result += source.colour.rgb * (energy * (b - a) * .25 * Air.x);
         }
@@ -290,7 +299,6 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     direct = 0;
     float3 gain = 0;
     blockerRange = 0;
-    const float fade = 1 - smoothstep(80, 140, depth);
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     if (traceDirect)
     {
@@ -318,10 +326,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         }
 #ifdef RESAMPLE
         if (!exact)
-            direct = resampled(cell, position, receiver, normal) * fade;
+            direct = resampled(cell, position, receiver, normal);
         else
 #endif
-            direct = nearby(receiver, normal) * fade;
+            direct = nearby(receiver, normal);
     }
     ageScale = 1;
     if (traceBounce)
@@ -335,7 +343,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         if (s_Share && depth <= 35)
             ageScale = distance <= asfloat(Options.z) ? -s_BounceScale : s_BounceScale;
     }
-    return min(gain, 4) * fade;
+    return min(gain, 4);
 }
 
 float4 reproject(float3 position, float3 ray, float depth, float3 normal, float trust, uint2 target, out bool stationary, out float4 guide)
@@ -352,7 +360,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #ifdef VOLUME
         if (guide.w <= 0 || abs(guide.w - depth) > .012 + depth * .007)
             return 0;
-        stationary = guide.x < .75 && guide.y < .001;
+        stationary = true;
 #else
         if (trust < .98 || dot(unpackNormal(guide.xy), normal) < .999 || !samePlane(ray, normal, depth, guide.w))
             return 0;
@@ -360,25 +368,54 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #endif
         return diffuseHistory(History.Load(int3(target, 0)));
     }
-#ifdef VOLUME
-    // A translating eye changes the whole integration segment. Reject it
-    // before loading any history when it has exceeded the origin tolerance.
-    const float3 travel = mul(float4(cameraPosition(), 1), OldView).xyz;
-    const float offset = length(travel);
-    if (offset > .001)
-        return 0;
-#endif
     const float3 old = mul(float4(position, 1), OldView).xyz;
     if (old.z <= 0)
         return 0;
+#ifdef VOLUME
+    // Reproject at the mean free path conditioned on scattering before
+    // the surface. At low optical depth the centroid tends to the midpoint.
+    const float3 eye = mul(float4(cameraPosition(), 1), OldView).xyz;
+    const float tau = Air.y * depth * length(ray);
+    const float fraction = tau < .1 ? .5 - tau / 12 : rcp(tau) - rcp(exp(min(tau, 80.)) - 1);
+    const float3 centre = lerp(eye, old, fraction);
+    const float footprint = 2 * Grid.z * centre.z / (Viewport.w * abs(OldLens.y));
+    const float travel = length(eye) / max(.001, footprint);
+    if (centre.z <= 0 || travel >= 3)
+        return 0;
+    const float2 ndc = centre.xy / centre.z * OldLens.xy + OldLens.zw;
+#else
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
+#endif
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
     if (any(screen < 0) || any(screen >= Viewport.zw))
         return 0;
     // Match the pixel centres used by samplePixel, including even strides.
     const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
     const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
-#ifndef VOLUME
+#ifdef VOLUME
+    // A new camera always retraces the current segment. Blend only the
+    // sky component where endpoints still agree, with short, continuous
+    // confidence through movement and immediate rejection at disocclusions.
+    const int2 corner = int2(floor(lattice));
+    float4 total = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 q = corner + int2(i & 1, i >> 1);
+        if (any(q < 0) || any(q >= int2(Grid.xy)))
+            continue;
+        const float4 prior = Previous.Load(int3(q, 0));
+        const float error = abs(prior.w - min(old.z, 100)) / (.025 + .06 * old.z);
+        if (prior.w <= 0 || error >= 1)
+            continue;
+        const float2 kernel = 1 - abs(lattice - q);
+        const float age = History.Load(int3(q, 0)).w;
+        total += kernel.x * kernel.y * (1 - error) * min(2., age) * float4(prior.rgb, 1);
+    }
+    if (total.w < .05)
+        return 0;
+    guide = float4(total.rgb / total.w, depth);
+    return float4(0, 0, 0, total.w * (1 - smoothstep(.5, 3, travel)));
+#else
     // Interpolate only diffuse history. A moving eye or projection jitter can
     // otherwise switch a surface between two independent sample sequences.
     if (Trace.y && any(abs(screen - samplePixel(cell)) >= .12))
@@ -414,29 +451,16 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
         guide.z = second / weight;
         return float4(total.rgb / weight, total.w);
     }
-#endif
     guide = Previous.Load(int3(cell, 0));
-    if (abs(guide.w - old.z) > .012 + old.z * .007)
+    if (abs(guide.w - old.z) > .012 + old.z * .007 || dot(unpackNormal(guide.xy), normal) < .94)
         return 0;
-#ifndef VOLUME
-    if (dot(unpackNormal(guide.xy), normal) < .94)
-        return 0;
-#endif
-#ifdef VOLUME
-    // The air lattice is at least four pixels apart. Bound total movement
-    // since the last integration so a slow pan cannot drag a shaft along.
-    const float drift = length(screen - samplePixel(cell));
-    guide.x += drift > .001 ? drift : 0;
-    guide.y += offset > .0001 ? offset : 0;
-    stationary = guide.x < .75 && guide.y < .001;
-#else
     stationary = all(abs(screen - samplePixel(cell)) < .12);
 #ifdef MIXED
     // The direct term is retained in place only for the same lattice cell.
     stationary = stationary && all(uint2(cell) == target);
 #endif
-#endif
     return diffuseHistory(History.Load(int3(cell, 0)));
+#endif
 }
 
 [numthreads(8, 8, 1)]
@@ -497,8 +521,13 @@ void main(uint3 id : SV_DispatchThreadID)
     if (reusable || (limit > 1 && old.w > 2))
         changes(start, position, reach, dirty, reset, bounceDirty);
     bool motion = false;
+#ifdef VOLUME
+    if (old.w > 0)
+        motion = moving(start, position, reach, Low, High, reusable) || moving(start, position, reach, LastLow, LastHigh, reusable);
+#else
     if (reusable || (stationary && limit > 1 && old.w >= Filter.y))
         motion = moving(start, position, reach, Low, High) || moving(start, position, reach, LastLow, LastHigh);
+#endif
     // Direct changes update immediately. Refresh the wider bounce footprint and
     // wind-driven visibility in coherent workgroups while their history converges.
     const uint phase = hash(id.x / 8 + (id.y / 8) * Grid.x);
@@ -529,10 +558,15 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef VOLUME
-    const float age = stationary && !dirty && !motion && !refresh ? min(old.w, limit - 1) : 0;
-    Guide[id.xy] = float4(0, 0, 0, depth);
-    const float3 integrated = scattering(start, position, id.xy, age);
-    Light[id.xy] = float4(lerp(integrated, old.rgb, age / (age + 1)), age + 1);
+    // Moving geometry can change sky visibility independently of the eye.
+    // Updating a local source only invalidates the deterministic integral.
+    const float age = !motion && !refresh ? min(old.w, limit - 1) : 0;
+    const float sequence = !Grid.w || stationary || !age ? floor(age) : float(Trace.w & 255u);
+    float3 distant;
+    const float3 local = scattering(start, position, id.xy, sequence, distant);
+    const float3 sky = lerp(distant, guide.rgb, age / (age + 1));
+    Guide[id.xy] = float4(sky, depth);
+    Light[id.xy] = float4(sky + local, age + 1);
 #else
     if (reset)
         old.w = min(old.w, 2);

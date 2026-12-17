@@ -44,12 +44,12 @@ float penumbra(int2 cell, float4 guide)
     const float depth = guide.w;
     const float3 normal = unpackNormal(guide.xy);
     // Predict depth on the receiving plane, including steeply sloping floors.
-    const float facing = dot(worldDirection(viewRay(samplePixel(cell))), normal);
+    const float3 ray = worldDirection(viewRay(samplePixel(cell)));
+    const float facing = dot(ray, normal);
     const float2 scale = 2 * float(Grid.z) / (Viewport.zw * ProjectionXY.xy);
     const float2 slope = scale * float2(dot(ViewToWorld[0].xyz, normal), -dot(ViewToWorld[1].xyz, normal));
     const float tolerance = rcp(.01 + depth * .004);
     float total = 0, count = 0;
-    float partial = 0;
     for (int y = -2; y <= 2; ++y)
         for (int x = -2; x <= 2; ++x)
         {
@@ -58,26 +58,33 @@ float penumbra(int2 cell, float4 guide)
             const float w = tap.x > 0 ? saturate(1 - abs(error) * tolerance) : 0;
             total += w * max(0, tap.y);
             count += tap.y > 0 ? w : 0;
-            partial += w * saturate(-tap.y);
         }
-    // Convolve the projected disk with the sampling footprint. Distant
-    // crate shadows can span less than one cell even at maximum softness.
-    // Keep a reconstruction footprint there and tighten it at contact.
-    const float gap = total / max(.0001, count);
-    const float projected = gap * Sun.w / max(.00001, depth * abs(scale.y));
-    // Fractional hits carry coverage instead of a distance. Losing the
-    // last solid tap along a wire must not collapse the filter to contact.
-    const float footprint = lerp(.75, 1.45, max(smoothstep(0, .38, gap), saturate(partial)));
-    const float radius = min(3., sqrt(projected * projected + footprint * footprint));
-
+    // A solar disk of angular radius a projects a radius gap * tan(a)
+    // perpendicular to the light. A screen cell subtends a much longer
+    // strip of a floor in the distance than a cell at the viewer's feet.
+    if (count == 0 || abs(facing) < .0001)
+        return hard;
+    const float radius = (total / count) * Sun.w;
+    float3 dx = depth * (scale.x * ViewToWorld[0].xyz - ray * (slope.x / facing));
+    float3 dy = depth * (-scale.y * ViewToWorld[1].xyz - ray * (slope.y / facing));
+    dx -= Sun.xyz * dot(Sun.xyz, dx);
+    dy -= Sun.xyz * dot(Sun.xyz, dy);
+    // M maps offsets squared into the light plane. Broaden the disk by
+    // the integration footprint of one cell, then invert r² M⁻¹ + s² I.
+    const float3 metric = float3(dot(dx, dx), dot(dx, dy), dot(dy, dy));
+    const float determinant = max(0, metric.x * metric.z - metric.y * metric.y);
+    const float rr = radius * radius;
+    const float ss = .55;
+    const float3 ellipse = (rr * metric + ss * determinant * float3(1, 0, 1)) /
+        max(1e-20, rr * rr + rr * ss * (metric.x + metric.z) + ss * ss * determinant);
     float shadow = 0, weight = 0;
-    const float inverse = rcp((radius + .5) * (radius + .5));
     for (int j = -3; j <= 3; ++j)
         for (int i = -3; i <= 3; ++i)
         {
             const float2 tap = s_Blockers[centre + j * 14 + i];
             const float error = (tap.x - depth) * facing + tap.x * dot(slope, float2(i, j));
-            const float disk = saturate(1 - (i * i + j * j) * inverse);
+            const float r2 = dot(float3(i * i, 2 * i * j, j * j), ellipse);
+            const float disk = saturate(2 - 2 * r2);
             const float w = tap.x > 0 ? disk * saturate(1 - abs(error) * tolerance) : 0;
             shadow += obscured(tap.y) * w;
             weight += w;

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <runner/nv2a/TextureFormat.hpp>
 
 namespace graphics::scene
@@ -208,8 +209,22 @@ namespace graphics::scene
             {
                 const auto stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
                 for (const auto& unit : recordedLevel->Units)
-                    if (unit && std::ranges::binary_search(unit->Emissive, stream))
-                        emitter = true;
+                {
+                    if (!unit)
+                        continue;
+                    emitter = std::ranges::binary_search(unit->Emissive, stream);
+                    if (!emitter && !unit->Panels.empty() && call.Vertices[0].size() >= sizeof(Fixture::Point))
+                    {
+                        // A wall panel can share its buffer and material with
+                        // ordinary tiles. The renderer starts at the lowest
+                        // vertex index of the current draw.
+                        Fixture::Point first;
+                        std::memcpy(first.data(), call.Vertices[0].data(), sizeof(first));
+                        emitter = std::ranges::binary_search(unit->Panels, Fixture::PanelKey{ stream, first });
+                    }
+                    if (emitter)
+                        break;
+                }
             }
             if (emitter)
                 reference = Transparent;

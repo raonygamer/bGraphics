@@ -59,6 +59,8 @@ namespace graphics::scene
                     Placements(header);
                 if (lighting)
                 {
+                    Fixture::AddPanels(mesh.Fixtures, panels, halos, mesh.Panels);
+                    std::ranges::sort(mesh.Panels);
                     Fixture::AddLamps(mesh.Fixtures, beams, housings);
                     Fixture::Aim(mesh.Fixtures, beams);
                     std::ranges::sort(mesh.Shafts);
@@ -139,7 +141,7 @@ namespace graphics::scene
                     count = std::max(count, Triangles(draw));
                 if (!Array(stream.As<Fixture::Vertex>(), count, glows, 65536))
                     return;
-                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &beams, constants.Colour[3], sheet);
+                const auto gradient = Fixture::Extract(glows, triangles, colour, model, target, model ? nullptr : &beams, constants.Colour[3], sheet, model ? nullptr : &halos);
                 if (glow && !triangles.empty() && constants.Colour[3] > 0)
                     *glow = colour;
                 const auto physical = stream.GetAddress() & 0x0fffffff;
@@ -196,9 +198,9 @@ namespace graphics::scene
                     const std::string_view name(texture.Name.data(), std::ranges::find(texture.Name, '\0') - texture.Name.begin());
                     const bool tubes = name == "WhiteLight" || (name == "LobbyStripLight" && fitting.Glow != Fixture::Point{});
                     const bool projector = name == "JL_Bnk_Light" && part.Frame == 255;
-                    // Untextured disks in wall lights share the joint of the
-                    // additive cone. Without a matched cone they supply no light.
-                    const bool lens = material.Class == 0 && (name == "Bulb" || (!material.Texture && fitting.Glow != Fixture::Point{}));
+                    // Some projector heads share their texture with the pole.
+                    // Only a fitted face matching a cone can replace its origin.
+                    const bool lens = material.Class == 0 && !tubes && !projector && (name == "Bulb" || fitting.Glow != Fixture::Point{});
                     if ((!tubes && !projector && !lens) || !Array(stream.Draws, stream.Count, draws))
                         continue;
                     const auto base = GPointer<std::byte>((stream.Physical & 0x0fffffff) | (address.GetAddress() & 0xf0000000));
@@ -398,7 +400,8 @@ namespace graphics::scene
                     return;
                 if (material.Layered())
                     mesh.LayeredStreams.push_back(batch.Physical & 0x0fffffffu);
-                if (!surfaces && !housing)
+                const bool panelsPossible = lighting && material.Class == 0 && !cutout && batch.Stride == 24;
+                if (!surfaces && !housing && !panelsPossible)
                     return;
                 triangles.clear();
                 std::uint32_t vertices = 0;
@@ -427,8 +430,10 @@ namespace graphics::scene
                     else if ((material.Class == 0 || material.Class == 2) && batch.Stride == 24)
                         uv = 16;
                 }
-                if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + (uv ? uv + 8 : 12), bytes, 65536 * 256))
+                if (!vertices || base + vertices > MaxVertices || !Array(batch.Vertices(location), (vertices - 1) * batch.Stride + (panelsPossible ? 24 : (uv ? uv + 8 : 12)), bytes, 65536 * 256))
                     return;
+                if (panelsPossible)
+                    Fixture::FindPanels(bytes, triangles, batch.Physical & 0x0fffffffu, panels);
                 if (housing && housings.size() + vertices <= MaxVertices)
                 {
                     // Other materials may use the same stream. Only keep vertices referenced by the fittings.
@@ -608,6 +613,8 @@ namespace graphics::scene
             bool lighting;                                            ///< Extract per-unit fixture metadata.
             bool placed;                                              ///< Extract alpha-tested model parts for instancing.
             std::unordered_map<std::uint32_t, std::uint32_t> planes;  ///< Opacity plane offsets by relocated texture.
+            std::vector<Fixture::Panel> panels;                       ///< Unlit panels with measured geometry.
+            std::vector<Fixture> halos;                               ///< Compact gradients in the zone.
             std::vector<Fixture> beams;                               ///< Temporary evidence used to recover emitter axes.
             std::vector<Fixture::Point> housings;                     ///< Static lamp vertices used only during extraction.
             std::vector<Fixture::Vertex> glows;                       ///< Gradient stream scratch space.

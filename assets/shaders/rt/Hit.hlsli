@@ -168,10 +168,24 @@ float diskVisibility(float3 origin, float3 centre, float3 x, float3 y, uint2 hit
     return sampled;
 }
 
-float transmission(float3 origin, float3 normal, float3 direction, float distance, float radius, float3 axis)
+// For a centre sample the visible endpoint of a bulb is on the near
+// side of its shell. Resolve the much smaller gaps at a measured lens.
+float emitterBias(Emitter source)
 {
+    if (source.tubes.w > 0)
+        return .002;
+    if (source.radius <= 0)
+        return .04;
+    return source.cone.w <= -1 ? source.radius + .002 : .002;
+}
+
+float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source)
+{
+    const float radius = source.radius;
     if (radius <= 0)
-        return visible(origin, direction, max(.003, distance - .04)) ? 1 : 0;
+        return visible(origin, direction, max(.003, distance - emitterBias(source))) ? 1 : 0;
+    const bool sphere = source.cone.w <= -1;
+    const float3 axis = sphere ? direction : source.cone.xyz;
     // Spheres present a circular silhouette to each receiver. A flat
     // aperture stays in its mounting plane, even at grazing angles.
     const float3 tangent = normalize(cross(axis, abs(axis.y) < .98 ? float3(0,1,0) : float3(1,0,0)));
@@ -193,7 +207,15 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
             if (dot(normal, ray) <= 0)
                 continue;
             uint2 hit;
-            const float gap = intersectLight(origin, ray, max(.003, lengthToSample - .04), 0, 0, true, hit);
+            float endpoint = lengthToSample;
+            if (sphere)
+            {
+                // First intersection with the luminous shell. Work in
+                // the small offset from the centre to avoid cancellation.
+                const float3 offset = cross(shift, ray);
+                endpoint = dot(centre, ray) - sqrt(max(0, radius * radius - dot(offset, offset)));
+            }
+            const float gap = intersectLight(origin, ray, max(.003, endpoint - .002), 0, 0, true, hit);
             if (gap == 0)
                 open |= 1u << (2 * i + side);
             else if (gap > furthest)
@@ -236,8 +258,7 @@ float3 local(float3 origin, float3 normal, Emitter source)
         return 0;
     if (source.tubes.w > 0)
         return source.colour.rgb * (weight * tubes(origin, source));
-    const float3 axis = source.cone.w <= -1 ? direction : source.cone.xyz;
-    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source.radius, axis));
+    return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source));
 }
 
 float3 nearby(float3 origin, float3 normal)

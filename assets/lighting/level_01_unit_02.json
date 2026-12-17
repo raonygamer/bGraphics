@@ -4,16 +4,16 @@
   "unit": 2,
   "sky": {
     "ambient": [
-      0.1434,
-      0.1458,
-      0.14664
+      0.048,
+      0.05,
+      0.06
     ],
     "colour": [
-      0.90071957,
-      0.96975796,
-      1.0
+      0.61,
+      0.81,
+      1
     ],
-    "strength": 0.1291745,
+    "strength": 0.127,
     "moon": true,
     "angles": [
       138,
@@ -22,14 +22,14 @@
   },
   "medium": {
     "density": 1,
-    "scattering": 0.003,
-    "absorption": 0.009,
-    "anisotropy": 0.25
+    "scattering": 0.005,
+    "absorption": 0.005,
+    "anisotropy": 0.24
   },
   "bloom": {
-    "strength": 0,
-    "threshold": 0.75,
-    "radius": 1
+    "strength": 0.22,
+    "threshold": 0.63,
+    "radius": 1.4
   },
   "lights": null
 }

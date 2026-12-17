@@ -553,5 +553,84 @@ int main()
         if (std::abs(stripLight.Position[1] - 3.97f) > .0001f || stripLight.Axis[1] != -1 || stripLight.Tube[2] != -.85f)
             return 71;
     }
+    {
+        // Two mirrored panels in one strip. The extra degenerate index in
+        // the tunnel switches the shared edge of the final triangle pair.
+        struct Panel
+        {
+            Fixture::Point Position;
+            std::uint32_t Tint = 0xffffffff;
+            std::array<float, 2> UV = {};
+        };
+
+        Panel wall[] = {
+            { { 0, -.13f, .25f } }, { { 0, -.13f, -.25f } }, { { 0, .13f, .25f } }, { { 0, .13f, -.25f } }, { { 8, -.13f, .25f } }, { { 8, -.13f, -.25f } }, { { 8, .13f, .25f } }, { { 8, .13f, -.25f } }
+        };
+        const std::uint32_t pair[] = { 0, 1, 2, 2, 1, 3, 5, 4, 6, 5, 6, 7 };
+        const Fixture halos[] = { { { -.02f, -.03f, 0 }, { .69f, .88f, .9f } }, { { 7.93f, -.03f, 0 }, { .69f, .88f, .9f } }, { { 4, 0, 0 }, { 1, 0, 0 } } };
+        std::vector<Fixture> detected;
+        std::vector<Fixture::Panel> panels;
+        std::vector<Fixture::PanelKey> emitting;
+        Fixture::FindPanels(std::as_bytes(std::span(wall)), pair, 1, panels);
+        Fixture::AddPanels(detected, panels, {}, emitting);
+        if (panels.size() != 2 || !detected.empty())
+            return 75;
+        Fixture::AddPanels(detected, panels, halos, emitting);
+        if (emitting.size() != 2 || emitting[0].second != wall[0].Position || emitting[1].second != wall[4].Position)
+            return 80;
+        if (detected.size() != 2 || detected[0].Axis[0] < .999f || detected[1].Axis[0] > -.999f || detected[0].Position[0] <= 0 || detected[1].Position[0] >= 8 ||
+            detected[0].Colour != halos[0].Colour || std::abs(detected[1].Aperture - .2034f) > .001f)
+            return 76;
+        panels.clear();
+        wall[0].UV[1] = .5f;
+        wall[5].Tint = 0xff505050u;
+        Fixture::FindPanels(std::as_bytes(std::span(wall)), pair, 1, panels);
+        Fixture::FindPanels(std::as_bytes(std::span(wall).first(2)), pair, 1, panels);
+        if (!panels.empty())
+            return 77;
+
+        // The lantern cover is a bright, textured shell. Match the halo
+        // against its bounds, independently of the projected aperture.
+        Panel lamp[] = { { { 0, .1f, 0 } }, { { 0, -.1f, 0 } }, { { .06f, 0, 0 } }, { { 0, 0, .06f } }, { { -.06f, 0, 0 } }, { { 0, 0, -.06f } } };
+        lamp[2].UV[0] = .2f;
+        const std::uint32_t shell[] = { 0, 3, 2, 0, 4, 3, 0, 5, 4, 0, 2, 5, 1, 2, 3, 1, 3, 4, 1, 4, 5, 1, 5, 2 };
+        Fixture::FindPanels(std::as_bytes(std::span(lamp)), shell, 2, panels);
+        if (panels.size() != 1 || panels[0].Lens.Axis != Fixture::Point{} || std::abs(panels[0].Lens.Aperture - .05416f) > .0001f)
+            return 81;
+        lamp[0].Tint = 0xffa0a0a0u;
+        Fixture::FindPanels(std::as_bytes(std::span(lamp)), shell, 3, panels);
+        if (panels.size() != 1)
+            return 82;
+        panels[0].Lens.Position[0] += .02f;
+        const Fixture offset[] = { { { -.05f, 0, 0 }, { .6f, .7f, .9f } } };
+        detected.clear();
+        Fixture::AddPanels(detected, panels, offset, emitting);
+        if (detected.size() != 1 || detected.front().Colour != offset[0].Colour)
+            return 83;
+    }
+    {
+        // A few short streaks in Treneska's moonlight batch have caps as
+        // small as a projector. Their neighbours establish a distant source.
+        std::vector<Fixture::Vertex> vertices;
+        std::vector<std::uint32_t> list;
+        for (unsigned i = 0; i < 5; ++i)
+        {
+            const auto base = unsigned(vertices.size());
+            const float x = 7.f * i, r = i == 0 || i == 4 ? .1f : 1.f;
+            vertices.push_back({ { x - r, 5, 0 }, 1, 0xffffff, {} });
+            vertices.push_back({ { x + r, 5, 0 }, 1, 0xffffff, {} });
+            vertices.push_back({ { x - 1, 0, 0 }, 1, 0, {} });
+            vertices.push_back({ { x + 1, 0, 0 }, 1, 0, {} });
+            for (const auto index : beam)
+                list.push_back(base + index);
+        }
+        std::vector<Fixture> lamps, daylight;
+        if (Fixture::Extract(vertices, list, { .88f, 1, 1 }, false, lamps, &daylight, .3f) != Gradient::Shaft || !lamps.empty() || daylight.size() != 3)
+            return 78;
+        // The same narrow cone on a placed searchlight has a local origin.
+        Fixture::Extract(vertices, std::span(list).first(6), { 1, 1, 1 }, true, lamps);
+        if (lamps.size() != 1 || lamps[0].Axis[1] != -1)
+            return 79;
+    }
     return 0;
 }

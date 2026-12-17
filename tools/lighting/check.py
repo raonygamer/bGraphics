@@ -1,6 +1,7 @@
 """Compare spatial lighting probes and movement captures from matched campaign cameras."""
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass
 import json
 import math
@@ -13,6 +14,7 @@ from catalog import LEVELS
 SCENES = Path(__file__).with_name("scenes")
 MODES = {"original": 0, "rt": 0, "geometry": 1, "occlusion": 3, "reflections": 4,
          "raw": 10, "shadows": 11, "local": 12, "indirect": 13, "air": 14, "sun": 15}
+SHADOW_MEASURES = ("stripe-contrast", "edge-width")
 
 
 def require(condition, reason):
@@ -29,11 +31,13 @@ class Image:
     height: int
     pixels: bytes
 
-    def region(self, rect):
+    def region(self, rect, colour=False):
         """Read only the world region of interest, excluding the UI and foreground model."""
         left, top, right, bottom = [round(v * n / 100) for v, n in zip(rect, (self.width, self.height) * 2)]
         require(0 <= left < right <= self.width and 0 <= top < bottom <= self.height, f"bad rectangle {rect}")
         rgb = b"".join(self.pixels[3*(y*self.width+left):3*(y*self.width+right)] for y in range(top, bottom))
+        if colour:
+            return [b - r for r, b in zip(rgb[::3], rgb[2::3])]
         return [(54*r + 183*g + 19*b) >> 8 for r, g, b in zip(rgb[::3], rgb[1::3], rgb[2::3])]
 
 
@@ -80,6 +84,49 @@ def reading(samples, metric):
     return sorted(samples)[int(int(metric[1:]) * len(samples) / 100)]
 
 
+def grating(image, raw, rect):
+    """Measure alternating shadows and edge coverage on the same receiving plane."""
+    require((raw.width, raw.height) == (image.width, image.height) and image.width >= 1280,
+            "use matching full-size shadow views")
+    left, _, right, _ = [round(v * n / 100) for v, n in zip(rect, (raw.width, raw.height) * 2)]
+    width = right-left
+    base, resolved = raw.region(rect), image.region(rect)
+    contrasts, weights = [], []
+    minimum = max(2, round(3 * image.width / 1920))
+    for x in range(width):
+        line = [v >= 128 for v in base[x::width]]
+        filtered = resolved[x::width]
+        crossings = [i for i in range(1, len(line)) if line[i-1] != line[i]]
+        # Discard the partial runs at the crop boundaries, then pair every
+        # complete lit interval with the dark bar immediately next to it.
+        for a, b, c in zip(crossings, crossings[1:], crossings[2:]):
+            if min(b-a, c-b) < minimum:
+                continue
+            first, second = filtered[a:b], filtered[b:c]
+            lit, dark = (first, second) if line[a] else (second, first)
+            contrasts.append(max(lit)-min(dark))
+            # A half-covered pixel contributes one, a fully lit or fully
+            # shaded pixel contributes zero. Split shared runs at midpoints.
+            middle = filtered[(a+b)//2:(b+c)//2]
+            weights.append(sum(4*v*(255-v) for v in middle) / (255*255))
+    require(len(contrasts) >= max(8, width//2), "missing shadow bars in raw view")
+    return {"stripe-contrast": median(contrasts), "edge-width": median(weights)}
+
+
+def measure(image, reference, rect, metric):
+    """Check both the spatial result and the colour of the illumination."""
+    if metric in SHADOW_MEASURES:
+        return grating(image, reference, rect)[metric]
+    if metric == "blue-red":
+        return fmean(image.region(rect, colour=True))
+    samples = image.region(rect)
+    if metric == "ratio":
+        baseline = fmean(reference.region(rect))
+        require(baseline >= 2, "reference too dark for comparison")
+        return fmean(samples) / baseline
+    return reading(samples, metric)
+
+
 def motion(sequence, rect):
     """Check a continuous camera pass for freezes, dropped illumination and one-frame flashes."""
     previous = None
@@ -116,7 +163,11 @@ def check_scene(root, level, unit, scene):
         with source.with_suffix(".ppm").open("rb") as stream:
             images[channel], = frames(stream)
     for channel, rect, metric, low, high in scene["probes"]:
-        value = reading(images[channel].region(rect), metric)
+        compare = "original"
+        if metric in SHADOW_MEASURES:
+            require(channel == "shadows" and "raw" in images, "grating requires raw and filtered shadows")
+            compare = "raw"
+        value = measure(images[channel], images[compare], rect, metric)
         if not low <= value <= high:
             errors.append(f"{channel} {rect} {metric} {value:.2f} outside [{low}, {high}]")
     for channel, rect in scene.get("motion", {}).items():
@@ -127,6 +178,34 @@ def check_scene(root, level, unit, scene):
             except ValueError as error:
                 errors.append(f"{channel} {error}")
     return errors
+
+
+def fixtures(document, level, unit):
+    """Count physical sources in a resolved game profile, including breakable fittings."""
+    require(document["version"] == 1 and document["level"] == level and document["unit"] == unit,
+            "wrong fixture list")
+    lights = document["lights"]
+    require(isinstance(lights, list), "unresolved fixture list")
+    summary = Counter()
+    for light in lights:
+        axis = math.hypot(*light["direction"])
+        require(axis == 0 or abs(axis-1) < .001, "invalid source direction")
+        require(light["enabled"] and light["strength"] > 0 and max(light["colour"]) > 0, "dead source")
+        if light["spacing"]:
+            require(axis and math.hypot(*light["tube"]) > 0, "missing tube orientation")
+            kind = "pair"
+        elif light["source_radius"] > 0:
+            kind = "disk" if axis else "sphere"
+        else:
+            kind = "cone" if axis else "point"
+        summary[kind] += 1
+        if "object" in light:
+            require(int(light["object"], 16) > 0, "empty object key")
+            summary["linked"] += 1
+        if "parts" in light:
+            require("object" in light and int(light["parts"], 16) > 0, "missing object or part")
+            summary["masked"] += 1
+    return dict(summary)
 
 
 def main():
@@ -147,6 +226,16 @@ def main():
                 f"wrong mission identifier in {path}")
         names = [s["name"] for s in data["scenes"]]
         require(names and len(names) == len(set(names)), f"empty or duplicate camera list in {path}")
+        if "fixtures" in data:
+            count += 1
+            try:
+                saved = args.captures / path.stem / "lights.json"
+                actual = fixtures(json.loads(saved.read_text()), level, unit)
+                require(actual == data["fixtures"], f"got {actual}, expected {data['fixtures']}")
+                print(path.stem, "fixtures PASS")
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                failures += 1
+                print(path.stem, "fixtures", error)
         for scene in data["scenes"]:
             count += 1
             try:
@@ -155,7 +244,7 @@ def main():
                 errors = [str(error)]
             failures += bool(errors)
             print(path.stem, scene["name"], " | ".join(errors) or "PASS")
-    print(f"{count - failures}/{count} camera checks passed")
+    print(f"{count - failures}/{count} lighting checks passed")
     return int(failures > 0 or count == 0)
 
 

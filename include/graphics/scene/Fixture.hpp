@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace graphics::scene
@@ -48,8 +49,27 @@ namespace graphics::scene
 
         /// Measure the luminous aperture and its outward axis from the oriented surface.
         /// @param faces Expanded triangle list in model space, excluding the housing.
-        /// @return Whether the mesh has a finite, open emitting side.
-        bool FitLens(std::span<const Point> faces);
+        /// @param shell Allow a compact luminous shell confirmed by its material and surrounding volume.
+        /// @return Whether the mesh has a finite emitting surface.
+        bool FitLens(std::span<const Point> faces, bool shell = false);
+
+        struct Panel;
+        /// Physical stream and first vertex of a panel within a shared draw stream.
+        using PanelKey = std::pair<std::uint32_t, Point>;
+
+        /// Measure flat and curved luminous covers in otherwise textured streams.
+        /// @param vertices Class 0 position/colour/UV stream.
+        /// @param triangles Triangle list in draw order, with strip parity applied.
+        /// @param stream Physical address of the batch.
+        /// @param panels Candidate emitting panels. A matching halo is required.
+        static void FindPanels(std::span<const std::byte> vertices, std::span<const std::uint32_t> triangles, std::uint32_t stream, std::vector<Panel>& panels);
+
+        /// Match luminous wall panels to compact gradients in the zone. Neither is evidence of a source alone.
+        /// @param lights Unit's inferred emitters.
+        /// @param panels Candidate apertures fitted to the actual geometry.
+        /// @param halos Compact volumes without an axis of their own.
+        /// @param emitting Stream keys of confirmed lenses, for the material pass.
+        static void AddPanels(std::vector<Fixture>& lights, std::span<const Panel> panels, std::span<const Fixture> halos, std::vector<PanelKey>& emitting);
 
         /// Match an aperture to the glow components belonging to the same fitting.
         /// @param lights Inferred sources in the coordinate system of this lens.
@@ -104,8 +124,17 @@ namespace graphics::scene
         /// @param sheets Destination for atmospheric strips with no local light source.
         /// @param opacity Authored gradient strength of a strip.
         /// @param sheet Whether the material explicitly tags this as airborne.
+        /// @param halos Optional compact gradients for matching to static emitting panels.
         /// @return Which lighting pass can replace this stream.
-        static Gradient Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1, bool sheet = false);
+        static Gradient Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets = nullptr, float opacity = 1, bool sheet = false, std::vector<Fixture>* halos = nullptr);
+    };
+
+    /// Geometry of a candidate panel, retained only during extraction.
+    struct Fixture::Panel
+    {
+        Fixture Lens; ///< Measured opening in the housing.
+        PanelKey Key; ///< Distinguishes adjacent ranges in a shared stream.
+        Point Centre; ///< Cover centre before shifting the aperture to its front plane.
     };
 
     static_assert(sizeof(Fixture::Vertex) == 28 && offsetof(Fixture::Vertex, Colour) == 16);

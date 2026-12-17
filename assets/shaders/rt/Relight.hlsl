@@ -39,6 +39,8 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
 #ifndef VOLUME
     float shadowWeight = 0;
     float incident = 0;
+    float incidentWeight = 0;
+    float wideIncident = 0;
 #endif
     [unroll]
     for (int i = 0; i < 9; ++i)
@@ -75,18 +77,26 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         // Occlusion of the sun is independent of the receiver's orientation.
         // A narrow rail can have just one match on the lighting lattice.
         const float d = (depth - z) / (.01 + .007 * z);
-        const float shadow = depth > 0 ? max(w, kernel.x * kernel.y / (1 + d * d)) : 0;
+        // The solar disk already covers a finite area on the receiver.
+        // Interpolate coverage without widening it by another whole cell.
+        const float2 tent = saturate(1 - abs(f - offset));
+        const float area = tent.x * tent.y;
+        const float sunlight = depth > 0 ? area * support * support : 0;
+        const float shadow = depth > 0 ? max(sunlight, area / (1 + d * d)) : 0;
         // With filtering off the raw range is zero for a clear ray.
         const float rangeToBlocker = Trace.y ? sample.w : guide.z;
         const float blocked = Sun.w > 0 ? sample.w : (rangeToBlocker > 0 ? 1 : -rangeToBlocker);
-        const float loss = Trace.x ? blocked * Tint.w * (1 - smoothstep(80, 140, depth)) : 0;
+        const float loss = Trace.x ? blocked * Tint.w : 0;
         sum.w += shadow * (Options.x == s_Shadows ? 1 - blocked : 1 - .68 * loss);
         shadowWeight += shadow;
         // Unlit albedo receives the visible fraction of direct sunlight.
         if ((albedo || Options.x == s_Sunlight) && Trace.x)
         {
             const float sun = Tint.w - loss;
-            incident += w * sun * saturate(dot(normal, Sun.xyz));
+            const float irradiance = sun * saturate(dot(normal, Sun.xyz));
+            incident += sunlight * irradiance;
+            wideIncident += w * irradiance;
+            incidentWeight += sunlight;
         }
 #endif
         weight += w;
@@ -110,17 +120,23 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         return float4(visibility.xxx, 1);
     if (Options.x == s_Local || Options.x == s_Indirect)
         return float4(lighting, 1);
+    // At a silhouette only the outer kernel can reach a valid tap on
+    // the receiving plane. Fill missing support there without widening
+    // the filter on continuous surfaces.
+    const float minimum = grass ? .055 : .375;
+    const float fill = saturate((minimum - incidentWeight) / max(weight, 1e-8));
+    const float irradiance = (incident + fill * wideIncident) / max(minimum, incidentWeight + fill * weight);
     if (Options.x == s_Sunlight)
-        return float4(Tint.rgb * (incident / max(weight, .375)), 1);
+        return float4(Tint.rgb * irradiance, 1);
     // Unmodified game draws already carry their own ambient and direct
     // shading. Only the replacement materials expose the original albedo.
     if (!albedo)
         return diffuseGain(visibility * visibility + lighting);
     // Each side of a two-sided blade scatters half the intercepted flux.
-    const float sun = grass ? .5 * incident / max(weight, .055) : incident / max(weight, .375);
+    const float sun = grass ? .5 * irradiance : irradiance;
     // A cosine-weighted bounce already includes diffuse skylight. Use the
-    // sky integral as a fallback outside the range and support of that trace.
-    const float coverage = Trace.y ? saturate(weight / .375) * (1 - smoothstep(80, 140, z)) : 0;
+    // sky integral only for missing samples. Air extinction is applied separately.
+    const float coverage = Trace.y ? saturate(weight / .375) : 0;
     return diffuseGain(Ambient.rgb * (1 - coverage) + lighting + Tint.rgb * sun);
 #endif
 }

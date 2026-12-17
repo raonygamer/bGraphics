@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check import Image, check_scene, frames, motion
+from check import Image, check_scene, fixtures, frames, grating, measure, motion
 
 
 def flat(value):
@@ -24,6 +24,50 @@ class LightingChecks(unittest.TestCase):
         self.assertEqual(list(frames(io.BytesIO(2 * data))), [flat(10), flat(10)])
         with self.assertRaisesRegex(ValueError, "truncated"):
             list(frames(io.BytesIO(data + data[:-1])))
+
+    def test_grating(self):
+        """Binary edges, a soft edge and a lost shadow must give different scores."""
+        def bands(tones):
+            rows = b"".join(bytes([v]) * (3*1280) for v in tones)
+            return Image(1280, 720, rows * (720//len(tones)))
+
+        raw = bands([0, 0, 0, 255, 255, 255])
+        soft = bands([40, 0, 40, 215, 255, 215])
+        crop = [40, 44, 43, 53]
+        self.assertEqual(grating(raw, raw, crop)["edge-width"], 0)
+        self.assertGreater(grating(soft, raw, crop)["edge-width"], 1)
+        self.assertEqual(grating(soft, raw, crop)["stripe-contrast"], 255)
+        self.assertEqual(grating(bands([128]), raw, crop)["stripe-contrast"], 0)
+        with self.assertRaisesRegex(ValueError, "missing shadow bars"):
+            grating(soft, bands([128]), crop)
+
+    def test_fixtures(self):
+        """A removed housing link or a disk classified as a point changes the inventory."""
+        light = dict(direction=[0, -1, 0], source_radius=.08, enabled=True, strength=2,
+                     spacing=0, colour=[.6, .8, 1], object="ca70", parts="02")
+        document = dict(version=1, level=1, unit=1, lights=[light])
+        self.assertEqual(fixtures(document, 1, 1), dict(disk=1, linked=1, masked=1))
+        del light["object"]
+        with self.assertRaisesRegex(ValueError, "missing object"):
+            fixtures(document, 1, 1)
+        del light["parts"]
+        light.update(direction=[0, 0, 0], source_radius=0)
+        self.assertEqual(fixtures(document, 1, 1), dict(point=1))
+        light.update(enabled=False)
+        with self.assertRaisesRegex(ValueError, "dead source"):
+            fixtures(document, 1, 1)
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            fixtures(dict(document, lights=None), 1, 1)
+
+    def test_moonlight(self):
+        """Equally bright grey and cool lighting should have different chroma."""
+        rect = [0, 0, 100, 100]
+        moon = Image(64, 36, bytes([15, 24, 48]) * (64*36))
+        self.assertEqual(measure(moon, flat(23), rect, "blue-red"), 33)
+        self.assertEqual(measure(flat(23), flat(23), rect, "blue-red"), 0)
+        self.assertEqual(measure(flat(46), flat(23), rect, "ratio"), 2)
+        with self.assertRaisesRegex(ValueError, "reference too dark"):
+            measure(flat(46), flat(1), rect, "ratio")
 
     def test_motion(self):
         """Stationary input, a blackout and a one-frame exposure spike must all fail."""
