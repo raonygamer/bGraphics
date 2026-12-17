@@ -602,7 +602,10 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
         if (weight < .05)
             return 0;
         guide.z = second / weight;
-        return float4(total.rgb / weight, total.w);
+        // The accepted taps lie on this receiver's plane. Their history is
+        // as converged as their mean age. Scaling the age by the accepted
+        // weight would shorten history on foliage every frame in motion.
+        return float4(total.rgb / weight, total.w / weight);
     }
     guide = Previous.Load(int3(cell, 0));
     if (abs(guide.w - old.z) > .012 + old.z * .007 || dot(unpackNormal(guide.xy), normal) < .94)
