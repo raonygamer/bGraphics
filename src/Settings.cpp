@@ -93,7 +93,7 @@ namespace graphics
                 Row::Choice("rt_debug_view", label("bgraphics/debug_view", "DEBUG VIEW"), { "OFF", "GEOMETRY", "ALIGNMENT", "OCCLUSION", "REFLECTIONS", "AO TRAVERSAL", "AO ALPHA TESTS", "AO CACHE HIT", "AO REJECTION", "AO RAYS", "RAW SHADOWS", "SHADOWS", "LOCAL LIGHTS", "INDIRECT LIGHT", "SCATTERING", "SUNLIGHT" }),
                 Row::Choice("rt_occlusion_strength", label("bgraphics/occlusion_strength", "STRENGTH"), { "25%", "50%", "75%", "100%", "125%", "150%" }, 3),
                 Row::Choice("rt_occlusion_radius", label("bgraphics/occlusion_radius", "RADIUS"), { "0.5 M", "1 M", "1.5 M", "2 M", "3 M" }, 2),
-                Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 2),
+                Row::Choice("rt_trace_mode", label("bgraphics/trace_mode", "TRACING"), { "LEVEL", "FULL", "CACHED" }, 1),
                 Row::Toggle("rt_model_lods", label("bgraphics/rt_model_lods", "MODEL LODS")),
                 Row::Toggle("rt_original_lighting", label("bgraphics/rt_original_lighting", "ORIGINAL LIGHTING")),
                 Row::Range("rt_baked_shading", label("bgraphics/rt_baked_shading", "BAKED LIGHT REDUCTION"), 60, 0, 100, 10, "%"),
