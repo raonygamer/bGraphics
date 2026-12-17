@@ -145,7 +145,24 @@ To check the stairwell, use unit 7 at (−417, −2.175, −9) and pan from head
 
 On an RX 7600, alternating the two scattering shaders across 358 frames with Full tracing gave median GPU timestamps of 0.519 ms before and 0.515 ms after. The test used a 30 FPS cap and shared the GPU with another game instance. The difference is within run-to-run noise. The deployed shader still uses at most three visibility rays per beam, with no additional buffers or history.
 
-The twin tube fixture has the opposite problem. Its gradient starts below the grille. For this model the reader uses the luminous mesh to locate both tubes above the crossbars. The surface pass takes one fixed visibility sample per tube. Four samples added GPU time throughout the cellblock, including areas with several overlapping fixtures.
+The twin tube fixture has the opposite problem. Its gradient starts below the grille. For this model the reader uses the luminous mesh to locate both tubes above the crossbars. As the unit loads, `Cover::Fit` measures each enclosed pair's housing from the static zone triangles beside it: the rim of the opening, and the louvre bars when there are any. The bars of every strip in the campaign lie in one plane parallel to the tubes, so from any receiver they hide the same share of each tube, about a tenth. Their shadow is a constant factor, not a pattern. Sampling them with a few rays turns that constant into bands and moving cuts. The rim clips the visible span at the ends of the fitting. Across the tubes it covers part of the diameter, which gives a continuous penumbra without rays. A saved light profile takes the cover of the fitting at the same position.
+
+The surface pass integrates each visible span in closed form, including the receiver's cosine. It takes one visibility ray per tube, two per fixture, as before. The ray ends at the rim, since the opening already accounts for everything behind it, and other casters still interrupt it. Lining surfaces inside the housing take the integral without a ray, since only the sockets separate them from the tubes. GI selects one point on one tube in proportion to its share, and the air pass integrates both spans at each step with one visibility ray. Pairs without a measured housing keep their beam lobe. Four samples per tube added GPU time throughout the cellblock, including areas with several overlapping fixtures, and still showed bands.
+
+The measured opening spreads the light up to about 80 degrees from the fixture axis, where the former lobe ended near 34 degrees. More receivers, bounce hits, reflection hits and air samples are lit, and each of them traces its usual rays. The table gives GPU Timing medians in Tivliz unit 5 on an RX 7600 under Linux, at native 1920×1080 with Ultra, Full tracing, all RT effects and no MSAA. Each view was held still for 1.8 seconds, then panned for 2.7 seconds. Each cell is the mean of two alternating runs. Repeated runs of the same build agreed within 0.8%, apart from one 2.0% outlier. Only the surface lighting, scattering and reflection passes changed. The remaining passes changed by 0.02 ms or less. The reflection resolve gained about 0.05 to 0.1 ms in three views and lost 0.02 ms in the other.
+
+| View | Traced passes 0.26.19 | 0.26.21 | Change | Surface lighting | Scattering | Reflection rays |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| P0 still | 12.42 ms | 13.82 ms | +11.3% | +0.33 ms | +0.64 ms | +0.35 ms |
+| P0 pan | 13.00 ms | 14.37 ms | +10.5% | +0.32 ms | +0.66 ms | +0.30 ms |
+| P2 still | 9.50 ms | 10.04 ms | +5.7% | +0.28 ms | +0.22 ms | +0.04 ms |
+| P2 pan | 9.59 ms | 10.19 ms | +6.3% | +0.28 ms | +0.19 ms | +0.06 ms |
+| P4 still | 11.41 ms | 12.26 ms | +7.4% | +0.35 ms | +0.26 ms | +0.17 ms |
+| P4 pan | 11.58 ms | 12.45 ms | +7.5% | +0.34 ms | +0.28 ms | +0.19 ms |
+| P7 still | 16.74 ms | 18.07 ms | +7.9% | +0.49 ms | +0.58 ms | +0.15 ms |
+| P7 pan | 16.72 ms | 18.17 ms | +8.7% | +0.48 ms | +0.62 ms | +0.19 ms |
+
+Replacing the tube integral at each air step with a point term recovered only 0.05 to 0.16 ms of the scattering increase. The remainder comes from the additional lit air and the visibility ray each lit sample traces.
 
 ### Diffuse lighting cost
 

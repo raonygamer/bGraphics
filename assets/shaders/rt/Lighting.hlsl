@@ -30,15 +30,23 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
     while (nextEmitter(cursor, Counts.x, hit, hit, source))
     {
         // One unbiased stratum per diffuse path, independent of light selection.
-        const uint sample = hash(seed + cursor) & 7u;
-        float3 shift = 0;
-        if (plume(source))
-            shift = flameOffset(source, sample, 8);
-        else if (source.tubes.w > 0)
-            shift = tubeOffset(hit, source, sample & 1 ? 1 : -1, .5 * (sample >> 1) - .75);
+        const uint sample = hash(seed + cursor);
         float3 axis;
-        float distance;
-        const float strength = falloff(hit, source, axis, distance, shift) * saturate(dot(normal, axis));
+        float distance, strength;
+        if (source.tubes.w > 0)
+        {
+            Tube segment = tubeAt(hit, normal, source, sample & 1 ? 1 : -1);
+            if (segment.weight <= 0)
+                continue;
+            distance = tubeRay(segment, source, (sample >> 8) * (1. / 16777216), axis);
+            strength = 2 * segment.weight * tubeRange(hit, source) * exp(-Air.y * distance);
+        }
+        else
+        {
+            const float3 shift = plume(source) ? flameOffset(source, sample & 7u, 8) : 0;
+            strength = falloff(hit, source, axis, distance, shift);
+        }
+        strength *= saturate(dot(normal, axis));
         const float power = strength * brightness(source.colour.rgb);
         if (strength < .001 || power <= 0)
             continue;
@@ -48,7 +56,9 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
         {
             tint = source.colour.rgb * (strength / power);
             selected = axis;
-            limit = distance - (plume(source) ? .002 : emitterBias(source));
+            limit = distance;
+            if (source.tubes.w <= 0)
+                limit -= plume(source) ? .002 : emitterBias(source);
         }
     }
     if (total <= 0)
@@ -240,6 +250,26 @@ uint stratum(uint2 cell)
     return ((bits.x & 1u) << 3) | ((bits.y & 1u) << 2) | (bits.x & 2u) | ((bits.y & 2u) >> 1);
 }
 
+// Integrate both strips at every point along the eye ray. The phase
+// function varies smoothly across a span, so take it towards the middle
+// of the visible part. Visibility needs a separate sample to resolve
+// occluders such as a grille or a railing.
+float tubePhase(Tube segment, float3 direction)
+{
+    if (segment.weight <= 0)
+        return 0;
+    const float3 middle = segment.radial * segment.distance + segment.axis * (.5 * (segment.span.x + segment.span.y));
+    const float d = length(middle);
+    return segment.weight * phaseFunction(dot(direction, middle) / d) * exp(-Air.y * d);
+}
+
+float tubeScatter(float3 p, Emitter source, float3 direction)
+{
+    float light = tubePhase(tubeAt(p, 0, source, -1), direction);
+    light += tubePhase(tubeAt(p, 0, source, 1), direction);
+    return light * tubeRange(p, source);
+}
+
 // Stratify visibility over the emitting aperture as well as the path.
 // An unoccluded point still uses the full integrated radiance.
 float localVisibility(float3 p, Emitter source, uint sample, float3 shift, float footprint)
@@ -247,8 +277,21 @@ float localVisibility(float3 p, Emitter source, uint sample, float3 shift, float
     const float3 centre = source.position.xyz - p;
     float shell = 0;
     if (source.tubes.w > 0)
-        shift = tubeOffset(p, source, sample & 1 ? 1 : -1, .5 * (sample >> 1) - .75);
-    else if (!plume(source) && source.radius > 0)
+    {
+        Tube left = tubeAt(p, 0, source, -1);
+        Tube right = tubeAt(p, 0, source, 1);
+        const float target = ((sample + .5) / 8) * (left.weight + right.weight);
+        if (left.inside)
+            return 1;
+        float3 axis;
+        float distance;
+        if (target < left.weight)
+            distance = tubeRay(left, source, target / left.weight, axis);
+        else
+            distance = tubeRay(right, source, (target - left.weight) / max(1e-12, right.weight), axis);
+        return distance <= 0 ? 1 : airVisibility(p, axis, footprint, 0, max(.003, distance));
+    }
+    if (!plume(source) && source.radius > 0)
     {
         const bool sphere = source.cone.w <= -1;
         if (sphere && dot(centre, centre) <= source.radius * source.radius)
@@ -317,7 +360,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     while (nextEmitter(cursor, Counts.x, min(start, end), max(start, end), source))
     {
         const float3 offset = source.position.xyz - start;
-        const float along = dot(offset, direction);
+        float along = dot(offset, direction);
         const float3 perpendicular = offset - along * direction;
         const float radial = dot(perpendicular, perpendicular);
         const float halfChord = sqrt(max(0, source.position.w * source.position.w - radial));
@@ -334,7 +377,10 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
         // when a narrow fixture has a long throw. Live sources may carry
         // their own finite attenuation core.
         const float core = source.shape.z > 0 ? source.shape.x / source.shape.z : source.position.w * source.position.w;
-        const float width = sqrt(max(.01 / 3.14159265, radial + source.radius * source.radius + core));
+        float gap = radial;
+        if (source.tubes.w > 0)
+            gap = tubeFocus(direction, perpendicular, source, along);
+        const float width = sqrt(max(.01 / 3.14159265, gap + source.radius * source.radius + core));
         // The integral spans many different occluders. Interleave the
         // distance and source samples across a 4x4 patch. Keep the analytic
         // radiance sum for unobstructed paths through the entire patch.
@@ -359,11 +405,17 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
                 const float inv = rcp(lerp(wb, wa, u));
                 const float t = lerp(a, b, u * wa * inv);
                 const float jacobian = (wa * inv) * (wb * inv);
-                float3 axis;
-                float radius;
-                const float radiance = falloff(start + direction * t, source, axis, radius, flame);
-                const float weight = jacobian * 3.14159265 * radiance * phaseFunction(dot(direction, axis)) * exp(-Air.y * t);
-                weights[k] = weight;
+                const float3 p = start + direction * t;
+                float radiance;
+                if (source.tubes.w > 0)
+                    radiance = tubeScatter(p, source, direction);
+                else
+                {
+                    float3 axis;
+                    float radius;
+                    radiance = falloff(p, source, axis, radius, flame) * phaseFunction(dot(direction, axis));
+                }
+                weights[k] = jacobian * 3.14159265 * radiance * exp(-Air.y * t);
             }
             const float energy = dot(weights, 1.);
             if (energy <= 0)

@@ -26,10 +26,16 @@ bool sampledLastFrame(uint2 cell)
 
 float importance(float3 origin, float3 normal, Emitter source)
 {
-    float3 direction;
-    float distance;
-    const float weight = falloff(origin, source, direction, distance) * saturate(dot(normal, direction));
-    const float power = weight * max(source.colour.r, max(source.colour.g, source.colour.b));
+    float3 light;
+    if (source.tubes.w > 0)
+        light = tubeIrradiance(origin, normal, source, false);
+    else
+    {
+        float3 direction;
+        float distance;
+        light = source.colour.rgb * (falloff(origin, source, direction, distance) * saturate(dot(normal, direction)));
+    }
+    const float power = max(light.r, max(light.g, light.b));
     return power < .001 ? 0 : power;
 }
 

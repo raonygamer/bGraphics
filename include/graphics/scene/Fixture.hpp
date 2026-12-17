@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/scene/Cover.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +36,8 @@ namespace graphics::scene
         Point Tube = {};                 ///< Half span of a fluorescent tube, zero for compact sources.
         float Spacing = 0;               ///< Distance from the fitting centre to either tube.
         float Aperture = 0;              ///< Radius in metres of a bulb, tube or projector lens.
+
+        Cover Housing = {}; ///< Opening in front of an enclosed pair, measured from the unit's static geometry.
 
         bool Skylight = false;    ///< Atmospheric strip with two dim ends and a bright middle.
         std::uint64_t Object = 0; ///< Unit placement key of a breakable fitting. Zero for static sources.

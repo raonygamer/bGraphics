@@ -8,9 +8,24 @@ struct Emitter
     float4 shape;
 #ifdef LIGHTING
     float4 tubes;
+    float4 axis;   // Unit tube axis and half length.
+    float3 across; // From one tube towards the other.
+    float4 edges; // Opening of a covered pair: across and along, either way from its centre.
     float radius;
+    float rim;  // Tube axes to the opening, or zero.
+    float open; // Share of the tube between the bars.
 #endif
 };
+
+// Unfold the octahedron written by scene::Cover::Pack.
+float3 unpackAxis(uint packed)
+{
+    const float2 p = float2(packed & 0xffff, packed >> 16) / 16000 - 1;
+    float3 axis = float3(p, 1 - abs(p.x) - abs(p.y));
+    const float fold = max(0, -axis.z);
+    axis.xy -= fold * (step(0, p) * 2 - 1);
+    return normalize(axis);
+}
 
 #ifdef LIGHTING
 ByteAddressBuffer emitters : register(t14);
@@ -40,10 +55,17 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
             continue;
         source.position = position;
         source.colour = colour;
-        source.cone = asfloat(emitters.Load4(offset + 32));
+        const uint4 cone = emitters.Load4(offset + 32);
+        source.cone = asfloat(cone);
+        const bool covered = colour.w < 0 && (cone.w >> 31);
+        if (covered)
+            source.cone = float4(unpackAxis(cone.x), ((cone.w >> 24) & 0x7f) / 126.);
         source.shape = asfloat(emitters.Load4(offset + 48));
 #ifdef LIGHTING
-        source.tubes = 0;
+        source.tubes = source.edges = source.axis = 0;
+        source.across = 0;
+        source.rim = 0;
+        source.open = 1;
         source.radius = source.cone.w <= -1 ? colour.w : 0;
 #endif
         if (colour.w < 0 && source.cone.w > -1)
@@ -53,23 +75,32 @@ bool nextEmitter(inout uint cursor, uint count, float3 low, float3 high, out Emi
             if (source.shape.w < 0)
             {
 #ifdef LIGHTING
-                // An exposed pair is measured along the cylinder axes. Recover
-                // its radius from the projected area in 8 cm bulb units.
-                // Enclosed pairs already lie on their emitting plane.
-                if (source.cone.w == 0)
-                {
-                    const float area = -source.shape.w * (3.14159265 * .08 * .08);
-                    source.radius = area / (8 * length(source.shape.xyz));
-                }
+                const float area = -source.shape.w * (3.14159265 * .08 * .08);
+                source.radius = area / (8 * length(source.shape.xyz));
                 source.colour.rgb *= -source.shape.w;
 #endif
                 source.shape.w = source.cone.w;
-                // Without a reflector either side of the tube may face
-                // the receiver. Keep its frame to sample the two axes.
+#ifndef LIGHTING
                 source.cone.w = source.shape.w == 0 ? -1 : min(.36, source.cone.w);
+#endif
             }
 #ifdef LIGHTING
+            // Transverse half-power angle of the reflector. Bare tubes
+            // have no backing and can illuminate both sides of the frame.
+            source.cone.w = source.shape.w == 0 ? -1 : 0;
+            source.shape.w = -1 / log2(clamp(source.shape.w, .5, .999));
             source.tubes = float4(source.shape.xyz, -colour.w);
+            source.axis.w = length(source.shape.xyz);
+            source.axis.xyz = source.shape.xyz / source.axis.w;
+            source.across = normalize(cross(source.cone.xyz, source.axis.xyz));
+            if (covered)
+            {
+                // Measure from the tube axes instead of the front of the glass.
+                source.position.xyz -= source.cone.xyz * (source.radius + .002);
+                source.edges = float4(cone.y & 0xffff, cone.y >> 16, cone.z & 0xffff, cone.z >> 16) / 8192;
+                source.rim = (cone.w & 0xffff) / 8192.;
+                source.open = 1 - ((cone.w >> 16) & 0xff) / 510.;
+            }
 #endif
             source.shape.xyz = float3(1, 0, 5 / (position.w * position.w));
             source.colour.w = 1;

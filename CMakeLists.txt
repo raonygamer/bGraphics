@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.19 LANGUAGES C CXX)
+project(bGraphics VERSION 0.26.21 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -18,6 +18,7 @@ add_library(graphics STATIC
     src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
     src/scene/GeometryQueue.cpp
+    src/scene/Cover.cpp
     src/scene/Fixture.cpp
     src/scene/LightProfile.cpp
     src/scene/Emitter.cpp
@@ -125,11 +126,14 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsLocalLightTests tests/LocalLightTest.cpp)
     target_link_libraries(bGraphicsLocalLightTests PRIVATE graphics)
     add_test(NAME graphics-local-lights COMMAND bGraphicsLocalLightTests)
+    add_executable(bGraphicsCoverTests tests/CoverTest.cpp)
+    target_link_libraries(bGraphicsCoverTests PRIVATE graphics)
+    add_test(NAME graphics-covers COMMAND bGraphicsCoverTests)
     add_executable(bGraphicsLampTests tests/LampTest.cpp)
     target_link_libraries(bGraphicsLampTests PRIVATE graphics)
     add_test(NAME graphics-lamp-states COMMAND bGraphicsLampTests)
     add_executable(bGraphicsGeometryQueueTests tests/GeometryQueueTest.cpp)
     target_link_libraries(bGraphicsGeometryQueueTests PRIVATE graphics)
     add_test(NAME graphics-geometry-queue COMMAND bGraphicsGeometryQueueTests)
-    add_dependencies(bGraphicsTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_dependencies(bGraphicsTests bGraphicsCoverTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

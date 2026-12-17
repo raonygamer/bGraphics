@@ -105,20 +105,7 @@ bool plume(Emitter source)
     return source.cone.w == -2 && source.cone.x > 0;
 }
 
-// A luminous line of half-length h contributes the average of
-// r / (r² + x²)^(3/2) along its axis. The projected width of the tube
-// goes to zero end-on. A point approximation burns out the middle.
-float cylinder(float3 delta, Emitter source)
-{
-    const float h = length(source.tubes.xyz);
-    const float3 axis = source.tubes.xyz / h;
-    const float x = dot(axis, delta);
-    const float3 radial = delta - axis * x;
-    const float r2 = max(dot(radial, radial), source.radius * source.radius);
-    const float2 ends = x + float2(-h, h);
-    const float2 angles = ends * rsqrt(r2 + ends * ends);
-    return (angles.y - angles.x) * rsqrt(r2) / (2 * h);
-}
+#include "Tubes.hlsli"
 
 // Direct point or spot irradiance, limited to the visible part of the emitter's range.
 float falloff(float3 origin, Emitter source, out float3 direction, out float distance, float3 shift = 0)
@@ -133,18 +120,7 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     distance = sqrt(squared);
     direction = offset / distance;
     float weight = 1;
-    if (source.tubes.w > 0 && source.cone.w < 0)
-    {
-        // A single indirect ray already samples a point on the tube.
-        if (source.radius > 0 && all(shift == 0))
-            weight = cylinder(offset, source) * max(squared, source.radius * source.radius);
-        else
-        {
-            const float axial = dot(normalize(source.tubes.xyz), direction);
-            weight = sqrt(saturate(1 - axial * axial));
-        }
-    }
-    else if (source.cone.w > -1)
+    if (source.cone.w > -1)
     {
         float alignment = saturate((-dot(direction, source.cone.xyz) - source.cone.w) / max(.0001, source.shape.w - source.cone.w));
         weight *= pow(alignment, source.colour.w);
@@ -230,8 +206,6 @@ float diskVisibility(float3 origin, float3 centre, float3 x, float3 y, uint2 hit
 // side of its shell. Resolve the much smaller gaps at a measured lens.
 float emitterBias(Emitter source)
 {
-    if (source.tubes.w > 0)
-        return .002;
     if (source.radius <= 0)
         return .04;
     return source.cone.w <= -1 ? source.radius + .002 : .002;
@@ -293,39 +267,31 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     return diskVisibility(origin, centre, x, y, edge, open, pairs);
 }
 
-// A bare tube's axis is inside the opaque cylinder. Sample the side
-// facing the receiver, retaining the true gap to a grille or housing.
-float3 tubeOffset(float3 origin, Emitter source, float side, float along)
-{
-    const float3 span = source.tubes.xyz;
-    const float3 across = normalize(cross(source.cone.xyz, span));
-    float3 shift = across * (side * source.tubes.w) + span * along;
-    if (source.radius > 0)
-    {
-        const float3 axis = normalize(span);
-        const float3 delta = origin - source.position.xyz - shift;
-        const float3 radial = delta - axis * dot(axis, delta);
-        shift += radial * (source.radius * rsqrt(max(1e-10, dot(radial, radial))));
-    }
-    return shift;
-}
-
-float tubes(float3 origin, Emitter source)
+// Both tubes in closed form, with one visibility ray each. The rays sit on
+// opposite halves of the visible spans to separate the edges they resolve.
+float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows)
 {
     float light = 0;
-    for (uint j = 0; j < 2; ++j)
+    const float range = tubeRange(origin, source);
+    const float peak = max(source.colour.r, max(source.colour.g, source.colour.b));
+    for (uint i = 0; i < 2; ++i)
     {
-        const float side = j ? -1 : 1;
-        const float3 delta = source.position.xyz - origin + tubeOffset(origin, source, side, .5 * side);
-        const float distance = max(.005, length(delta));
-        if (visible(origin, delta / distance, distance - .002))
-            light += .5;
+        const Tube segment = tubeAt(origin, normal, source, i ? 1 : -1);
+        if (segment.weight <= 0)
+            continue;
+        float3 ray;
+        const float distance = tubeRay(segment, source, .25 + .5 * i, ray);
+        const float strength = tubeCosine(segment, normal) * range * exp(-Air.y * distance);
+        if (strength * peak > .0005 && (!shadows || segment.inside || visible(origin, ray, max(.003, distance))))
+            light += strength;
     }
-    return light;
+    return light * source.colour.rgb;
 }
 
 float3 local(float3 origin, float3 normal, Emitter source)
 {
+    if (source.tubes.w > 0)
+        return tubeIrradiance(origin, normal, source, true);
     if (plume(source))
         return source.colour.rgb * flameIrradiance(origin, normal, source);
     float3 direction;
@@ -334,8 +300,6 @@ float3 local(float3 origin, float3 normal, Emitter source)
     weight *= saturate(dot(normal, direction));
     if (weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < .001)
         return 0;
-    if (source.tubes.w > 0)
-        return source.colour.rgb * (weight * tubes(origin, source));
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source));
 }
 

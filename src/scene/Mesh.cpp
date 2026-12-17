@@ -63,6 +63,7 @@ namespace graphics::scene
                     std::ranges::sort(mesh.Panels);
                     Fixture::AddLamps(mesh.Fixtures, beams, housings);
                     Fixture::Aim(mesh.Fixtures, beams);
+                    Cover::Fit(mesh.Fixtures, mesh.Positions, mesh.Indices);
                     std::ranges::sort(mesh.Shafts);
                     std::ranges::sort(mesh.Illumination);
                     std::ranges::sort(mesh.Emissive);

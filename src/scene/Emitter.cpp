@@ -53,6 +53,8 @@ namespace graphics::scene
                         {
                             leaf.Cone[3] = light.BeamCosine;
                             leaf.Shape[3] = -area / ReferenceArea;
+                            if (light.Housing.Depth > 0)
+                                leaf.Cone = light.Housing.Pack(light.Axis, light.BeamCosine);
                         }
                     }
                 }

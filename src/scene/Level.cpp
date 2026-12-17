@@ -112,8 +112,13 @@ namespace graphics::scene
                 props.Release(i);
             shapes[i].clear();
             auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models) : nullptr;
+            const auto covered = [](const Fixture& light)
+            {
+                return light.Housing.Depth > 0;
+            };
+            const auto covers = mesh ? std::ranges::count_if(mesh->Fixtures, covered) : 0;
             if (now.Address)
-                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, mesh ? mesh->Shafts.size() : 0);
+                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} covers, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, covers, mesh ? mesh->Shafts.size() : 0);
             current.Units[i] = std::move(mesh);
             if (lights && current.Units[i])
                 editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);
@@ -155,7 +160,9 @@ namespace graphics::scene
                     {
                         if (resident[i].Number == area.Unit)
                             editor.Observe(bindings[i].Active);
+                        const auto first = fixtures.size();
                         profile->Append(fixtures, bindings[i].Active);
+                        Cover::Match(std::span(fixtures).subspan(first), unit->Fixtures);
                     }
                     else
                         for (const auto& fixture : unit->Fixtures)

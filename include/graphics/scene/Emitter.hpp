@@ -12,6 +12,7 @@ namespace graphics::scene
     /// axis and half length in Cone and the end radii, lens radius and skylight flag in Shape.
     /// A negative Colour.w encodes half the tube spacing. Shape.xyz then
     /// holds the tube half span in place of the standard fixture attenuation.
+    /// A pair behind a measured cover packs its axis and the opening into Cone, marked by its sign bit.
     /// For directed disks Shape.y stores the negative radius. Shape.xz
     /// store the cosine exponent and normalized peak intensity.
     /// A fire stores its vertical quantile coefficients in Cone.xy and
