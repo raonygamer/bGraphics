@@ -351,7 +351,8 @@ namespace graphics::rt
         append(5, grass, 1);
         // Only camera rays on surviving glass pixels may intersect this instance.
         append(6, glass, 2);
-        // Only reflection rays intersect the first-person model.
+        // Reflection rays, and the visibility rays of first-person
+        // receivers, intersect the first-person model.
         append(7, held, 8);
         return count;
     }

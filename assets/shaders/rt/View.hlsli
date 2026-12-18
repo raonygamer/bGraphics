@@ -34,3 +34,18 @@ float3 cameraPosition()
 {
     return ViewToWorld[3].xyz;
 }
+
+// Where an earlier camera saw the point that this one sees at the given
+// world position, for a model that moves with the camera: the first-person
+// hands and weapon keep their place in the view, not in the world.
+float3 heldPoint(float3 position, float4x4 earlierWorldToView)
+{
+    const float3 view = mul((float3x3)ViewToWorld, position - cameraPosition());
+    return mul((float3x3)earlierWorldToView, view - earlierWorldToView[3].xyz);
+}
+
+// The same for a direction, such as a surface normal.
+float3 heldDirection(float3 direction, float4x4 earlierWorldToView)
+{
+    return mul((float3x3)earlierWorldToView, mul((float3x3)ViewToWorld, direction));
+}

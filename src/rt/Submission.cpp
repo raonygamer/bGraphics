@@ -120,15 +120,17 @@ namespace graphics::rt
         VkDescriptorImageInfo third = {};
         // The diagnostic and regular variants reuse a set. Replace the metric
         // view even when unused so the set cannot retain a retired image.
-        if (inputs.Third || occlusion || stage == Stage::Temporal)
+        if (inputs.Third || occlusion || stage == Stage::Temporal || stage == Stage::TemporalMasked)
         {
             const auto* output = inputs.Third ? inputs.Third : inputs.Output;
             third = { .imageView = output->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
             bind(16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &third;
         }
         const VkDescriptorImageInfo mask = { .imageView = inputs.Mask, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        // Lighting reads its previous surface at 7 and the temporal filter its
+        // previous guides. The filter takes the mask in the material's place.
         if (inputs.Mask)
-            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : 7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
+            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : (stage == Stage::TemporalMasked ? 22 : 7), VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)

@@ -3,6 +3,10 @@
 
 Texture2D<float4> PreviousGuides : register(t4);
 Texture2D<float2> History : register(t6);
+#ifdef WORLD_MASK
+// The previous guides take the mask's usual binding.
+Texture2D<uint> Stencil : register(t19);
+#endif
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Integrated : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Accumulated : register(u1);
 
@@ -18,6 +22,9 @@ void main(uint3 id : SV_DispatchThreadID)
 {
     if (!inside(id.xy))
         return;
+#ifdef WORLD_MASK
+    s_Held = (Stencil.Load(int3(texelPixel(id.xy), 0)) & 0x20u) != 0;
+#endif
     const float4 guide = Guides.Load(int3(id.xy, 0));
     const float2 estimate = Signal.Load(int3(id.xy, 0));
     const float value = estimate.x;
@@ -42,7 +49,7 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             const float2 pixel = texelPixel(id.xy);
             const float3 position = worldPosition(pixel, viewDepth(storedDepth(int2(pixel), 0)));
-            source = int2(round(previousTexel(mul(float4(position, 1), PreviousWorldToView).xyz)));
+            source = int2(round(previousTexel(mul(float4(pastPoint(position), 1), PreviousWorldToView).xyz)));
         }
         Accumulated[id.xy] = float4(Moments.Load(int3(source, 0)).xyz, estimate.y - float(shifted));
         return;
@@ -56,7 +63,7 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         const float2 pixel = texelPixel(id.xy);
         const float depth = viewDepth(storedDepth(int2(pixel), 0));
-        const float3 before = mul(float4(worldPosition(pixel, depth), 1), PreviousWorldToView).xyz;
+        const float3 before = mul(float4(pastPoint(worldPosition(pixel, depth)), 1), PreviousWorldToView).xyz;
         if (before.z > 0)
         {
             const float2 texel = previousTexel(before);
@@ -80,7 +87,7 @@ void main(uint3 id : SV_DispatchThreadID)
                     continue;
                 }
                 gate = max(gate, 4u);
-                if (dot(normalize(other.xyz), normalize(guide.xyz)) < 0.85)
+                if (dot(normalize(other.xyz), normalize(pastDirection(guide.xyz))) < 0.85)
                     continue;
                 gate = 5;
                 const float4 stored = Moments.Load(int3(q, 0));

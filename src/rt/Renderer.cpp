@@ -243,7 +243,7 @@ namespace graphics::rt
         {
             auto original = camera;
             original.Projection = lens;
-            poses.CopyActors(info.Frame, instances, panes, options.Reflects());
+            poses.CopyActors(info.Frame, instances, panes);
             if (!mask || !options.Reflects())
                 panes.clear();
             actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);
@@ -398,7 +398,7 @@ namespace graphics::rt
         auto* input = &t.Noisy;
         if (filter)
         {
-            dispatch(Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Second = moments, .Third = temporal ? metrics : nullptr });
+            dispatch(mask ? Stage::TemporalMasked : Stage::Temporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Noisy, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = temporal ? metrics : nullptr });
             dispatch(Stage::Variance, { .Guides = guides, .Signal = &t.Work[0], .Moments = moments, .Output = &t.Work[1] });
             input = &t.Work[1];
             Keep(pass, "occlusion-moments", *moments);

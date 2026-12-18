@@ -46,7 +46,7 @@ bool settled(uint2 texel, float3 position, float depth, float4 guide, out int2 s
         return travel < .5 && dot(guide.xyz - other.xyz, guide.xyz - other.xyz) <= .001 &&
                samePlane(ray, guide.xyz, depth, other.w);
     }
-    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
+    const float3 previous = mul(float4(pastPoint(position), 1), PreviousWorldToView).xyz;
     if (previous.z <= 0)
         return false;
     const float2 projected = previousTexel(previous);
@@ -64,8 +64,9 @@ bool settled(uint2 texel, float3 position, float depth, float4 guide, out int2 s
     if (travel >= .5)
         return false;
     const float4 other = PreviousGuides.Load(int3(source, 0));
+    const float3 facing = pastDirection(guide.xyz);
     return other.w > 0 && abs(previous.z - other.w) <= .002 + previous.z * .001 &&
-           dot(guide.xyz - other.xyz, guide.xyz - other.xyz) <= .001;
+           dot(facing - other.xyz, facing - other.xyz) <= .001;
 }
 
 #ifdef STATIC_CACHE
@@ -74,7 +75,7 @@ bool settled(uint2 texel, float3 position, float depth, float4 guide, out int2 s
 // history of partial coverage cannot starve a contact shadow.
 uint budget(float3 position, float4 guide, uint maximum)
 {
-    const float3 previous = mul(float4(position, 1), PreviousWorldToView).xyz;
+    const float3 previous = mul(float4(pastPoint(position), 1), PreviousWorldToView).xyz;
     if (previous.z <= 0)
         return maximum;
     const int2 q = int2(round(previousTexel(previous)));
@@ -82,7 +83,7 @@ uint budget(float3 position, float4 guide, uint maximum)
         return maximum;
     const float4 other = PreviousGuides.Load(int3(q, 0));
     const float4 moments = PreviousMoments.Load(int3(q, 0));
-    if (moments.z < 8 || moments.w < 0 || abs(previous.z - other.w) > .01 + previous.z * .005 || dot(guide.xyz, other.xyz) < .97)
+    if (moments.z < 8 || moments.w < 0 || abs(previous.z - other.w) > .01 + previous.z * .005 || dot(pastDirection(guide.xyz), other.xyz) < .97)
         return maximum;
     const float variance = max(0, moments.y - moments.x * moments.x);
     const float minority = min(moments.x, 1 - moments.x);
@@ -107,6 +108,11 @@ void main(uint3 id : SV_DispatchThreadID)
         Guides[id.xy] = 0;
         Signal[id.xy] = float2(1, -2);
         return;
+    }
+    if (firstPerson(pixel))
+    {
+        s_Visibility = 1 | 8;
+        s_Held = true;
     }
     float trust;
     float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);

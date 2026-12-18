@@ -60,7 +60,7 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
     float votes = 1;
     if (Grid.w && Trace.w)
     {
-        const float3 old = mul(float4(position, 1), OldView).xyz;
+        const float3 old = mul(float4(pastPoint(position), 1), OldView).xyz;
         const float2 ndc = old.xy / max(old.z, .01) * OldLens.xy + OldLens.zw;
         const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
         const int2 prior = int2(round((screen - float(Grid.z / 2) - .5) / Grid.z));
@@ -74,7 +74,7 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
             if (candidate.frame != Trace.w || candidate.support != support || candidate.index >= Options.w)
                 continue;
             const float4 guide = Previous.Load(int3(q, 0));
-            if (abs(guide.w - old.z) > .02 + .01 * old.z || dot(unpackNormal(guide.xy), normal) < .97)
+            if (abs(guide.w - old.z) > .02 + .01 * old.z || dot(unpackNormal(guide.xy), pastDirection(normal)) < .97)
                 continue;
             uint address = candidate.index;
             if (!nextEmitter(address, address + 1, origin, origin, source))

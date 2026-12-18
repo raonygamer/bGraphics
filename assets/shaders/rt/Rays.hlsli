@@ -29,6 +29,11 @@ float3 cardNormal(ByteAddressBuffer data, uint primitive)
 // share one object, private to the invocation.
 static RayQuery<RAY_FLAG_NONE> s_Query;
 
+// Instance mask of visibility rays: AO, shadows and light visibility. A
+// first-person receiver adds the held model, mask 8, so the hands and the
+// weapon occlude and shadow each other. They never occlude the world.
+static uint s_Visibility = 1;
+
 // When adjacent samples see different surfaces, a camera-facing hemisphere
 // can point into the very floor that produced the depth sample. Intersect
 // only a short segment around that sample. Alpha cards and moving instances
@@ -138,7 +143,7 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
 #ifdef METRICS
         ++queries;
 #endif
-        query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+        query.TraceRayInline(Scene, RAY_FLAG_NONE, s_Visibility, ray);
         float clear = 1;
         while (query.Proceed())
         {

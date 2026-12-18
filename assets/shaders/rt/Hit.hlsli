@@ -45,7 +45,7 @@ float solidShadow(float3 origin, float3 direction, float3 normal, float radius,
     {
         const float3 offset = (i & 1) ? .25 * dx + .75 * dy : .75 * dx - .25 * dy;
         RayDesc sub = { origin + ((i & 2) ? -offset : offset), .002, direction, s_Horizon };
-        s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, sub);
+        s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, s_Visibility, sub);
         while (s_Query.Proceed()) {}
         misses += s_Query.CommittedStatus() == COMMITTED_NOTHING;
     }
@@ -60,7 +60,7 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
     RayDesc ray = { origin, .002, direction, distance };
     // Only finite-source shadows need the nearest blocker. A traversal's
     // first accepted triangle can lie well behind a small foreground caster.
-    s_Query.TraceRayInline(Scene, nearest ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 1, ray);
+    s_Query.TraceRayInline(Scene, nearest ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, s_Visibility, ray);
     float clear = 1;
     while (s_Query.Proceed())
     {
@@ -416,6 +416,12 @@ void material(uint unit, uint primitive, uint record, float2 bary, float3x3 inve
 {
     normal = -direction;
     albedo = .38;
+    // The first-person structure indexes the actor stream from its own start.
+    if (unit == 7)
+    {
+        unit = 2;
+        primitive += Cells.y;
+    }
     if (unit < 2)
     {
         normal = faceNormal(unit, primitive, direction);

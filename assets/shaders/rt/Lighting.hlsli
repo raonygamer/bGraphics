@@ -33,6 +33,22 @@ cbuffer Illumination : register(b2)
 #define Grid GroundGrid
 #endif
 
+// Set for a first-person receiver. Its history is found where the previous
+// view saw it, which moved with the camera, not where the world point was.
+static bool s_Held = false;
+
+// the receiver's position as the previous frame's history knows it
+float3 pastPoint(float3 position)
+{
+    return s_Held ? heldPoint(position, OldView) : position;
+}
+
+// a receiver's direction as the previous frame's history knows it
+float3 pastDirection(float3 direction)
+{
+    return s_Held ? heldDirection(direction, OldView) : direction;
+}
+
 // Integrate at the centre of a cell. Clamp the last partial cell inside the world viewport.
 float2 samplePixel(uint2 cell)
 {

@@ -13,7 +13,7 @@ static const float s_LongestHistory = 16;
 // what the same surface point had last frame, with the frames behind it; 0 without
 float2 earlier(float3 position)
 {
-    const float3 before = mul(float4(position, 1), PreviousWorldToView).xyz;
+    const float3 before = mul(float4(pastPoint(position), 1), PreviousWorldToView).xyz;
     if (Settings.w <= 0 || before.z <= 0)
         return 0;
     const float2 ndc = before.xy / before.z * PreviousProjectionXY.xy + PreviousProjectionXY.zw;
@@ -34,6 +34,11 @@ void main(uint3 id : SV_DispatchThreadID)
     float depth;
     if (!occlusionDepth(pixel, depth))
         return;
+    if (firstPerson(pixel))
+    {
+        s_Visibility = 1 | 8;
+        s_Held = true;
+    }
     Surface surface = surfaceAt(pixel, depth);
     float support;
     const float value = upsampled(surface, pixel, 0, support);

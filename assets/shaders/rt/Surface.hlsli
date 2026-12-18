@@ -82,13 +82,24 @@ bool patterned(float2 pixel)
 #endif
 }
 
+// The first-person model draws with the camera. It receives the world's
+// light as any surface does.
+bool firstPerson(float2 pixel)
+{
+#ifdef WORLD_MASK
+    return (Stencil.Load(int3(pixel, 0)) & 0x20u) != 0;
+#else
+    return false;
+#endif
+}
+
 // No AO signal or refinement is needed where the composite has zero weight.
 bool occlusionDepth(float2 pixel, out float depth)
 {
     const float stored = storedDepth(int2(pixel), 0);
     depth = isSky(stored) ? 0 : viewDepth(stored);
 #ifdef WORLD_MASK
-    if (Stencil.Load(int3(pixel, 0)) & 0xa0u)
+    if (Stencil.Load(int3(pixel, 0)) & 0x80u)
         return false;
 #endif
     return depth > 0 && depth < s_FadeEnd;

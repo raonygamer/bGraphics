@@ -125,14 +125,8 @@ uint2 intersection(float3 origin, float3 direction, out float3 normal, out float
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return uint2(0, 0);
     const float distance = query.CommittedRayT();
-    uint unit = query.CommittedInstanceID();
-    uint primitive = query.CommittedPrimitiveIndex();
-    // The first-person structure indexes the actor stream from its own start.
-    if (unit == 7)
-    {
-        unit = 2;
-        primitive += Cells.y;
-    }
+    const uint unit = query.CommittedInstanceID();
+    const uint primitive = query.CommittedPrimitiveIndex();
     if (unit < 2)
         return uint2(asuint(distance), (unit << 29) | primitive);
     material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
@@ -200,7 +194,8 @@ bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orient
     shifted = false;
     if (!Specular.w)
         return false;
-    const float3 v = mul(float4(receiverPoint, 1), OldView).xyz;
+    const float3 past = pastPoint(receiverPoint);
+    const float3 v = mul(float4(past, 1), OldView).xyz;
     if (v.z <= .01)
         return false;
     const float2 ndc = v.xy / v.z * OldLens.xy + OldLens.zw;
@@ -213,10 +208,13 @@ bool retained(float3 receiverPoint, float3 origin, float3 direction, uint orient
         return false;
     const float2 offset = abs(frac(screen) - .5);
     const float3 translation = mul(float4(cameraPosition(), 1), OldView).xyz;
+    // A held receiver also moves through the world as the camera turns.
+    const float3 carried = receiverPoint - past;
     const float tolerance = .5 * v.z / (Viewport.w * abs(OldLens.y));
-    if (max(offset.x, offset.y) > .32 || dot(translation, translation) > tolerance * tolerance)
+    const float moved = max(dot(translation, translation), dot(carried, carried));
+    if (max(offset.x, offset.y) > .32 || moved > tolerance * tolerance)
         return false;
-    shifted = max(offset.x, offset.y) > .01 || dot(translation, translation) > .00000001;
+    shifted = max(offset.x, offset.y) > .01 || moved > .00000001;
     if (prior.z & 0x80000000u)
         return false;
     sample = uint2(prior.z & 0x7fffffffu, prior.w);
@@ -334,6 +332,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     const int2 p = int2(position.xy);
     const uint mask = Stencil.Load(int3(p, 0));
+    s_Held = (mask & 0x20u) != 0;
 #ifdef FOREGROUND
     if (!(mask & 0x20u))
         return 0;

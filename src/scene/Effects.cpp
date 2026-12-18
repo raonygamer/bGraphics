@@ -320,7 +320,7 @@ namespace graphics::scene
         const bool indirect = requested.Indirect && (requested.View == rt::Debug::Off || requested.View == rt::Debug::Indirect);
         colourRequested.store(actors && (indirect || requested.Reflects()), std::memory_order_relaxed);
         motionRequested.store(motion, std::memory_order_relaxed);
-        viewmodelRequested.store(actors && requested.Reflects(), std::memory_order_relaxed);
+        viewmodelRequested.store(actors, std::memory_order_relaxed);
         classify.store(masks || (actors && requested.Reflects()), std::memory_order_relaxed);
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {

@@ -127,8 +127,7 @@ namespace graphics::scene
         /// @param frame World pass about to trace.
         /// @param instances Matching world surfaces, preserving the subsequent reconstruction batch.
         /// @param panes Surviving glass, exchanged once at the world pass.
-        /// @param foreground Include the opaque first-person model for reflection rays.
-        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes, bool foreground);
+        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes);
         /// @param frame Frame reaching reconstruction.
         /// @param instances Output vector, exchanged to reuse the previous frame's storage.
         void Take(std::uint64_t frame, std::vector<Instance>& instances);

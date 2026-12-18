@@ -70,7 +70,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
 {
     facing = 0;
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
-    s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, s_Visibility, ray);
     while (s_Query.Proceed())
     {
         if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
@@ -543,6 +543,8 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     guide = 0;
     if (!Grid.w)
         return 0;
+    position = pastPoint(position);
+    normal = pastDirection(normal);
     if (SampleShift.w)
     {
         // A fixed eye permits in-place reuse only for the same receiver.
@@ -683,6 +685,11 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     const float depth = viewDepth(stored);
+    if (firstPerson(pixel))
+    {
+        s_Visibility = 1 | 8;
+        s_Held = true;
+    }
     float trust;
     float3 normal = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
     const float3 start = cameraPosition() + ray * depth;

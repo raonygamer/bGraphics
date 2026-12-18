@@ -16,6 +16,7 @@ namespace graphics::rt
         Occlusion,           ///< Reconstruct guides and trace the hemisphere.
         OcclusionMasked,     ///< Guides and hemisphere queries with grass coverage.
         Temporal,            ///< History reprojection and moments.
+        TemporalMasked,      ///< History reprojection that follows first-person receivers with the camera.
         Variance,            ///< Short-history spatial variance.
         Wavelet,             ///< Edge-stopping filtering.
         Refine,              ///< Per-pixel tracing on unsupported thin surfaces.

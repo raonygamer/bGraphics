@@ -20,6 +20,22 @@ cbuffer Step : register(b2)
 {
     uint StepWidth; // pixels between à-trous taps
 };
+
+// Set for a first-person receiver. Its history is found where the previous
+// view saw it, which moved with the camera, not where the world point was.
+static bool s_Held = false;
+
+// the receiver's position as the previous frame's history knows it
+float3 pastPoint(float3 position)
+{
+    return s_Held ? heldPoint(position, PreviousWorldToView) : position;
+}
+
+// a receiver's direction as the previous frame's history knows it
+float3 pastDirection(float3 direction)
+{
+    return s_Held ? heldDirection(direction, PreviousWorldToView) : direction;
+}
 #endif
 
 Texture2D<float> Depth : register(t1);

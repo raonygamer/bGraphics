@@ -39,7 +39,8 @@ float4 shade(float2 pixel, float stored)
     ray.TMin = 0.08;
     ray.TMax = 4000;
     RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    // the level, actors and the held model, which the world lighting also traces
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1 | 8, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))

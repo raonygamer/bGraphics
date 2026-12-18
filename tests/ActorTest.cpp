@@ -42,16 +42,16 @@ int main()
         std::vector<Instance> models;
         PaneVertices panes;
         poses.Take(1, models);
-        poses.CopyActors(1, models, panes, false);
+        poses.CopyActors(1, models, panes);
         if (panes.size() != 3 || panes.front() != data[2].Position)
             return 53;
-        poses.CopyActors(2, models, panes, false);
+        poses.CopyActors(2, models, panes);
         if (!panes.empty())
             return 54;
         indices[2] = 0;
         if (!poses.CapturePanes(4, draw) || !poses.CapturePanes(7, draw))
             return 55;
-        poses.CopyActors(7, models, panes, false);
+        poses.CopyActors(7, models, panes);
         if (panes.size() != 3)
             return 56;
     }

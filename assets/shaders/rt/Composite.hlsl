@@ -43,7 +43,7 @@ float attenuation(float2 pixel, uint index, float depth)
 float shade(float2 pixel, uint index)
 {
 #ifdef WORLD_MASK
-    if (Stencil.Load(int3(pixel, 0)) & 0xa0u)
+    if (Stencil.Load(int3(pixel, 0)) & 0x80u)
         discard;
 #endif
     const float stored = storedDepth(int2(pixel), index);

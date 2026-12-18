@@ -11,6 +11,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const uint index = 0;
 #endif
     const int2 p = int2(position.xy);
+    s_Visibility = 1 | 8;
     const uint mask = Stencil.Load(int3(p, 0));
     if ((mask & 0x28u) != 0x28u)
         discard;

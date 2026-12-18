@@ -243,7 +243,7 @@ namespace graphics::scene
         meshes.clear();
     }
 
-    void Poses::CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes, bool foreground)
+    void Poses::CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes)
     {
         instances.clear();
         std::scoped_lock lock(mutex);
@@ -253,7 +253,7 @@ namespace graphics::scene
             return;
         panes.swap(batch.Panes);
         for (const auto& draw : batch.Draws)
-            if (draw.Foreground ? foreground && !draw.Mask : draw.Mask || draw.Geometry->Kind != Animation::Grass)
+            if (draw.Foreground ? !draw.Mask : draw.Mask || draw.Geometry->Kind != Animation::Grass)
                 instances.push_back(draw);
     }
 

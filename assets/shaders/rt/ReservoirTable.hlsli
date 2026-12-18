@@ -45,7 +45,7 @@ bool previousLattice(float3 position, out float2 lattice)
     lattice = 0;
     if (!Grid.w || !Trace.w)
         return false;
-    const float3 old = mul(float4(position, 1), OldView).xyz;
+    const float3 old = mul(float4(pastPoint(position), 1), OldView).xyz;
     if (old.z <= .01)
         return false;
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
@@ -71,8 +71,9 @@ bool reusableCell(float2 lattice, uint k, uint seed, float3 position, float3 nor
         return false;
     const float4 guide = Previous.Load(int3(cell, 0));
     surface = unpackNormal(guide.xy);
-    if (guide.w <= 0 || dot(surface, normal) < .9)
+    const float3 past = pastDirection(normal);
+    if (guide.w <= 0 || dot(surface, past) < .9)
         return false;
     receiver = previousReceiver(cell, guide.w);
-    return abs(dot(normal, receiver - position)) <= .012 + .003 * depth;
+    return abs(dot(past, receiver - pastPoint(position))) <= .012 + .003 * depth;
 }
