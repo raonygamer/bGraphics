@@ -56,7 +56,7 @@ namespace graphics
         };
         effect(Preset, {});
         effect(Saturation, {});
-        effect(Shadows, { Resolution, Softness, Range, Coverage });
+        effect(Shadows, { Resolution, Range, Coverage });
         effect(Reflections, { March, Reach });
         effect(Bounce, { Spread, Samples });
         effect(Lights, { Fog });
@@ -92,7 +92,6 @@ namespace graphics
         options.Fog = amount(Fog, FogEnabled);
         options.Shafts = amount(Shafts, ShaftsEnabled);
         options.Resolution = page.Value(Resolution);
-        options.Softness = page.Value(Softness);
         options.Range = page.Value(Range);
         options.Coverage = page.Value(Coverage) * .01f;
         options.Smooth = page.IsEnabled(Smooth);

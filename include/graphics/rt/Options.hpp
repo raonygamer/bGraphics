@@ -54,7 +54,6 @@ namespace graphics::rt
 
         bool JitterCache = true;          ///< Reuse stable receivers across subpixel projection changes.
         bool Shadows = false;             ///< Trace visibility to directional and nearby lights.
-        float ShadowSoftness = .5f;       ///< Normalised sky emitter radius.
         bool Resample = false;            ///< Resample local lights through reservoirs (ReSTIR DI): every emitter outside Cached, dense dim fixtures in Cached.
         bool Reflections = false;         ///< Trace opaque reflective materials.
         bool DeferredReflections = false; ///< The only possible receivers follow the world blur.

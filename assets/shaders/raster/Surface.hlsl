@@ -14,7 +14,7 @@ float ShadowCascade(float3 coord,uint cascade,bool filtered,float2 slope) {
     float2 texel=(coord.xy*float2(.5,-.5)+.5)*shadowconfig.y-.5;
     int2 base=int2(floor(texel));
     float lit=0;
-    if(!filtered || shadowtuning.x==0) {
+    if(!filtered) {
         float depth=shadow_image.Load(int4(clamp(int2(texel+.5),0,int(shadowconfig.y)-1),cascade,0));
         return coord.z-.00008<=depth?1:0;
     }
@@ -107,7 +107,7 @@ float4 Surface(float4 pos : SV_Position) : SV_Target {
     receiver=all((asuint(receiver)&0x7f800000u)!=0x7f800000u)?receiver:float3(0,0,0);
     float2 near_slope=0,far_slope=0;
 #ifdef CASCADES
-    if (fxstrength.x>0 && fxlight.w>0 && shadowconfig.x>0 && shadowtuning.x>0) {
+    if (fxstrength.x>0 && fxlight.w>0 && shadowconfig.x>0) {
         near_slope=ShadowReceiverSlope(receiver,0);
         far_slope=ShadowReceiverSlope(receiver,1);
     }

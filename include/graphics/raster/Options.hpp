@@ -39,7 +39,6 @@ namespace graphics::raster
         float Fog = 1;                   ///< Local light scattering.
         float Shafts = 1;                ///< Directional scattering.
         std::uint32_t Resolution = 2048; ///< Texels along each cascade.
-        float Softness = 2;              ///< Visibility filter radius.
         float Range = 96;                ///< Half extent of the outer cascade.
         float Coverage = 0.35;           ///< Minimum opacity of a shadow caster.
         bool Smooth = true;              ///< Bilateral shaft smoothing.

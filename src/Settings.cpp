@@ -101,7 +101,6 @@ namespace graphics
                 Row::Toggle("rt_original_water", label("bgraphics/rt_original_water", "ORIGINAL WATER")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS"), true),
-                Row::Range("rt_shadow_softness", label("bgraphics/rt_shadow_softness", "SUN SOFTNESS"), 100, 0, 100, 10, "%"),
                 Row::Toggle("rt_resample_lights", label("bgraphics/rt_resample_lights", "RESTIR DI"), true),
                 Row::Toggle("rt_reflections", label("bgraphics/rt_reflections", "REFLECTIONS"), true),
                 Row::Range("rt_reflection_strength", label("bgraphics/rt_reflection_strength", "STRENGTH"), 100, 10, 150, 10, "%"),
@@ -137,7 +136,6 @@ namespace graphics
                 Row::Range("shader_fog", label("bgraphics/local_light_fog", "LOCAL LIGHT FOG"), 100, 0, 200, 10, "%"),
                 Row::Range("shader_shafts", label("bgraphics/volumetric_brightness", "VOLUMETRIC BRIGHTNESS"), 100, 0, 200, 10, "%"),
                 Row::Range("shader_resolution", label("bgraphics/shadow_resolution", "SHADOW RESOLUTION"), 2048, 512, 4096, 512, " PX"),
-                Row::Range("shader_softness", label("bgraphics/shadow_softness", "SHADOW SOFTNESS"), 2, 0, 4, 1, " TEXELS"),
                 Row::Range("shader_range", label("bgraphics/shadow_distance", "SHADOW DISTANCE"), 96, 24, 192, 12, " M"),
                 Row::Range("shader_coverage", label("bgraphics/foliage_alpha_cutoff", "FOLIAGE ALPHA CUTOFF"), 35, 5, 90, 5, "%"),
                 Row::Toggle("shader_smooth", label("bgraphics/volumetric_smoothing", "VOLUMETRIC SMOOTHING"), true),
@@ -332,7 +330,6 @@ namespace graphics
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
         local->Title = shadows.GetLabel();
         local->Add(page.MakeRow(ResampleLights), 0);
-        local->Add(page.MakeRow(ShadowSoftness), 1);
         shadows.SetDetails(std::move(local));
         tracing->Add(std::move(shadows), 20);
         auto indirect = page.MakeRow(Indirect);
@@ -424,7 +421,6 @@ namespace graphics
             .Tracing = static_cast<rt::Mode>(page.Value(TracingMode)),
             .JitterCache = page.IsEnabled(JitterCache) && page.Value(Upscaler) != 0 && page.Value(TracingMode) != int(rt::Mode::Full),
             .Shadows = page.IsEnabled(RayShadows),
-            .ShadowSoftness = .01f * page.Value(ShadowSoftness),
             .Resample = page.IsEnabled(ResampleLights),
             .Reflections = page.IsEnabled(RayReflections),
             .ReflectionStrength = .01f * page.Value(ReflectionStrength),
@@ -571,8 +567,6 @@ namespace graphics
         if (row == ModelLODs && !visibility.IsSupported())
             return false;
         if (row == JitterCache && (!effects.CanReconstruct() || !page.Value(Upscaler) || page.Value(TracingMode) == int(rt::Mode::Full)))
-            return false;
-        if (row == ShadowSoftness && !page.IsEnabled(RayShadows))
             return false;
         // Outside Cached, resampled local light is filtered with the diffuse history.
         if (row == ResampleLights && (!page.IsEnabled(RayShadows) || (page.Value(TracingMode) != int(rt::Mode::Cached) && !page.IsEnabled(Indirect)) ||

@@ -57,7 +57,6 @@ namespace graphics
         OriginalWater,           ///< Keep the water's own surface and screen reflections under traced reflections.
         JitterCache,             ///< Allow stable receivers to survive temporal sample jitter.
         RayShadows,              ///< Direct light visibility.
-        ShadowSoftness,          ///< Angular size of the sky emitter.
         ResampleLights,          ///< Use reservoir resampling for overlapping fixed lights.
         RayReflections,          ///< Reflect opaque environment-mapped surfaces.
         ReflectionStrength,      ///< Weight of the traced specular response.
@@ -93,7 +92,6 @@ namespace graphics
         Fog,                     ///< Local light scattering.
         Shafts,                  ///< Directional scattering.
         Resolution,              ///< Texels along each cascade.
-        Softness,                ///< Visibility filter radius.
         Range,                   ///< Half extent of the outer cascade.
         Coverage,                ///< Minimum opacity of a shadow caster.
         Smooth,                  ///< Bilateral shaft smoothing.

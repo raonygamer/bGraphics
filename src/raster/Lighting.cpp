@@ -24,6 +24,8 @@ namespace graphics::raster
         constexpr Vector Day = { 1, .85f, .60f, .4f };
         /// Moonlight irradiance and intensity.
         constexpr Vector Night = { .55f, .70f, 1, .12f };
+        /// Radius of the shadow map filter in texels.
+        constexpr float ShadowFilter = 2;
 
         /// @param geometry Active scene or null during loading.
         /// @param sun Fitted direction or a resident celestial mesh.
@@ -81,7 +83,7 @@ namespace graphics::raster
         if (!options.Enhanced)
             return;
         Strength = { options.Shadows, options.TraceReflections ? 0.f : options.Reflections, options.Bounce, options.HasShafts() ? options.Shafts : 0.f };
-        Tuning = { options.Softness, options.Steps, options.Extent, float(options.Smooth) };
+        Tuning = { ShadowFilter, options.Steps, options.Extent, float(options.Smooth) };
         Quality = { options.March, options.Reach, options.Samples, options.Spread };
         Local = { 0, options.Lights, options.Fog, 1.f / 255.f };
         const float x = float((width + 1) / 2), y = float((height + 1) / 2);
