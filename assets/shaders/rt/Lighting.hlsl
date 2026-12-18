@@ -565,6 +565,22 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     if (old.z <= 0)
         return 0;
 #ifdef VOLUME
+    // Without the jitter cache a fixed eye still has a jittered projection.
+    // Its view is unchanged, so each cell keeps its segment and refines it
+    // in place, as with a fixed sample. A jittered edge that changes its
+    // endpoint falls back to the moving blend.
+    const float3 here = mul((float3x3)ViewToWorld, position - cameraPosition());
+    const float spacing = 2 * Grid.z * old.z / (Viewport.w * abs(OldLens.y));
+    if (length(old - here) <= .02 * spacing + .0005)
+    {
+        const float4 same = Previous.Load(int3(target, 0));
+        if (same.w > 0 && abs(same.w - depth) <= .012 + depth * .007)
+        {
+            guide = same;
+            stationary = true;
+            return diffuseHistory(History.Load(int3(target, 0)));
+        }
+    }
     // Reproject at the mean free path conditioned on scattering before
     // the surface. At low optical depth the centroid tends to the midpoint.
     const float3 eye = mul(float4(cameraPosition(), 1), OldView).xyz;
@@ -751,7 +767,16 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #endif
-    const bool settled = reusable && !motion && !refresh && old.w >= limit;
+#ifdef VOLUME
+    // A still eye ray keeps refining one estimate until its noise is gone,
+    // in every tracing mode. A moving eye keeps the short history that
+    // follows it, and so does air that a caster or wind moves through.
+    const bool still = stationary && old.w > 0 && limit > 1 && !motion && !(Air.z && moving(start, position, reach, WindLow, WindHigh, false));
+    const float horizon = still ? 64 : limit;
+#else
+    const float horizon = limit;
+#endif
+    const bool settled = reusable && !motion && !refresh && old.w >= horizon;
     if (settled && !dirty)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
@@ -762,15 +787,18 @@ void main(uint3 id : SV_DispatchThreadID)
     // The broad sky and the narrow sun have different response times.
     // Preserve diffuse confidence through local changes, but re-evaluate
     // the solar disk promptly when a caster moves through its path.
-    const float age = min(old.w, limit - 1);
+    const float age = min(old.w, horizon - 1);
     const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
     float3 distant;
     const float3 local = scattering(start, position, id.xy, sequence, distant);
     const float diskAge = motion || wind ? min(1., age) : age;
     const float3 history = float3(age, age, diskAge);
     const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
+    // Local beams depend on the whole eye ray, so only the same ray keeps
+    // their average. A light change or a moving caster starts it again.
+    const float beamAge = still && !dirty ? age : 0;
     Guide[id.xy] = float4(sky, depth);
-    Light[id.xy] = float4(local, age + 1);
+    Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
 #else
     if (reset)
         old.w = min(old.w, 2);

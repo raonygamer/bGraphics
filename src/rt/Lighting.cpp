@@ -289,7 +289,10 @@ namespace graphics::rt
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Reservoirs, surface->ReservoirFailure, records * cells);
             surface->Records = records;
         }
-        prepare(air, AirSteps[options.Quality], unsigned((parameters.Air[1] > 0 && options.View == Debug::Off) || options.View == Debug::Scattering), parameters.Volume, cache);
+        // Every tracing mode accumulates the scattering estimate over frames,
+        // or each frame repeats one noise pattern. Only Cached stops tracing
+        // converged cells.
+        prepare(air, AirSteps[options.Quality], unsigned((parameters.Air[1] > 0 && options.View == Debug::Off) || options.View == Debug::Scattering), parameters.Volume, true);
         const bool specular = options.Reflects() && !options.DeferredReflections && mask && pass.Colour.View;
         // The cache encodes distances from .002 through 120 m and reserves
         // the final two material codes for cutouts and transient instances.
