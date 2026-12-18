@@ -130,13 +130,17 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
     return Air.y > 0 ? weight * exp(-Air.y * distance) : weight;
 }
 
+// Most visibility pairs across one emitter. The lighting lattice resolves
+// penumbrae with the quality's full set; a pass that shades every pixel, or
+// a reflection hit, takes one pair to spend the same rays per screen area.
+static uint s_PenumbraPairs = 4;
 static const float s_FaintLight = .02; // irradiance below which a penumbra needs no extra rays
 
 // Pairs of visibility rays across an emitter. A contribution too faint to
 // show steps in its penumbra needs only one.
 uint aperturePairs(float weight, Emitter source)
 {
-    return weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < s_FaintLight ? 1 : Trace.z + 1;
+    return weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < s_FaintLight ? 1 : min(s_PenumbraPairs, Trace.z + 1);
 }
 
 // Opposite pairs on a unit disk. The sample frame is independent of the camera.
