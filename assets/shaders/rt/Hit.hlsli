@@ -149,6 +149,10 @@ uint aperturePairs(float weight, Emitter source)
 
 // Opposite pairs on a unit disk. The sample frame is independent of the camera.
 static const float2 s_Disk[4] = { float2(.53,.24), float2(-.38,.74), float2(-.78,.18), float2(.24,.82) };
+// A stochastic estimate that a filtered history integrates over frames may
+// take a single pair at a point that moves across the aperture every frame.
+static bool s_MovingAperture = false;
+static float2 s_Aperture = 0;
 
 // Cone.xy is a fit to the inverse CDF of emitted power along the column.
 // Opposite offsets integrate the width without moving with the camera.
@@ -259,7 +263,8 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     float furthest = 0;
     for (uint i = 0; i < pairs; ++i)
     {
-        const float3 shift = s_Disk[i].x * x + s_Disk[i].y * y;
+        const float2 disk = s_MovingAperture ? s_Aperture : s_Disk[i];
+        const float3 shift = disk.x * x + disk.y * y;
         for (uint side = 0; side < 2; ++side)
         {
             float3 ray;

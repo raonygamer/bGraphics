@@ -124,7 +124,19 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const float weight = total / (confidence * chosenTarget);
     cursor = chosen;
     nextEmitter(cursor, chosen + 1, origin, origin, source);
+    // The winner joins the filtered diffuse history, which integrates its
+    // aperture over frames as it does the choice of emitter. One opposite
+    // pair, at a point moving on a low-discrepancy sequence per receiver,
+    // replaces the fixed pattern that an exact estimate needs.
+    const uint base = hash(cell.x + cell.y * Grid.x);
+    const float2 u = frac(float2(base >> 8, hash(base) >> 8) * (1. / 16777216) + float(Trace.w & 4095u) * float2(.75487767, .56984029));
+    s_Aperture = sqrt(u.x) * float2(cos(6.2831853 * u.y), sin(6.2831853 * u.y));
+    s_MovingAperture = true;
+    const uint pairs = s_PenumbraPairs;
+    s_PenumbraPairs = 1;
     const float3 light = local(origin, normal, source);
+    s_PenumbraPairs = pairs;
+    s_MovingAperture = false;
     storeEmitter(cell, chosen, emitterIdentity(source), any(light > 0) ? weight : 0, limit);
     return light * weight;
 }
