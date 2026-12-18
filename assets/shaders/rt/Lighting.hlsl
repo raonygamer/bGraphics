@@ -602,11 +602,14 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
     const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
 #ifdef VOLUME
-    // A new camera always retraces the current segment. Blend only the
-    // sky component where endpoints still agree, with short, continuous
+    // A new camera always retraces the current segment. Blend the sky and
+    // the local beams where endpoints still agree, with short, continuous
     // confidence through movement and immediate rejection at disocclusions.
+    // Without this a moving eye sees each beam from one visibility sample
+    // per cell, and occluders in the beam leave blotches after filtering.
     const int2 corner = int2(floor(lattice));
     float4 total = 0;
+    float3 beams = 0;
     for (int i = 0; i < 4; ++i)
     {
         const int2 q = corner + int2(i & 1, i >> 1);
@@ -617,13 +620,15 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
         if (prior.w <= 0 || error >= 1)
             continue;
         const float2 kernel = 1 - abs(lattice - q);
-        const float age = History.Load(int3(q, 0)).w;
-        total += kernel.x * kernel.y * (1 - error) * min(7., age) * float4(prior.rgb, 1);
+        const float4 past = History.Load(int3(q, 0));
+        const float weight = kernel.x * kernel.y * (1 - error) * min(7., past.w);
+        total += weight * float4(prior.rgb, 1);
+        beams += weight * past.rgb;
     }
     if (total.w < .05)
         return 0;
     guide = float4(total.rgb / total.w, depth);
-    return float4(0, 0, 0, total.w * (1 - smoothstep(.5, 5, travel)));
+    return float4(beams / total.w, total.w * (1 - smoothstep(.5, 5, travel)));
 #else
     // Interpolate only diffuse history. A moving eye or projection jitter can
     // otherwise switch a surface between two independent sample sequences.
@@ -771,7 +776,8 @@ void main(uint3 id : SV_DispatchThreadID)
     // A still eye ray keeps refining one estimate until its noise is gone,
     // in every tracing mode. A moving eye keeps the short history that
     // follows it, and so does air that a caster or wind moves through.
-    const bool still = stationary && old.w > 0 && limit > 1 && !motion && !(Air.z && moving(start, position, reach, WindLow, WindHigh, false));
+    const bool calm = !motion && !(Air.z && moving(start, position, reach, WindLow, WindHigh, false));
+    const bool still = stationary && old.w > 0 && limit > 1 && calm;
     const float horizon = still ? 64 : limit;
 #else
     const float horizon = limit;
@@ -794,9 +800,10 @@ void main(uint3 id : SV_DispatchThreadID)
     const float diskAge = motion || wind ? min(1., age) : age;
     const float3 history = float3(age, age, diskAge);
     const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
-    // Local beams depend on the whole eye ray, so only the same ray keeps
-    // their average. A light change or a moving caster starts it again.
-    const float beamAge = still && !dirty ? age : 0;
+    // Local beams depend on the whole eye ray. A moving eye keeps the
+    // reprojected average with the short confidence of its travel; a
+    // light change or a caster moving through the air starts it again.
+    const float beamAge = calm && !dirty ? age : 0;
     Guide[id.xy] = float4(sky, depth);
     Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
 #else
