@@ -208,6 +208,21 @@ With Cached tracing, AO filtering and the preset ray count, the previous first a
 
 Median AO time on the moving Treneska routes changed from 6.76 to 6.65 ms in the forest, 2.16 to 1.84 ms in the tunnel and 2.73 to 2.53 ms on the hillside. The Naszran sewer sweep went from 2.80 to 2.63 ms. These figures include guide generation and exclude the denoiser.
 
+Ultra traces one AO ray per pixel since 0.26.32, as High does; it keeps the longer five-step march. The temporal and wavelet filters recover the rest.
+
+| Tivliz U5, native, FULL | 3 rays (ms) | 1 ray (ms) | Change |
+| --- | ---: | ---: | ---: |
+| View 0, panning | 10.45 | 9.58 | −8.3% |
+| View 0, still | 10.57 | 9.67 | −8.5% |
+| View 2, panning | 9.13 | 8.21 | −10.1% |
+| View 2, still | 9.11 | 8.21 | −9.9% |
+| View 4, panning | 10.94 | 9.93 | −9.2% |
+| View 4, still | 10.83 | 9.94 | −8.2% |
+| View 7, panning | 11.24 | 10.16 | −9.6% |
+| View 7, still | 11.44 | 10.38 | −9.3% |
+
+Each value is the mean of two paced runs in balanced order, and only the occlusion pass changed, from about 1.47 to 0.60 ms. Stills come out evenly 0.2 to 0.6% brighter, a slightly weaker occlusion, with no pattern in the difference. In the Veblensk pans grain rose by 0.6 to 0.9% natively and with FSR, against ±0.1% between two runs of the same build, and in play the difference was not visible.
+
 ### Direct visibility
 
 In mixed lighting the direct image keeps the sun visibility separately from the local contribution. A changing lamp no longer forces a new sky ray. A bounce-only refresh keeps both terms. When a moving object's bounds intersect the bounce neighborhood, a tighter test checks the direct shadow paths. Displaced receivers still trace fresh visibility.
@@ -251,7 +266,7 @@ Each value is the mean of two paced runs in balanced order. The four wide passes
 
 ### Ray order
 
-When tracing three AO rays, each lane visits the sample with the highest sphere coordinate first. This aligns the traversal order within a wave. The loop still visits all three sample indices exactly once. Reordering the lanes of a GI workgroup by diffuse stratum also looked promising, but did not consistently help in the tunnel or on the hillside, so GI keeps the original pixel order.
+When tracing three AO rays, as a manual count can, each lane visits the sample with the highest sphere coordinate first. This aligns the traversal order within a wave. The loop still visits all three sample indices exactly once. Reordering the lanes of a GI workgroup by diffuse stratum also looked promising, but did not consistently help in the tunnel or on the hillside, so GI keeps the original pixel order.
 
 The AO interval during the forest sweep changed from 6.58 to 6.42 ms. On the hillside it changed from 2.55 to 2.51 ms, though the median for the whole RT interval rose from 8.42 to 8.66 ms on that run. The tunnel AO interval stayed near 1.82 ms.
 

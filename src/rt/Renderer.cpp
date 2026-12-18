@@ -21,7 +21,7 @@ namespace graphics::rt
         /// Flag beside the kernel radius in Sequence.y: wide wavelet passes take half their taps.
         constexpr std::uint32_t SparseKernel = 0x100;
 
-        constexpr Preset Presets[] = { { 2, 1, 3, 1 }, { 2, 2, 4, 1 }, { 1, 1, 4, 2 }, { 1, 3, 5, 2 } }; ///< Low to ultra.
+        constexpr Preset Presets[] = { { 2, 1, 3, 1 }, { 2, 2, 4, 1 }, { 1, 1, 4, 2 }, { 1, 1, 5, 2 } }; ///< Low to ultra.
         using UInt4 = std::array<std::uint32_t, 4>;                                                      ///< Four HLSL unsigned integers.
 
         /// Register b0 of the full-screen and compute shaders.
