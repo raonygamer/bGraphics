@@ -12,7 +12,7 @@ namespace graphics::rt
         stride(std::max<VkDeviceSize>(256, device.Properties.limits.minUniformBufferOffsetAlignment))
     {
         constants.Create(device, stride * LightingBlock + LightingBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
-        for (std::uint32_t index = 0; index < 5; ++index)
+        for (std::uint32_t index = 0; index < WaveletSteps; ++index)
         {
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
@@ -60,10 +60,14 @@ namespace graphics::rt
     {
         // A quality change can remove a wavelet or refinement pass. Keep each layout of active bindings
         // in its own set so an earlier output does not remain bound when another stage takes its place.
-        const auto index = static_cast<std::uint32_t>(stage);
-        const auto wavelet = static_cast<std::uint32_t>(Stage::Wavelet);
-        const auto iterations = index > wavelet ? 4u : 0u;
-        const auto set = replay ? sets.back() : sets.at(index + (index == wavelet ? step : iterations));
+        auto index = static_cast<std::uint32_t>(stage);
+        if (stage > Stage::Wavelet)
+            index += WaveletSteps - 1;
+        if (stage > Stage::SunWavelet)
+            index += SunSteps - 1;
+        if (stage == Stage::Wavelet || stage == Stage::SunWavelet)
+            index += step;
+        const auto set = replay ? sets.back() : sets.at(index);
         std::array<VkWriteDescriptorSet, 24> updates = {};
         std::uint32_t count = 0;
         const auto bind = [&](std::uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet&
@@ -77,7 +81,8 @@ namespace graphics::rt
             return write;
         };
         const bool lighting = stage >= Stage::Irradiance;
-        const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride, 256 }, { constants.Handle, stride * (lighting ? LightingBlock : 2 + step), lighting ? LightingBytes : 4u } };
+        const bool sun = stage == Stage::SunTemporal || stage == Stage::SunVariance || stage == Stage::SunWavelet;
+        const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride * (sun ? SunBlock : 1), 256 }, { constants.Handle, stride * (lighting ? LightingBlock : 2 + step), lighting ? LightingBytes : 4u } };
         for (std::uint32_t i = 0; i < 3; ++i)
             bind(i, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo = &uniforms[i];
         const VkWriteDescriptorSetAccelerationStructureKHR acceleration = {
@@ -139,7 +144,7 @@ namespace graphics::rt
         // Lighting reads its previous surface at 7 and the temporal filter its
         // previous guides. The filter takes the mask in the material's place.
         if (inputs.Mask)
-            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : (stage == Stage::TemporalMasked ? 22 : 7), VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
+            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : (stage == Stage::TemporalMasked || stage == Stage::SunTemporal ? 22 : 7), VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)
@@ -166,7 +171,7 @@ namespace graphics::rt
         const VkDescriptorBufferInfo reservoirs = { inputs.Reservoirs, 0, VK_WHOLE_SIZE };
         if (inputs.Reservoirs)
             bind(21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &reservoirs;
-        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::SunRays || stage == Stage::ForegroundCells || specular;
+        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::SunRays || stage == Stage::SunSamples || stage == Stage::ForegroundCells || specular;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
         {

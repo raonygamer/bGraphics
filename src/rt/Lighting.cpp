@@ -1,6 +1,7 @@
 #include <foundry/Logger.hpp>
 #include <graphics/raster/Lighting.hpp>
 #include <graphics/rt/Renderer.hpp>
+#include <graphics/rt/Signals.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,9 @@ namespace graphics::rt
 
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
 
+        /// Most frames in the history of the sun sampled over its disk.
+        constexpr std::uint32_t SunHistory = 32;
+
         /// @param commands Queue recording containing adjacent lighting passes.
         /// @param source Stages accessing the shared fields before this dependency.
         /// @param destination Stages consuming their results.
@@ -86,6 +90,14 @@ namespace graphics::rt
     /// Two generations of incident radiance with the receiving surface and view for reprojection.
     struct LightField
     {
+        /// How the sun is traced at every pixel, as the lighting constants' Cells.z gives it.
+        enum class SunTrace : std::uint32_t
+        {
+            Lattice, ///< Only on the lighting lattice.
+            Point,   ///< One ray to the centre of the disk, softened by blocker distance.
+            Disk     ///< One point of the disk at a time, filtered over time and space.
+        };
+
         VkExtent2D Full;                    ///< Actual world viewport.
         UInt4 Grid;                         ///< Sampling lattice in pixels.
         std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
@@ -97,8 +109,9 @@ namespace graphics::rt
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
         bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
-        gpu::Image Sunlight;                ///< Obscured fraction of the sun at every pixel, when traced there.
-        gpu::Image SunGuide;                ///< Normal, blocker range and depth of each pixel's sun ray, for its penumbra.
+        SunTrace Pixel = SunTrace::Lattice; ///< How the sun is traced at every pixel.
+        gpu::Image Sunlight;                ///< Obscured fraction of the sun at every pixel, for a point sun.
+        std::unique_ptr<Signals> Disk;      ///< Samples of the solar disk and their filter's storage, for a disk sun.
         std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
         raster::Lighting::Sun Sky = {};     ///< Sky that lit the previous frame.
         Vector Minimum = {};                ///< Prior lower extent of animated geometry and presence flag.
@@ -152,21 +165,25 @@ namespace graphics::rt
         /// @param history Retain the previous signal and guide for reprojection.
         /// @param mixed Integrate indirect light separately from direct shadows.
         /// @param filterAir Reconstruct scattered light before upsampling.
-        /// @param sun Trace the sun at every pixel instead of on the lattice.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir, bool sun) :
+        /// @param pixel How to trace the sun at every pixel.
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir, SunTrace pixel) :
             Full(full),
-            Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
+            Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 },
+            Pixel(pixel)
         {
-            std::array<VkImageMemoryBarrier, 7> barriers = {};
+            std::array<VkImageMemoryBarrier, 6> barriers = {};
             unsigned count = 0;
             FilterAir = filterAir;
-            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr, sun ? &Sunlight : nullptr, sun ? &SunGuide : nullptr };
+            const bool point = pixel == SunTrace::Point;
+            if (pixel == SunTrace::Disk)
+                Disk = std::make_unique<Signals>(device, commands, full, 1, true, false);
+            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr, point ? &Sunlight : nullptr };
             for (auto* image : images)
             {
                 if (!image)
                     continue;
-                const bool pixel = image == &Sunlight || image == &SunGuide;
-                image->Create(device, pixel ? full : VkExtent2D{ Grid[0], Grid[1] }, image == &Sunlight ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT);
+                const bool screen = image == &Sunlight;
+                image->Create(device, screen ? full : VkExtent2D{ Grid[0], Grid[1] }, screen ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
@@ -252,7 +269,8 @@ namespace graphics::rt
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const LightField* previous = nullptr;
-        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool history, bool mixed = false, bool sunlight = false)
+        using SunTrace = LightField::SunTrace;
+        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool history, bool mixed = false, SunTrace pixel = SunTrace::Lattice)
         {
             if (!mode)
             {
@@ -260,8 +278,8 @@ namespace graphics::rt
                 return;
             }
             const bool filterAir = &field == &air && parameters.Air[0] > 0;
-            if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || bool(field->Sunlight.Handle) != sunlight || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir, sunlight);
+            if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || field->Pixel != pixel || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir, pixel);
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
@@ -302,7 +320,10 @@ namespace graphics::rt
             surface.reset();
         // Ultra traces the sun at every pixel: a shadow edge on the lattice
         // steps in whole cells. Cached keeps reusing the lattice's sun rays.
-        const bool pixelSun = options.Shadows && options.Quality == 3 && options.Tracing != Mode::Cached;
+        // A sun with a disk samples it, and the filters integrate the penumbra.
+        auto pixelSun = SunTrace::Lattice;
+        if (options.Shadows && options.Quality == 3 && options.Tracing != Mode::Cached)
+            pixelSun = options.ShadowSoftness > 0 ? SunTrace::Disk : SunTrace::Point;
         prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse, pixelSun);
         if (probes)
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
@@ -397,7 +418,7 @@ namespace graphics::rt
         // Exact direct light of the visible receivers lights reflection hits
         // on the same surfaces. Resampled light is stochastic per receiver.
         const bool lit = surface && surface->Direct.Handle && !records && !resample;
-        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, surface && surface->Sunlight.Handle ? 1u : 0u, 0 };
+        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, surface ? static_cast<std::uint32_t>(surface->Pixel) : 0u, 0 };
         frame.CellGuide = lit ? &surface->Guide[surface->Index] : nullptr;
         frame.CellLight = lit ? &surface->Direct : nullptr;
         parameters.PreviousView = prior.WorldToView;
@@ -451,21 +472,27 @@ namespace graphics::rt
             const auto i = t.Index;
             const bool soften = trace != Stage::Scattering && options.Shadows && options.ShadowSoftness > 0;
             // A sun traced at every pixel replaces the lattice's own sun ray
-            // and its penumbra. The raw view shows that ray unfiltered.
-            const bool sunRays = trace != Stage::Scattering && t.Sunlight.Handle;
-            const bool sunFilter = sunRays && soften && options.View != Debug::RawShadows;
-            const bool penumbra = soften && !sunRays;
-            const auto dispatch = [&](Stage stage, const Inputs& inputs)
+            // and its penumbra. The raw view shows the disk's samples unfiltered.
+            const auto traced = trace == Stage::Scattering ? SunTrace::Lattice : t.Pixel;
+            const bool raw = options.View == Debug::RawShadows;
+            const bool sunRays = traced == SunTrace::Point;
+            const bool sunDisk = traced == SunTrace::Disk;
+            const bool penumbra = soften && traced == SunTrace::Lattice;
+            // The occlusion's own sets and constants stay bound for its later
+            // passes. The sun's samples run through those programs with theirs.
+            const auto dispatch = [&](Stage stage, const Inputs& inputs, Stage program = Stage::Fullscreen, std::uint32_t step = 0)
             {
-                const auto set = frame.Bind(pass, stage, inputs);
-                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, inputs.Mask != VK_NULL_HANDLE, options.ShareRays && trace != Stage::Scattering));
+                const bool shared = program == Stage::Fullscreen;
+                const auto set = frame.Bind(pass, stage, inputs, step);
+                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, shared ? programs.Get(stage, pass, inputs.Mask != VK_NULL_HANDLE, options.ShareRays && trace != Stage::Scattering) : programs.Get(program, pass));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-                const bool pixel = stage == Stage::SunRays || stage == Stage::SunFilter;
+                const bool pixel = stage == Stage::SunRays || stage == Stage::SunSamples || !shared;
                 const auto width = pixel ? t.Full.width : t.Grid[0];
                 const auto height = pixel ? t.Full.height : t.Grid[1];
                 vkCmdDispatch(pass.Commands, (width + 7) / 8, (height + 7) / 8, 1);
-                const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || penumbra || sunRays;
-                const bool more = (stage == trace && filter) || stage == Stage::Denoise || (stage == Stage::DenoiseWide && sunRays) || (stage == Stage::SunRays && sunFilter);
+                const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || penumbra || sunRays || sunDisk;
+                const bool more = (stage == trace && filter) || stage == Stage::Denoise || (stage == Stage::DenoiseWide && (sunRays || sunDisk)) ||
+                                  (stage == Stage::SunSamples && !raw) || stage == Stage::SunTemporal || stage == Stage::SunVariance || (stage == Stage::SunWavelet && step + 1 < Submission::SunSteps);
                 Order(pass.Commands, Compute, more ? Compute : Fragment);
                 Mark(pass.Commands, Name(stage));
             };
@@ -501,17 +528,57 @@ namespace graphics::rt
                 dispatch(Stage::Penumbra, { .Guides = &t.Guide[i], .Output = signal });
                 Keep(pass, "surface-filtered", *signal);
             }
+            const gpu::Image* shadow = nullptr;
             if (sunRays)
             {
-                dispatch(Stage::SunRays, { .Output = &t.Sunlight, .Mask = mask, .Second = &t.SunGuide });
-                if (sunFilter)
-                    dispatch(Stage::SunFilter, { .Guides = &t.SunGuide, .Output = &t.Sunlight });
+                dispatch(Stage::SunRays, { .Output = &t.Sunlight, .Mask = mask });
                 Keep(pass, "sun-shadow", t.Sunlight);
+                shadow = &t.Sunlight;
+            }
+            if (sunDisk)
+            {
+                // The occlusion's temporal, variance and wavelet filters
+                // integrate the disk. The raw view shows this frame's samples.
+                // Its history is the temporal result, not the first wavelet
+                // step: fed back, the wavelet would lighten thin shadows more
+                // every frame. The history alternates with the first work
+                // image, and the spent samples hold the wavelet steps.
+                auto& s = *t.Disk;
+                const bool valid = s.Last != UINT64_MAX && s.Last + 1 == info.Frame && s.Revision == data.LightRevision && s.Samples == pass.Samples &&
+                                   s.Parameters.ShadowSoftness == options.ShadowSoftness && prior.Depth == camera.Depth && sun.SameSource(t.Sky);
+                const auto& before = valid ? prior : camera;
+                const Effect constants = { before.WorldToView, before.Projection, { s.Size.width, s.Size.height, 1, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { 0, 0, 1, valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), 2 | SparseKernel | SharpSignal, 1, SunHistory } };
+                frame.Write(std::as_bytes(std::span(&constants, 1)), Submission::SunBlock);
+                const auto index = s.Index;
+                const auto* guides = &s.Guides[index];
+                const auto* moments = &s.Moments[index];
+                dispatch(Stage::SunSamples, { .Output = &s.Noisy, .Mask = mask, .Second = guides });
+                Keep(pass, "sun-samples", s.Noisy);
+                shadow = &s.Noisy;
+                if (!raw)
+                {
+                    const auto* past = index ? &s.Work[0] : &s.History;
+                    const auto* next = index ? &s.History : &s.Work[0];
+                    dispatch(Stage::SunTemporal, { .Guides = guides, .Previous = &s.Guides[index ^ 1], .Signal = &s.Noisy, .History = past, .Moments = &s.Moments[index ^ 1], .Output = next, .Mask = mask, .Second = moments }, mask ? Stage::TemporalMasked : Stage::Temporal);
+                    dispatch(Stage::SunVariance, { .Guides = guides, .Signal = next, .Moments = moments, .Output = &s.Work[1] }, Stage::Variance);
+                    shadow = &s.Work[1];
+                    for (std::uint32_t step = 0; step < Submission::SunSteps; ++step)
+                    {
+                        const auto* output = shadow == &s.Work[1] ? &s.Noisy : &s.Work[1];
+                        dispatch(Stage::SunWavelet, { .Guides = guides, .Signal = shadow, .Moments = moments, .Output = output }, step ? Stage::Wavelet : Stage::LocalWavelet, step);
+                        shadow = output;
+                    }
+                    Keep(pass, "sun-filtered", *shadow);
+                    s.Index ^= 1;
+                    s.Last = info.Frame;
+                    s.Revision = data.LightRevision;
+                    s.Samples = pass.Samples;
+                    s.Parameters = options;
+                }
             }
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
-                const auto* shadow = sunRays ? &t.Sunlight : nullptr;
                 if (options.View >= Debug::RawShadows)
                 {
                     diagnostic.Guides = &t.Guide[i];

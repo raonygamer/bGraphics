@@ -3,6 +3,7 @@
 #include <cstring>
 #include <foundry/Logger.hpp>
 #include <graphics/rt/Renderer.hpp>
+#include <graphics/rt/Signals.hpp>
 #include <utility>
 
 namespace graphics::rt
@@ -17,9 +18,6 @@ namespace graphics::rt
             std::uint32_t Steps;   ///< Wavelet iterations.
             std::uint32_t Reach;   ///< Kernel radius in taps.
         };
-
-        /// Flag beside the kernel radius in Sequence.y: wide wavelet passes take half their taps.
-        constexpr std::uint32_t SparseKernel = 0x100;
 
         constexpr Preset Presets[] = { { 2, 1, 3, 1 }, { 2, 2, 4, 1 }, { 1, 1, 4, 2 }, { 1, 1, 5, 2 } }; ///< Low to ultra.
         using UInt4 = std::array<std::uint32_t, 4>;                                                      ///< Four HLSL unsigned integers.
@@ -37,17 +35,7 @@ namespace graphics::rt
             std::array<float, 2> Jitter;               ///< Projection shift in render pixels for cached surface lighting.
         };
 
-        /// Register b1 of the ambient occlusion shaders.
-        struct Constants
-        {
-            scene::Camera::Matrix PreviousWorldToView;  ///< Last frame's eye space.
-            scene::Camera::Vector PreviousProjectionXY; ///< Last projection.
-            UInt4 Size;                                 ///< Signal size, pixel spacing and depth samples.
-            scene::Camera::Vector Settings;             ///< Radius, strength, rays and history validity.
-            UInt4 Sequence;                             ///< Frame index and filter radius.
-        };
-
-        static_assert(sizeof(View) == 160 && sizeof(Constants) == 128);
+        static_assert(sizeof(View) == 160);
         constexpr VkPipelineStageFlags Readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; ///< Signal consumers.
         constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
 
@@ -60,63 +48,6 @@ namespace graphics::rt
             vkCmdPipelineBarrier(commands, source, destination, 0, 1, &barrier, 0, nullptr, 0, nullptr);
         }
     }
-
-    /// Device-local denoiser storage shared by successive frames in queue order.
-    struct Signals
-    {
-        VkExtent2D Full;                    ///< Original image size.
-        std::uint32_t Divisor;              ///< Integer downsampling factor.
-        VkExtent2D Size;                    ///< Signal grid rounded up at the edges.
-        std::array<gpu::Image, 2> Guides;   ///< Ping-pong surface normals and depth.
-        std::array<gpu::Image, 2> Moments;  ///< Ping-pong statistics.
-        std::array<gpu::Image, 2> Work;     ///< Temporary filter results.
-        std::array<gpu::Image, 2> Refined;  ///< Discontinuity history at full resolution for half-rate tracing.
-        gpu::Image Noisy;                   ///< Current raw visibility.
-        gpu::Image Metrics;                 ///< Only allocated for the diagnostic views.
-        gpu::Image History;                 ///< First wavelet output for reprojection.
-        std::uint64_t Last = UINT64_MAX;    ///< Last filtered frame.
-        std::uint64_t Revision = 0;         ///< Unit generation for the last result.
-        VkSampleCountFlagBits Samples = {}; ///< Depth coverage used for the previous guides.
-        Options Parameters = {};            ///< Parameters of the last result.
-        unsigned Index = 0;                 ///< Next destination.
-
-        /// @param device Device owning the signal allocation.
-        /// @param commands Command buffer for initial transitions.
-        /// @param full Dimensions of the destination.
-        /// @param divisor Sampling interval.
-        /// @param filter Allocate history, moments and wavelet storage.
-        /// @param measure Capture query counters or temporal decisions.
-        Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor, bool filter, bool measure) :
-            Full(full),
-            Divisor(divisor),
-            Size{ (full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor }
-        {
-            std::array<VkImageMemoryBarrier, 11> barriers = {};
-            std::uint32_t count = 0;
-            const auto make = [&](gpu::Image& image, VkExtent2D size, VkFormat format)
-            {
-                image.Create(device, size, format);
-                barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = Access, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image.Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-            };
-            for (unsigned i = 0; i < (filter ? 2u : 1u); ++i)
-            {
-                make(Guides[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
-                if (filter)
-                {
-                    make(Moments[i], Size, VK_FORMAT_R16G16B16A16_SFLOAT);
-                    make(Work[i], Size, VK_FORMAT_R16G16_SFLOAT);
-                }
-                if (divisor > 1)
-                    make(Refined[i], full, VK_FORMAT_R16G16B16A16_SFLOAT);
-            }
-            if (measure)
-                make(Metrics, Size, VK_FORMAT_R16G16_SFLOAT);
-            make(Noisy, Size, VK_FORMAT_R16G16_SFLOAT);
-            if (filter)
-                make(History, Size, VK_FORMAT_R16G16_SFLOAT);
-            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, Readers, 0, 0, nullptr, 0, nullptr, count, barriers.data());
-        }
-    };
 
     Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& path) :
         device(pass),
@@ -368,7 +299,7 @@ namespace graphics::rt
                            t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.Revision &&
                            t.Samples == pass.Samples && t.Parameters.NeedsActors() == options.NeedsActors() && t.Parameters.Tracing == options.Tracing && t.Parameters.Radius == options.Radius && t.Parameters.Quality == options.Quality && prior.Depth == camera.Depth;
         const auto& previous = valid ? prior : camera;
-        const Constants constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach | (options.SparseAO ? SparseKernel : 0u), options.Tracing == Mode::Static || cached, options.AOHistory } };
+        const Effect constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach | (options.SparseAO ? SparseKernel : 0u), options.Tracing == Mode::Static || cached, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {

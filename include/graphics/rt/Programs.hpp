@@ -27,6 +27,9 @@ namespace graphics::rt
         Masked,              ///< Keep the first-person model and transparent draws out of the late composite.
         LocalWavelet,        ///< First wavelet pass with shared neighbourhoods.
         Heatmap,             ///< Unfiltered diagnostic values for the AO grid.
+        SunTemporal,         ///< Separate bindings for the temporal filter of the sun sampled over its disk.
+        SunVariance,         ///< Separate bindings for that sun's short-history variance.
+        SunWavelet,          ///< Separate bindings for that sun's wavelet iterations.
         Irradiance,          ///< Surface visibility or indirect light.
         Mixed,               ///< Direct visibility over independently accumulated indirect light.
         Probes,              ///< Diffuse queries with world-space irradiance samples.
@@ -40,12 +43,12 @@ namespace graphics::rt
         ReservoirIrradiance, ///< Bounce paths and local emitters both resampled through reservoirs.
         ReservoirMixed,      ///< Direct visibility over resampled bounce paths and local emitters.
         SunRays,             ///< Sun visibility at every pixel for the composite.
+        SunSamples,          ///< One sample of the solar disk at every pixel for its temporal filter.
         Scattering,          ///< Integrated illumination in the air.
         FilterAir,           ///< Spatial reconstruction of the scattering integral.
         Denoise,             ///< Variance-guided diffuse light filter.
         DenoiseWide,         ///< Dilated second pass and direct visibility resolve.
         Penumbra,            ///< Filter sky visibility without the GI denoiser.
-        SunFilter,           ///< Penumbra of the sun traced at every pixel.
         RoughRays,           ///< Trace and shade the incident specular signal.
         RoughCached,         ///< Reproject or trace and shade for the rough resolve.
         ReflectionRays,      ///< Reproject or trace single-sample intersections.

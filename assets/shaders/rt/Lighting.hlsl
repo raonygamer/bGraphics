@@ -143,32 +143,6 @@ void changes(float3 start, float3 end, float reach, out bool dirty, out bool res
     }
 }
 
-// Bound the receivers that may gain or lose an actor shadow, including indirect hits.
-bool moving(float3 start, float3 end, float reach, float4 low, float4 high, bool includeLocal = true)
-{
-    if (low.w == 0)
-        return false;
-    const float3 a = min(start, end) - reach;
-    const float3 b = max(start, end) + reach;
-    const float3 inverse = rcp(max(abs(Sun.xyz), .000001)) * select(Sun.xyz < 0, -1., 1.);
-    const float3 entry = (low.xyz - b) * inverse, exit = (high.xyz - a) * inverse;
-    const float3 near = min(entry, exit), far = max(entry, exit);
-    if (max(0, max(near.x, max(near.y, near.z))) <= min(s_Horizon, min(far.x, min(far.y, far.z))))
-        return true;
-    if (!includeLocal)
-        return false;
-    uint cursor = 0;
-    Emitter source;
-    while (nextEmitter(cursor, Counts.x, a, b, source))
-    {
-        const float3 radius = source.radius + abs(source.tubes.xyz) + source.tubes.w +
-                              (plume(source) ? float3(0, source.cone.x + abs(source.cone.y), 0) : 0);
-        if (all(max(b, source.position.xyz + radius) >= low.xyz) && all(min(a, source.position.xyz - radius) <= high.xyz))
-            return true;
-    }
-    return false;
-}
-
 // Intersect the camera segment with the emitting half of a spotlight.
 // Relative to the closest approach, the cone inequality is
 // slope*x - plane >= cosine*sqrt(x*x + radial). For a cone facing the

@@ -5,7 +5,8 @@ Texture2D<float4> Light : register(t5);
 #ifdef VOLUME
 Texture2D<float4> Surface : register(t6);
 #else
-// The obscured fraction of the sun at each pixel, when Cells.z is set.
+// The obscured fraction of the sun at each pixel when Cells.z is 1, its
+// filtered visibility over the solar disk when 2.
 Texture2D<float> SunShadow : register(t6);
 #endif
 #ifdef WORLD_MASK
@@ -52,7 +53,8 @@ float pixelSun(float2 pixel, float z)
             }
         }
 #endif
-    return SunShadow.Load(int3(p, 0));
+    const float value = SunShadow.Load(int3(p, 0));
+    return Cells.z == 2 ? 1 - value : value;
 }
 #endif
 
@@ -217,7 +219,10 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         discard;
     }
     if (Options.x == s_RawShadows && Cells.z)
-        return float4((1 - SunShadow.Load(int3(position.xy, 0))).xxx, 1);
+    {
+        const float value = SunShadow.Load(int3(position.xy, 0));
+        return float4((Cells.z == 2 ? value : 1 - value).xxx, 1);
+    }
     if (Options.x == s_RawShadows)
     {
         const int2 cell = int2(position.xy) / Grid.z;

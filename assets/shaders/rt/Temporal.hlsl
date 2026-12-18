@@ -17,6 +17,12 @@ Texture2D<uint> Stencil : register(t19);
 static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
 static const float s_MomentBlend = 0.2;
 
+// Catmull-Rom weights of the four taps around a fraction, from the one before.
+float4 catmullRom(float f)
+{
+    return float4(f * (-.5 + f * (1 - .5 * f)), 1 + f * f * (-2.5 + 1.5 * f), f * (.5 + f * (2 - 1.5 * f)), f * f * (-.5 + .5 * f));
+}
+
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -59,6 +65,9 @@ void main(uint3 id : SV_DispatchThreadID)
     float2 history = 0;
     float2 moments = 0;
     float frames = 0, found = 0;
+    int2 corner = 0;
+    float2 part = 0;
+    float lowest = 1e4, highest = -1e4;
     if (guide.w > 0 && Settings.w > 0)
     {
         const float2 pixel = texelPixel(id.xy);
@@ -67,8 +76,8 @@ void main(uint3 id : SV_DispatchThreadID)
         if (before.z > 0)
         {
             const float2 texel = previousTexel(before);
-            const int2 corner = int2(floor(texel));
-            const float2 part = texel - corner;
+            corner = int2(floor(texel));
+            part = texel - corner;
             for (int i = 0; i < 4; ++i)
             {
                 const int2 q = corner + int2(i & 1, i >> 1);
@@ -93,7 +102,10 @@ void main(uint3 id : SV_DispatchThreadID)
                 const float4 stored = Moments.Load(int3(q, 0));
                 if (stored.z == 0 || (stored.w < 0) != (estimate.y < 0))
                     continue;
-                history += weight * History.Load(int3(q, 0));
+                const float2 prior = History.Load(int3(q, 0));
+                lowest = min(lowest, prior.x);
+                highest = max(highest, prior.x);
+                history += weight * prior;
                 moments += weight * stored.xy;
                 frames += weight * stored.z;
                 found += weight;
@@ -109,11 +121,27 @@ void main(uint3 id : SV_DispatchThreadID)
     else
         frames = 1;
     const bool kept = found > 0.01;
+    // The upscaler moves each sample within its pixel, so the history is
+    // resampled every frame, which compounds into a blur. A signal with
+    // sharp edges takes a Catmull-Rom kernel over the surrounding texels
+    // when all four nearest belong to this surface, kept within their range.
+    if ((Sequence.y & 0x200u) && found > .999)
+    {
+        const float4 across = catmullRom(part.x), down = catmullRom(part.y);
+        float sharp = 0;
+        for (int j = 0; j < 4; ++j)
+            for (int i = 0; i < 4; ++i)
+                sharp += across[i] * down[j] * History.Load(int3(clamp(corner + int2(i, j) - 1, 0, int2(Size.xy) - 1), 0)).x;
+        history.x = clamp(sharp, lowest, highest);
+    }
 #ifdef METRICS
     Metrics[id.xy] = float2(kept ? 6 : gate, found);
 #endif
-    const float signalShare = kept ? max(s_SignalBlend, 1 / frames) : 1;
-    const float momentShare = kept ? max(s_MomentBlend, 1 / frames) : 1;
+    // A code between 0 and 1 raises both shares to it, for a receiver whose
+    // casters moved since the history was gathered.
+    const float least = max(0, estimate.y);
+    const float signalShare = kept ? max(max(s_SignalBlend, least), 1 / frames) : 1;
+    const float momentShare = kept ? max(max(s_MomentBlend, least), 1 / frames) : 1;
     moments = lerp(moments, float2(value, value * value), momentShare);
     // the blend over time varies less than one estimate: by this much for an exponential average
     const float remaining = signalShare / (2 - signalShare);

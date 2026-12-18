@@ -53,7 +53,10 @@ namespace graphics::rt
         std::shared_ptr<gpu::Buffer> Visibility;              ///< World samples retained until this dispatch retires.
         std::unique_ptr<gpu::Buffer> Nearby;                  ///< Two-metre cells in reach of moving geometry.
         std::shared_ptr<World> Geometry;                      ///< Keeps both acceleration levels alive.
-        static constexpr std::uint32_t LightingBlock = 7;     ///< Follows the last wavelet step.
+        static constexpr std::uint32_t WaveletSteps = 5;      ///< Most occlusion wavelet iterations, each with its own set and step block.
+        static constexpr std::uint32_t SunSteps = 3;          ///< Wavelet iterations of the sun sampled over its disk.
+        static constexpr std::uint32_t SunBlock = 7;          ///< Effect constants of that sun's filter, after the last wavelet step.
+        static constexpr std::uint32_t LightingBlock = 8;     ///< Follows the sun's filter constants.
         static constexpr std::uint32_t LightingBytes = 384;   ///< Space for emitters and dynamic bounds.
         std::unique_ptr<gpu::LightBuffer> Lights;             ///< Static tree and dynamic source records in this slot.
         std::shared_ptr<gpu::Image> Radiance;                 ///< Unfiltered specular signal referenced by pending commands.
@@ -66,7 +69,7 @@ namespace graphics::rt
         std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.
 
     private:
-        static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + 5; ///< Four extra wavelet iterations and one diagnostic replay.
+        static constexpr std::uint32_t MaxSets = static_cast<std::uint32_t>(Stage::Fullscreen) + WaveletSteps + SunSteps - 1; ///< Each wavelet iteration after the first, and one diagnostic replay.
         const RayDevice& rayDevice;                                                                 ///< Device samplers shared by all slots.
         VkDevice owner;                                                                             ///< Renderer device.
         VkDescriptorPool pool = VK_NULL_HANDLE;                                                     ///< All sets allocated once.

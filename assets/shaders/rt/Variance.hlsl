@@ -39,7 +39,10 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     moments /= total;
     // At a disocclusion an isolated hit has neither neighbouring receivers nor
-    // temporal evidence. An all-blocked first sample has zero measured variance.
+    // temporal evidence. An all-blocked first sample has zero measured variance,
+    // so occlusion assumes the open value. A hard-edged signal keeps its own
+    // estimate: an isolated texel inside a shadow is still in it.
     const float confidence = saturate((total * frames - 1) / (s_EnoughFrames - 1));
-    Output[id.xy] = float2(lerp(1, value / total, confidence), max(0, moments.y - moments.x * moments.x) * s_EnoughFrames / frames);
+    const float fallback = (Sequence.y & 0x200u) ? value / total : 1;
+    Output[id.xy] = float2(lerp(fallback, value / total, confidence), max(0, moments.y - moments.x * moments.x) * s_EnoughFrames / frames);
 }

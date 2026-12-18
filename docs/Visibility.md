@@ -227,9 +227,9 @@ Each value is the mean of two paced runs in balanced order, and only the occlusi
 
 In mixed lighting the direct image keeps the sun visibility separately from the local contribution. A changing lamp no longer forces a new sky ray. A bounce-only refresh keeps both terms. When a moving object's bounds intersect the bounce neighborhood, a tighter test checks the direct shadow paths. Displaced receivers still trace fresh visibility.
 
-On Ultra outside Cached tracing, the sun is traced at every render pixel instead of on the lattice, whose cells then trace local lights alone. A shadow edge on the lattice stepped in two-pixel cells, which the upscaler enlarged to three output pixels. One R16F image holds the obscured fraction of the sun for the composite and an RGBA16F image holds each ray's normal, blocker range and depth for the penumbra pass: 9 MiB at 1280×720. With zero softness the ray accepts its first hit, and the upscaler integrates the jittered edge. With softness it finds the nearest blocker, and the penumbra pass takes its taps one lattice step apart, so a penumbra reaches as far as it did on the lattice while each pixel keeps its own ray at the centre. An 8×8 group shares a tile of up to 32×32 pixels. Only groups that mix lit and shadowed pixels are filtered. With MSAA, a sample across a silhouette from the first sample takes the neighbouring pixel on its own surface.
+On Ultra outside Cached tracing, the sun is traced at every render pixel instead of on the lattice, whose cells then trace local lights alone. A shadow edge on the lattice stepped in two-pixel cells, which the upscaler enlarged to three output pixels. With zero softness one R16F image holds the obscured fraction of the sun for the composite: 1.8 MiB at 1280×720. The ray accepts its first hit, and the upscaler integrates the jittered edge. With MSAA, a sample across a silhouette from the first sample takes the neighbouring pixel on its own surface.
 
-The table gives medians at the benchmark view in Tivliz Asylum unit 6 on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect, against 0.26.46 in the same session. The pixel rays cost 0.31 ms at zero softness and 0.86 ms with the 0.12 ms penumbra pass at full softness. The lattice pass saved 0.08 and 0.28 ms.
+The table gives medians at the benchmark view in Tivliz Asylum unit 6 on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect, against 0.26.46 in the same session. 0.26.47's pixel rays cost 0.31 ms at zero softness and 0.86 ms with a 0.12 ms penumbra pass at full softness. The lattice pass saved 0.08 and 0.28 ms.
 
 | Frame time | 0.26.46 | 0.26.47 | Change |
 |---|---|---|---|
@@ -237,6 +237,25 @@ The table gives medians at the benchmark view in Tivliz Asylum unit 6 on an RX 7
 | Reloading, zero softness | 9.93 ms | 10.13 ms | +2.0% |
 | Still, full softness | 8.76 ms | 9.47 ms | +8.1% |
 | Reloading, full softness | 10.09 ms | 10.84 ms | +7.4% |
+
+That penumbra pass filtered the nearest blocker's range over a lattice step's reach, as the lattice does. It knew one blocker per pixel, so under overlapping or distant casters it drew the penumbra of the nearest alone. In the Veblensk test view it spread a rubble mound's shadow into a soft bulge that the disk does not cast. Since 0.26.48, with softness, each pixel's ray goes to one point of the solar disk, uniform in its area, and accepts its first hit. The points follow a low-discrepancy sequence that each pixel turns by its own offset, so a pixel's history covers the disk and neighbours carry independent errors. The occlusion's temporal, variance and wavelet programs integrate the samples with descriptor sets and constants of their own: 32 frames of history and three wavelet steps. Their storage takes 42 MiB at 1280×720 and exists only while softness is above zero. Near a moving caster, or under a held model, the newest sample keeps at least half the weight, as in the air.
+
+A visibility signal has hard edges, which the occlusion's filter was not made for, so a flag in the effect constants changes three things for it. The upscaler moves the pixel grid by a subpixel jitter every frame, and bilinear resampling of the history under that jitter compounds into a blur of about 1.4 pixels, which turned a thin rod's shadow grey. Where all four bilinear taps are accepted, the history is resampled with a 4×4 Catmull-Rom kernel clamped to the range of those taps. Locking the history to whole pixels instead stepped the edges and lost history at silhouettes. A texel the variance pass cannot support from its neighbours keeps its own estimate rather than full variance, which had left white specks there. The history keeps the temporal result, not the first wavelet step: fed back, the wavelet lightened a thin shadow a little more every frame.
+
+The first table compares the rods view in Veblensk City Streets unit 1 at full softness with 64 disk rays per pixel, unfiltered, in 8-bit levels of the final image. Flicker is the mean change between 16 still frames. The rod's shadow core reads 34 in the reference, 31 in 0.26.47 and 37 in 0.26.48. The second gives frame medians at the Tivliz benchmark view against 0.26.47 in the same session. At full softness the disk's ray costs 0.33 ms and its filters 0.56 ms, against 0.86 ms for 0.26.47's nearest-blocker ray and 0.12 ms for its penumbra pass. The zero-softness passes are unchanged, so their frame difference is run-to-run variation.
+
+| Rods view, full softness | 0.26.47 | 0.26.48 | Change |
+|---|---|---|---|
+| Mean error against the reference | 1.52 | 1.49 | −2.0% |
+| Error on the thin rod | 2.9 | 2.3 | −20.7% |
+| Flicker | 0.265 | 0.267 | +0.8% |
+
+| Frame time | 0.26.47 | 0.26.48 | Change |
+|---|---|---|---|
+| Still, zero softness | 8.91 ms | 8.76 ms | −1.7% |
+| Reloading, zero softness | 10.27 ms | 10.18 ms | −0.9% |
+| Still, full softness | 9.49 ms | 9.43 ms | −0.6% |
+| Reloading, full softness | 10.86 ms | 10.92 ms | +0.6% |
 
 In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms and 8.88 to 8.49 ms. The moving tunnel sweep stayed near 12.5 ms. An earlier test reprojected direct light with an additional history image and four matching taps. It slowed the hillside sweep from 9.11 to 9.58 ms without improving the forest, so that path was dropped.
 
