@@ -107,6 +107,9 @@ namespace graphics::rt
             bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
+        // Without a sun traced at every pixel the composite never reads it.
+        if ((stage == Stage::Relight || stage == Stage::RelightMasked) && !inputs.History)
+            bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         // Without a lighting lattice the late foreground never reads its cells.
         if (stage == Stage::Foreground && !inputs.Guides)
         {
@@ -163,7 +166,7 @@ namespace graphics::rt
         const VkDescriptorBufferInfo reservoirs = { inputs.Reservoirs, 0, VK_WHOLE_SIZE };
         if (inputs.Reservoirs)
             bind(21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &reservoirs;
-        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::ForegroundCells || specular;
+        const bool surface = inputs.Reservoirs || inputs.Probes || stage == Stage::Irradiance || stage == Stage::Mixed || stage == Stage::SunRays || stage == Stage::ForegroundCells || specular;
         std::array<VkDescriptorBufferInfo, 4> streams = {};
         if (stage == Stage::Cached)
         {

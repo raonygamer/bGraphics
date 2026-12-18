@@ -4,6 +4,9 @@ Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Light : register(t5);
 #ifdef VOLUME
 Texture2D<float4> Surface : register(t6);
+#else
+// The obscured fraction of the sun at each pixel, when Cells.z is set.
+Texture2D<float> SunShadow : register(t6);
 #endif
 #ifdef WORLD_MASK
 Texture2D<uint> Stencil : register(t4);
@@ -19,6 +22,38 @@ static const uint s_Sunlight = 15;
 
 #ifndef VOLUME
 #include "Silhouette.hlsli"
+
+#ifdef MULTISAMPLED
+float tracedDepth(int2 pixel)
+{
+    const float stored = storedDepth(clamp(pixel, int2(Viewport.xy), int2(Viewport.xy + Viewport.zw) - 1), 0);
+    return isSky(stored) ? 0 : viewDepth(stored);
+}
+#endif
+
+// The sun ray of the receiver at this pixel and depth.
+float pixelSun(float2 pixel, float z)
+{
+    int2 p = int2(pixel);
+#ifdef MULTISAMPLED
+    // The trace followed the first sample. Another sample across a
+    // silhouette takes the neighbour on its own surface.
+    float error = abs(tracedDepth(p) - z);
+    const int2 centre = p;
+    if (error > .01 + .01 * z)
+        for (int i = 0; i < 9; ++i)
+        {
+            const int2 q = centre + int2(i % 3, i / 3) - 1;
+            const float other = abs(tracedDepth(q) - z);
+            if (other < error)
+            {
+                error = other;
+                p = q;
+            }
+        }
+#endif
+    return SunShadow.Load(int3(p, 0));
+}
 #endif
 
 float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
@@ -41,6 +76,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     float incident = 0;
     float incidentWeight = 0;
     float wideIncident = 0;
+    const float traced = Cells.z ? pixelSun(pixel, z) : 0;
 #endif
     [unroll]
     for (int i = 0; i < 9; ++i)
@@ -85,7 +121,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float shadow = depth > 0 ? max(sunlight, area / (1 + d * d)) : 0;
         // With filtering off the raw range is zero for a clear ray.
         const float rangeToBlocker = Trace.y ? sample.w : guide.z;
-        const float blocked = Sun.w > 0 ? sample.w : (rangeToBlocker > 0 ? 1 : -rangeToBlocker);
+        const float blocked = Cells.z ? traced : (Sun.w > 0 ? sample.w : (rangeToBlocker > 0 ? 1 : -rangeToBlocker));
         const float loss = Trace.x ? blocked * Tint.w : 0;
         sum.w += shadow * (Options.x == s_Shadows ? 1 - blocked : 1 - .68 * loss);
         shadowWeight += shadow;
@@ -115,7 +151,9 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // A surface on one side of a silhouette may have just half the
     // reconstruction footprint. Keep its radiance until support runs out.
     const float3 lighting = sum.rgb / max(weight, .375);
-    const float visibility = 1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
+    // A pixel's own sun ray needs no support from the lattice.
+    const float visibility = Cells.z ? 1 - traced * (Options.x == s_Shadows ? 1 : .68 * Tint.w) :
+                                       1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
     if (Options.x == s_Shadows)
         return float4(visibility.xxx, 1);
     if (Options.x == s_Local || Options.x == s_Indirect)
@@ -178,6 +216,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
             return float4(0, 0, 0, 1);
         discard;
     }
+    if (Options.x == s_RawShadows && Cells.z)
+        return float4((1 - SunShadow.Load(int3(position.xy, 0))).xxx, 1);
     if (Options.x == s_RawShadows)
     {
         const int2 cell = int2(position.xy) / Grid.z;

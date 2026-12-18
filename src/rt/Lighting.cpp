@@ -40,7 +40,7 @@ namespace graphics::rt
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
             Vector Ambient;                     ///< Diffuse irradiance from the environment.
             UInt4 Tables;                       ///< Two unit material tables and live model data.
-            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y).
+            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y), the sun is traced at every pixel (z).
             Vector Water;                       ///< Wave phase, amplitude, period and presence of the traced water.
         };
 
@@ -97,6 +97,8 @@ namespace graphics::rt
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
         bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
+        gpu::Image Sunlight;                ///< Obscured fraction of the sun at every pixel, when traced there.
+        gpu::Image SunGuide;                ///< Normal, blocker range and depth of each pixel's sun ray, for its penumbra.
         std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
         raster::Lighting::Sun Sky = {};     ///< Sky that lit the previous frame.
         Vector Minimum = {};                ///< Prior lower extent of animated geometry and presence flag.
@@ -150,19 +152,21 @@ namespace graphics::rt
         /// @param history Retain the previous signal and guide for reprojection.
         /// @param mixed Integrate indirect light separately from direct shadows.
         /// @param filterAir Reconstruct scattered light before upsampling.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir) :
+        /// @param sun Trace the sun at every pixel instead of on the lattice.
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir, bool sun) :
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
-            std::array<VkImageMemoryBarrier, 5> barriers = {};
+            std::array<VkImageMemoryBarrier, 7> barriers = {};
             unsigned count = 0;
             FilterAir = filterAir;
-            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr };
+            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr, sun ? &Sunlight : nullptr, sun ? &SunGuide : nullptr };
             for (auto* image : images)
             {
                 if (!image)
                     continue;
-                image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
+                const bool pixel = image == &Sunlight || image == &SunGuide;
+                image->Create(device, pixel ? full : VkExtent2D{ Grid[0], Grid[1] }, image == &Sunlight ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
@@ -248,7 +252,7 @@ namespace graphics::rt
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
         const LightField* previous = nullptr;
-        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool history, bool mixed = false)
+        const auto prepare = [&](std::shared_ptr<LightField>& field, unsigned stride, unsigned mode, UInt4& grid, bool history, bool mixed = false, bool sunlight = false)
         {
             if (!mode)
             {
@@ -256,8 +260,8 @@ namespace graphics::rt
                 return;
             }
             const bool filterAir = &field == &air && parameters.Air[0] > 0;
-            if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir);
+            if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || bool(field->Sunlight.Handle) != sunlight || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir, sunlight);
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
@@ -296,7 +300,10 @@ namespace graphics::rt
         // Pending submissions keep the previous buffer alive through their own field.
         if (surface && ((!probes && surface->Probes.Handle) || (!resample && !records && surface->Reservoirs.Handle) || (surface->Reservoirs.Handle && surface->Records != records)))
             surface.reset();
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse);
+        // Ultra traces the sun at every pixel: a shadow edge on the lattice
+        // steps in whole cells. Cached keeps reusing the lattice's sun rays.
+        const bool pixelSun = options.Shadows && options.Quality == 3 && options.Tracing != Mode::Cached;
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse, pixelSun);
         if (probes)
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
         if (resample && (!probes || surface->Probes.Handle))
@@ -390,7 +397,7 @@ namespace graphics::rt
         // Exact direct light of the visible receivers lights reflection hits
         // on the same surfaces. Resampled light is stochastic per receiver.
         const bool lit = surface && surface->Direct.Handle && !records && !resample;
-        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, 0, 0 };
+        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, surface && surface->Sunlight.Handle ? 1u : 0u, 0 };
         frame.CellGuide = lit ? &surface->Guide[surface->Index] : nullptr;
         frame.CellLight = lit ? &surface->Direct : nullptr;
         parameters.PreviousView = prior.WorldToView;
@@ -443,14 +450,22 @@ namespace graphics::rt
         {
             const auto i = t.Index;
             const bool soften = trace != Stage::Scattering && options.Shadows && options.ShadowSoftness > 0;
+            // A sun traced at every pixel replaces the lattice's own sun ray
+            // and its penumbra. The raw view shows that ray unfiltered.
+            const bool sunRays = trace != Stage::Scattering && t.Sunlight.Handle;
+            const bool sunFilter = sunRays && soften && options.View != Debug::RawShadows;
+            const bool penumbra = soften && !sunRays;
             const auto dispatch = [&](Stage stage, const Inputs& inputs)
             {
                 const auto set = frame.Bind(pass, stage, inputs);
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(stage, pass, inputs.Mask != VK_NULL_HANDLE, options.ShareRays && trace != Stage::Scattering));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-                vkCmdDispatch(pass.Commands, (t.Grid[0] + 7) / 8, (t.Grid[1] + 7) / 8, 1);
-                const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || soften;
-                const bool more = (stage == trace && filter) || stage == Stage::Denoise;
+                const bool pixel = stage == Stage::SunRays || stage == Stage::SunFilter;
+                const auto width = pixel ? t.Full.width : t.Grid[0];
+                const auto height = pixel ? t.Full.height : t.Grid[1];
+                vkCmdDispatch(pass.Commands, (width + 7) / 8, (height + 7) / 8, 1);
+                const bool filter = trace == Stage::Scattering ? t.FilterAir : diffuse || penumbra || sunRays;
+                const bool more = (stage == trace && filter) || stage == Stage::Denoise || (stage == Stage::DenoiseWide && sunRays) || (stage == Stage::SunRays && sunFilter);
                 Order(pass.Commands, Compute, more ? Compute : Fragment);
                 Mark(pass.Commands, Name(stage));
             };
@@ -481,20 +496,29 @@ namespace graphics::rt
                 signal = result;
                 Keep(pass, "surface-filtered", *signal);
             }
-            else if (soften)
+            else if (penumbra)
             {
                 dispatch(Stage::Penumbra, { .Guides = &t.Guide[i], .Output = signal });
                 Keep(pass, "surface-filtered", *signal);
             }
+            if (sunRays)
+            {
+                dispatch(Stage::SunRays, { .Output = &t.Sunlight, .Mask = mask, .Second = &t.SunGuide });
+                if (sunFilter)
+                    dispatch(Stage::SunFilter, { .Guides = &t.SunGuide, .Output = &t.Sunlight });
+                Keep(pass, "sun-shadow", t.Sunlight);
+            }
             if (trace != Stage::Scattering)
             {
                 const auto apply = mask ? Stage::RelightMasked : Stage::Relight;
+                const auto* shadow = sunRays ? &t.Sunlight : nullptr;
                 if (options.View >= Debug::RawShadows)
                 {
                     diagnostic.Guides = &t.Guide[i];
                     diagnostic.Signal = signal;
+                    diagnostic.Sun = shadow;
                 }
-                pass.Draw(programs.Get(apply, pass, options.View >= Debug::RawShadows), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .Mask = mask }));
+                pass.Draw(programs.Get(apply, pass, options.View >= Debug::RawShadows), programs.Layout, frame.Bind(pass, apply, { .Guides = &t.Guide[i], .Signal = signal, .History = shadow, .Mask = mask }));
                 Mark(pass.Commands, Name(apply));
             }
             if (history)

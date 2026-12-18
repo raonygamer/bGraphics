@@ -508,6 +508,8 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
             blockerRange = Direct[cell].w;
         else
 #endif
+        // The composite may trace its own sun ray at every pixel.
+        if (!Cells.z)
         {
             const float pixelRadius = Sun.w > 0 ? depth * Grid.z / (Viewport.w * abs(ProjectionXY.y)) : 0;
             blockerRange = blocker(receiver, Sun.xyz, s_Horizon, pixelRadius, normal);

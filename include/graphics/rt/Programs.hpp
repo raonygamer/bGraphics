@@ -39,11 +39,13 @@ namespace graphics::rt
         EmitterMixed,        ///< Direct visibility over reservoir-resampled local emitters.
         ReservoirIrradiance, ///< Bounce paths and local emitters both resampled through reservoirs.
         ReservoirMixed,      ///< Direct visibility over resampled bounce paths and local emitters.
+        SunRays,             ///< Sun visibility at every pixel for the composite.
         Scattering,          ///< Integrated illumination in the air.
         FilterAir,           ///< Spatial reconstruction of the scattering integral.
         Denoise,             ///< Variance-guided diffuse light filter.
         DenoiseWide,         ///< Dilated second pass and direct visibility resolve.
         Penumbra,            ///< Filter sky visibility without the GI denoiser.
+        SunFilter,           ///< Penumbra of the sun traced at every pixel.
         RoughRays,           ///< Trace and shade the incident specular signal.
         RoughCached,         ///< Reproject or trace and shade for the rough resolve.
         ReflectionRays,      ///< Reproject or trace single-sample intersections.

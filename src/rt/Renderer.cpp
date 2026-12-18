@@ -206,7 +206,7 @@ namespace graphics::rt
         const auto stage = active.Air ? (mask ? Stage::HazeMasked : Stage::Haze) : (mask ? Stage::RelightMasked : Stage::Relight);
         // The first resolve also covers frames without an interface. Borrow fresh
         // attachments here and reuse the lighting field without tracing again.
-        const auto set = frame.Bind(*pass, stage, { .Guides = active.Guides, .Signal = active.Signal, .Mask = mask }, 0, true);
+        const auto set = frame.Bind(*pass, stage, { .Guides = active.Guides, .Signal = active.Signal, .History = active.Air ? nullptr : active.Sun, .Mask = mask }, 0, true);
         pass->Draw(programs.Get(stage, *pass, true), programs.Layout, set);
     }
 

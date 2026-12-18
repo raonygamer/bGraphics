@@ -36,7 +36,9 @@ float noise(float4 guide, float4 sample)
 void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 {
 #ifdef WIDE
-    if (Trace.x && Sun.w > 0)
+    // A sun traced at every pixel has its own penumbra pass.
+    const bool soften = Trace.x && Sun.w > 0 && !Cells.z;
+    if (soften)
         loadBlockers(group.xy, lane);
 #endif
     if (any(id.xy >= Grid.xy))
@@ -89,7 +91,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : 
         }
 #ifdef WIDE
     float4 light = Trace.x ? Direct.Load(int3(cell, 0)) : float4(0, 0, 0, 1);
-    if (Trace.x && Sun.w > 0)
+    if (soften)
         light.w = penumbra(cell, guide);
     Result[cell] = float4(min(sum / weight + light.rgb, 4), light.w);
 #else

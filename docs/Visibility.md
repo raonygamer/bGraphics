@@ -227,6 +227,17 @@ Each value is the mean of two paced runs in balanced order, and only the occlusi
 
 In mixed lighting the direct image keeps the sun visibility separately from the local contribution. A changing lamp no longer forces a new sky ray. A bounce-only refresh keeps both terms. When a moving object's bounds intersect the bounce neighborhood, a tighter test checks the direct shadow paths. Displaced receivers still trace fresh visibility.
 
+On Ultra outside Cached tracing, the sun is traced at every render pixel instead of on the lattice, whose cells then trace local lights alone. A shadow edge on the lattice stepped in two-pixel cells, which the upscaler enlarged to three output pixels. One R16F image holds the obscured fraction of the sun for the composite and an RGBA16F image holds each ray's normal, blocker range and depth for the penumbra pass: 9 MiB at 1280×720. With zero softness the ray accepts its first hit, and the upscaler integrates the jittered edge. With softness it finds the nearest blocker, and the penumbra pass takes its taps one lattice step apart, so a penumbra reaches as far as it did on the lattice while each pixel keeps its own ray at the centre. An 8×8 group shares a tile of up to 32×32 pixels. Only groups that mix lit and shadowed pixels are filtered. With MSAA, a sample across a silhouette from the first sample takes the neighbouring pixel on its own surface.
+
+The table gives medians at the benchmark view in Tivliz Asylum unit 6 on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect, against 0.26.46 in the same session. The pixel rays cost 0.31 ms at zero softness and 0.86 ms with the 0.12 ms penumbra pass at full softness. The lattice pass saved 0.08 and 0.28 ms.
+
+| Frame time | 0.26.46 | 0.26.47 | Change |
+|---|---|---|---|
+| Still, zero softness | 8.62 ms | 8.78 ms | +1.9% |
+| Reloading, zero softness | 9.93 ms | 10.13 ms | +2.0% |
+| Still, full softness | 8.76 ms | 9.47 ms | +8.1% |
+| Reloading, full softness | 10.09 ms | 10.84 ms | +7.4% |
+
 In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms and 8.88 to 8.49 ms. The moving tunnel sweep stayed near 12.5 ms. An earlier test reprojected direct light with an additional history image and four matching taps. It slowed the hillside sweep from 9.11 to 9.58 ms without improving the forest, so that path was dropped.
 
 ### Reflection hits
