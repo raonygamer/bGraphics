@@ -6,7 +6,7 @@ namespace graphics::rt
 {
     std::string_view Name(Stage stage) noexcept
     {
-        constexpr std::array<std::string_view, std::size_t(Stage::Fullscreen) + 1> Names = { "Occlusion", "OcclusionMasked", "Temporal", "TemporalMasked", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "BounceIrradiance", "BounceMixed", "EmitterIrradiance", "EmitterMixed", "ReservoirIrradiance", "ReservoirMixed", "Scattering", "FilterAir", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "ForegroundRays", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Foreground", "ForegroundSpecular", "ForegroundResolve", "Fullscreen" };
+        constexpr std::array<std::string_view, std::size_t(Stage::Fullscreen) + 1> Names = { "Occlusion", "OcclusionMasked", "Temporal", "TemporalMasked", "Variance", "Wavelet", "Refine", "RefineMasked", "Composite", "DebugView", "Cached", "Masked", "LocalWavelet", "Heatmap", "Irradiance", "Mixed", "Probes", "MixedProbes", "Resampled", "ResampledProbes", "BounceIrradiance", "BounceMixed", "EmitterIrradiance", "EmitterMixed", "ReservoirIrradiance", "ReservoirMixed", "Scattering", "FilterAir", "Denoise", "DenoiseWide", "Penumbra", "RoughRays", "RoughCached", "ReflectionRays", "ForegroundRays", "ForegroundCells", "Relight", "RelightMasked", "Haze", "HazeMasked", "Specular", "RoughResolve", "ReflectionResolve", "Foreground", "ForegroundSpecular", "ForegroundResolve", "Fullscreen" };
         return Names[static_cast<std::size_t>(stage)];
     }
 

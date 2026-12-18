@@ -97,6 +97,7 @@ namespace graphics::rt
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
         bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
+        std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
         raster::Lighting::Sun Sky = {};     ///< Sky that lit the previous frame.
         Vector Minimum = {};                ///< Prior lower extent of animated geometry and presence flag.
         Vector Maximum = {};                ///< Prior upper extent of animated geometry.
@@ -165,6 +166,22 @@ namespace graphics::rt
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
+        }
+
+        /// Creates the late first-person cells, which only reload frames use.
+        /// @param device Storage owner.
+        /// @param commands Recording that first writes them.
+        void PrepareHeld(const gpu::Device& device, VkCommandBuffer commands)
+        {
+            if (Held[0].Handle)
+                return;
+            std::array<VkImageMemoryBarrier, 2> barriers = {};
+            for (unsigned i = 0; i < Held.size(); ++i)
+            {
+                Held[i].Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
+                barriers[i] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = Held[i].Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+            }
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
         }
     };
 
@@ -546,9 +563,28 @@ namespace graphics::rt
             return;
         // Earlier callbacks of this slot may have switched recordings; start a new interval.
         Mark(pass.Commands, {});
+        constexpr auto Compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         if (relight)
         {
-            pass.Draw(programs.Get(Stage::Foreground, pass), programs.Layout, frame.Bind(pass, Stage::Foreground, { .Mask = mask }));
+            // The cells share the world's lattice. Its field exists whenever
+            // the constants enable direct light, the only reader of the cells.
+            Inputs cells = { .Mask = mask };
+            if (auto* field = frame.Surface.get())
+            {
+                field->PrepareHeld(device, pass.Commands);
+                // The previous late foreground may still read these cells.
+                Order(pass.Commands, Compute | Fragment, Compute);
+                const auto set = frame.Bind(pass, Stage::ForegroundCells, { .Output = &field->Held[0], .Mask = mask, .Second = &field->Held[1] });
+                vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ForegroundCells, pass));
+                vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+                vkCmdDispatch(pass.Commands, (field->Grid[0] + 7) / 8, (field->Grid[1] + 7) / 8, 1);
+                Order(pass.Commands, Compute, Fragment);
+                Mark(pass.Commands, Name(Stage::ForegroundCells));
+                cells.Guides = &field->Held[1];
+                cells.Signal = &field->Held[0];
+            }
+            pass.Draw(programs.Get(Stage::Foreground, pass), programs.Layout, frame.Bind(pass, Stage::Foreground, cells));
             Mark(pass.Commands, Name(Stage::Foreground));
         }
         if (!reflect || !pass.Colour.View)
@@ -563,8 +599,6 @@ namespace graphics::rt
         }
         // The world resolve has consumed the temporary radiance. Never overwrite
         // its cached intersections or the descriptor sets still in flight.
-        constexpr auto Compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         Order(pass.Commands, Compute | Fragment, Compute);
         const auto set = frame.Bind(pass, Stage::ForegroundRays, { .Mask = mask, .Second = signal });
         vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ForegroundRays, pass));

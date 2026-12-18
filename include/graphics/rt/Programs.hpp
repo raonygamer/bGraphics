@@ -48,6 +48,7 @@ namespace graphics::rt
         RoughCached,         ///< Reproject or trace and shade for the rough resolve.
         ReflectionRays,      ///< Reproject or trace single-sample intersections.
         ForegroundRays,      ///< Rough reflection rays only for the late foreground.
+        ForegroundCells,     ///< Light the late foreground on the lighting lattice.
         Relight,             ///< Apply opaque lighting.
         RelightMasked,       ///< Apply lighting outside the foreground.
         Haze,                ///< Add single scattering.
