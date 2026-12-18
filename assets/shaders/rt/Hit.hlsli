@@ -402,6 +402,55 @@ float3 nearby(float3 origin, float3 normal)
     return sum;
 }
 
+// A bounce or reflection hit scatters coherent eye rays across many light
+// lists. Draw one emitter by its unshadowed irradiance and return the
+// irradiance of all of them, to be shadowed by the one ray to the emitter
+// drawn: the reciprocal selection probability weights that ray's result.
+float3 sampledLights(float3 hit, float3 normal, uint seed, out float3 selected, out float limit)
+{
+    float total = 0;
+    float3 tint = 0;
+    selected = 0;
+    limit = 0;
+    uint cursor = 0;
+    Emitter source;
+    while (nextEmitter(cursor, Counts.x, hit, hit, source))
+    {
+        // One unbiased stratum per path, independent of light selection.
+        const uint sample = hash(seed + cursor);
+        float3 axis;
+        float distance, strength;
+        if (source.tubes.w > 0)
+        {
+            Tube segment = tubeAt(hit, normal, source, sample & 1 ? 1 : -1);
+            if (segment.weight <= 0)
+                continue;
+            distance = tubeRay(segment, source, (sample >> 8) * (1. / 16777216), axis);
+            strength = 2 * segment.weight * tubeRange(hit, source) * exp(-Air.y * distance);
+        }
+        else
+        {
+            const float3 shift = plume(source) ? flameOffset(source, sample & 7u, 8) : 0;
+            strength = falloff(hit, source, axis, distance, shift);
+        }
+        strength *= saturate(dot(normal, axis));
+        const float power = strength * brightness(source.colour.rgb);
+        if (strength < .001 || power <= 0)
+            continue;
+        total += power;
+        const float u = (hash(seed ^ cursor) >> 8) * (1. / 16777216);
+        if (u * total < power)
+        {
+            tint = source.colour.rgb * (strength / power);
+            selected = axis;
+            limit = distance;
+            if (source.tubes.w <= 0)
+                limit -= plume(source) ? .002 : emitterBias(source);
+        }
+    }
+    return total > 0 ? tint * total : 0;
+}
+
 float2 uvAt(uint unit, uint base, uint vertex)
 {
     uint address = IndexOffsets[unit] + 4 * (base + 2 * vertex);

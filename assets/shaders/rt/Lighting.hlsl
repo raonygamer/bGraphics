@@ -17,56 +17,6 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
 #endif
 
-// A diffuse hit scatters coherent eye rays across many different light lists.
-// Select one visibility ray in proportion to the unoccluded irradiance. Weight
-// its result by the reciprocal selection probability before temporal filtering.
-// One emitter at a bounce hit, drawn by its unshadowed irradiance. Returns
-// the irradiance of all of them, to be shadowed by the ray to the one drawn.
-float3 indirectLights(float3 hit, float3 normal, uint seed, out float3 selected, out float limit)
-{
-    float total = 0;
-    float3 tint = 0;
-    selected = 0;
-    limit = 0;
-    uint cursor = 0;
-    Emitter source;
-    while (nextEmitter(cursor, Counts.x, hit, hit, source))
-    {
-        // One unbiased stratum per diffuse path, independent of light selection.
-        const uint sample = hash(seed + cursor);
-        float3 axis;
-        float distance, strength;
-        if (source.tubes.w > 0)
-        {
-            Tube segment = tubeAt(hit, normal, source, sample & 1 ? 1 : -1);
-            if (segment.weight <= 0)
-                continue;
-            distance = tubeRay(segment, source, (sample >> 8) * (1. / 16777216), axis);
-            strength = 2 * segment.weight * tubeRange(hit, source) * exp(-Air.y * distance);
-        }
-        else
-        {
-            const float3 shift = plume(source) ? flameOffset(source, sample & 7u, 8) : 0;
-            strength = falloff(hit, source, axis, distance, shift);
-        }
-        strength *= saturate(dot(normal, axis));
-        const float power = strength * brightness(source.colour.rgb);
-        if (strength < .001 || power <= 0)
-            continue;
-        total += power;
-        const float u = (hash(seed ^ cursor) >> 8) * (1. / 16777216);
-        if (u * total < power)
-        {
-            tint = source.colour.rgb * (strength / power);
-            selected = axis;
-            limit = distance;
-            if (source.tubes.w <= 0)
-                limit -= plume(source) ? .002 : emitterBias(source);
-        }
-    }
-    return total > 0 ? tint * total : 0;
-}
-
 float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing)
 {
     facing = 0;
@@ -98,7 +48,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     float3 lamp = 0, axis = 0;
     float limit = 0;
     if (distance < Filter.z)
-        lamp = indirectLights(hit, normal, seed, axis, limit) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
+        lamp = sampledLights(hit, normal, seed, axis, limit) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
     const float cosine = saturate(dot(normal, Sun.xyz));
     const float3 sun = Tint.w > 0 ? Tint.rgb * (cosine * Tint.w) : 0;
     // The lamp and the sun share one traversal.

@@ -44,7 +44,7 @@ static const uint s_LiveCode = 0xffff0u;
 // A hit on a visible surface takes the exact direct light that the lighting
 // cells traced for it this frame, reconstructed as the composite does for the
 // surface itself. Only cells on the hit's plane count. Hits off screen,
-// behind other geometry or across a silhouette trace their own light rays.
+// behind other geometry or across a silhouette trace their own light ray.
 bool cellLight(float3 hit, float3 normal, out float3 light)
 {
     light = 0;
@@ -91,18 +91,33 @@ bool cellLight(float3 hit, float3 normal, out float3 light)
     return true;
 }
 
+// One seed per reflection ray and frame, for the lamp its hit draws.
+static uint s_Seed = 0;
+
 float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, float distance)
 {
     const float3 sky = sqrt(skyRadiance(direction));
     const float3 start = hit + .012 * normal;
-    float3 local;
-    s_PenumbraPairs = 0;
-    if (!cellLight(hit, normal, local))
-        local = nearby(start, normal);
-    float3 light = Ambient.rgb + local;
-    const float cosine = saturate(dot(normal, Sun.xyz));
-    if (cosine > 0 && visible(start, Sun.xyz, s_Horizon))
-        light += Tint.rgb * (cosine * Tint.w);
+    float3 light = Ambient.rgb;
+    float3 lamp, axis = 0;
+    float limit = 0;
+    // A hit the cells do not cover draws one lamp, as a bounce does.
+    if (cellLight(hit, normal, lamp))
+    {
+        light += lamp;
+        lamp = 0;
+    }
+    else
+        lamp = sampledLights(start, normal, s_Seed, axis, limit);
+    // The lamp and the sun share one traversal.
+    const float3 sun = Tint.rgb * (saturate(dot(normal, Sun.xyz)) * Tint.w);
+    [loop]
+    for (uint k = 0; k < 2; ++k)
+    {
+        const float3 part = k ? sun : lamp;
+        if (any(part > 0) && visible(start, k ? Sun.xyz : axis, k ? s_Horizon : max(.003, limit)))
+            light += part;
+    }
     const float3 colour = saturate(albedo * sqrt(light));
     return lerp(colour, sky, smoothstep(.85, 1., distance / Specular.y));
 }
@@ -334,6 +349,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const int2 p = int2(position.xy);
     const uint mask = Stencil.Load(int3(p, 0));
     s_Held = (mask & 0x20u) != 0;
+    s_Seed = hash(p.x + (p.y + index * uint(Viewport.w)) * uint(Viewport.z)) ^ hash(Trace.w ^ 0x2545f491u);
 #ifdef FOREGROUND
     if (!(mask & 0x20u))
         return 0;
