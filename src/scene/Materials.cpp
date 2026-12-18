@@ -189,11 +189,13 @@ namespace graphics::scene
         const bool actors = actorsRequested.load(std::memory_order_relaxed);
         const auto stride = call.Pipeline.Bindings[0].Stride;
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
-        const bool paint = actors && !foreground && !cutout && colourRequested.load(std::memory_order_relaxed) &&
-                           (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
         // Reflection rays, and the visibility rays of first-person receivers,
-        // intersect the first-person model.
-        const bool held = motion || (foreground && viewmodelRequested.load(std::memory_order_relaxed));
+        // intersect the first-person model. Its hits take their base colour
+        // as other characters' do.
+        const bool viewmodel = foreground && viewmodelRequested.load(std::memory_order_relaxed);
+        const bool held = motion || viewmodel;
+        const bool paint = actors && (!foreground || viewmodel) && !cutout && colourRequested.load(std::memory_order_relaxed) &&
+                           (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
         const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, held, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
