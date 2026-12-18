@@ -102,12 +102,26 @@ namespace graphics::assets
         return it == index.end() ? nullptr : &surfaces[it->second];
     }
 
+    std::vector<const Surface*> Catalog::Named(const std::string& name) const
+    {
+        std::vector<const Surface*> result;
+        std::string key = name;
+        for (char& ch : key)
+            if (ch >= 'A' && ch <= 'Z')
+                ch += 32;
+        if (const auto it = names.find(key); it != names.end())
+            for (const auto entry : it->second)
+                result.push_back(&surfaces[entry]);
+        return result;
+    }
+
     bool Catalog::Scan(const runner::Disc& disc, std::stop_token stop)
     {
         files = disc.ListFiles();
         std::ranges::sort(files);
         surfaces.clear();
         index.clear();
+        names.clear();
         MaterialUsage usage;
         for (std::size_t file = 0; file < files.size(); ++file)
         {
@@ -150,6 +164,14 @@ namespace graphics::assets
                 {
                     surfaces[found->second].Roles |= Reflection;
                 }
+                // Containers spell the same identifier in either case.
+                auto key = references.back().Name;
+                for (char& ch : key)
+                    if (ch >= 'A' && ch <= 'Z')
+                        ch += 32;
+                auto& named = names[key];
+                if (std::ranges::find(named, found->second) == named.end())
+                    named.push_back(found->second);
             }
             usage.Add(path, { reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size() }, references);
         }

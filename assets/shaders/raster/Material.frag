@@ -11,6 +11,7 @@ layout(set=1, binding=1, std140) uniform Surface
     vec4 sunlight;
     vec4 smoke;
     vec4 material;
+    vec4 channels;
 };
 layout(set=0, binding=5) uniform sampler2D sceneDepth;
 layout(location=0) out vec4 result;
@@ -66,6 +67,40 @@ layout(set=0, binding=3) uniform sampler2D layer;
 #ifdef SCENERY
 layout(location=6) in vec4 tertiary;
 layout(set=0, binding=4) uniform sampler2D environment;
+#else
+// Unlit sets: tangent normal in RG (green up), roughness in B, authored in A.
+layout(set=0, binding=4) uniform sampler2D channelMap;
+layout(location=1) out vec4 surface;
+
+// Octahedral encoding of a unit vector, as the ray stages unpack it.
+vec2 packNormal(vec3 n)
+{
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 folded = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.);
+    return n.z >= 0. ? n.xy : folded;
+}
+
+void writeChannels(vec2 coordinate)
+{
+    float z = distanceAt(gl_FragCoord.z);
+    vec2 ndc = gl_FragCoord.xy / depth.zw * vec2(2,-2) + vec2(-1,1);
+    vec3 point = vec3((ndc-lens.zw)*lens.xy*z,z);
+    vec3 dp1 = dFdx(point), dp2 = dFdy(point);
+    vec2 du1 = dFdx(coordinate), du2 = dFdy(coordinate);
+    vec3 normal = normalize(cross(dp1, dp2));
+    if (dot(normal, point) > 0.) normal = -normal;
+    // Cotangent frame from the screen derivatives of position and texture.
+    vec3 c2 = cross(dp2, normal), c1 = cross(normal, dp1);
+    vec3 tangent = c2 * du1.x + c1 * du2.x;
+    vec3 bitangent = c2 * du1.y + c1 * du2.y;
+    float scale = inversesqrt(max(max(dot(tangent,tangent), dot(bitangent,bitangent)), 1e-20));
+    vec4 m = texture(channelMap, coordinate);
+    vec2 t = m.xy * 2. - 1.;
+    // Texture v grows downwards while the map's green points up.
+    vec3 mapped = normalize(tangent * scale * t.x - bitangent * scale * t.y + normal * sqrt(max(1. - dot(t,t), 0.)));
+    if (dot(mapped, point) > 0.) mapped = normal;
+    surface = vec4(packNormal(mapped) * .5 + .5, m.z, m.w);
+}
 #endif
 void main()
 {
@@ -103,6 +138,12 @@ void main()
 #endif
     float alpha = material.z != 0. ? base.a : 1.;
     result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x + smoke.w,0.,1.)), material.w != 0. ? mask : alpha);
+#ifndef SCENERY
+    if (channels.x != 0.)
+        writeChannels(uv.xy / uv.w);
+    else
+        surface = vec4(.5, .5, 0, 0);
+#endif
 }
 #elif defined(PARTICLE)
 void main()

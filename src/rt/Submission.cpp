@@ -17,7 +17,7 @@ namespace graphics::rt
             const auto spacing = 1u << index;
             Write(std::as_bytes(std::span(&spacing, 1)), index + 2);
         }
-        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLER, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 10 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10 * MaxSets } };
+        constexpr VkDescriptorPoolSize Sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLER, MaxSets }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 11 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * MaxSets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10 * MaxSets } };
         const VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = MaxSets, .poolSizeCount = std::size(Sizes), .pPoolSizes = Sizes };
         gpu::Check(vkCreateDescriptorPool(owner, &info, nullptr, &pool), "vkCreateDescriptorPool");
         std::array<VkDescriptorSetLayout, MaxSets> layouts;
@@ -137,10 +137,14 @@ namespace graphics::rt
         // them the depth view keeps both bindings valid and the flag is clear.
         const VkDescriptorImageInfo cellGuide = { .imageView = CellGuide ? CellGuide->View : pass.Depth.View, .imageLayout = CellGuide ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         const VkDescriptorImageInfo cellLight = { .imageView = CellLight ? CellLight->View : pass.Depth.View, .imageLayout = CellLight ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        // Normals and roughness of unlit sets. Only pixels marked in the
+        // stencil read them, so the depth view stands in when the pass has none.
+        const VkDescriptorImageInfo material = { .imageView = pass.Material.View ? pass.Material.View : pass.Depth.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         if (specular)
         {
             bind(6, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &cellGuide;
             bind(10, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &cellLight;
+            bind(22, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &material;
         }
         // Diagnostics display the integral alone and have no colour input.
         if (stage == Stage::Haze || stage == Stage::HazeMasked)

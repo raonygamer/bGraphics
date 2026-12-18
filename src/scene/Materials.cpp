@@ -1,3 +1,4 @@
+#include <graphics/assets/MaterialLibrary.hpp>
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/scene/Effects.hpp>
 
@@ -10,6 +11,7 @@ namespace graphics::scene
 {
     namespace
     {
+        constexpr std::uint8_t Mapped = 0x02;               ///< Normal and roughness in the pass material target.
         constexpr std::uint8_t ReflectionMask = 0x04;       ///< Environment strength available in the colour snapshot.
         constexpr std::uint8_t Pattern = ReflectionMask;    ///< Nonreflective static cutout. No environment mask on these draws.
         constexpr std::uint8_t Albedo = 0x08;               ///< Opaque colour awaiting traced illumination.
@@ -21,8 +23,8 @@ namespace graphics::scene
         constexpr std::uint8_t Water = 0x01;                ///< With Transparent and Reflective: water rather than glass.
         /// Water: translucent depth, traced reflection, haze visibility in scene alpha.
         constexpr std::uint8_t WaterSurface = Transparent | Reflective | ReflectionMask | Water;
-        constexpr std::uint32_t Linear = 0x2601;            ///< Kelvin linear fog function.
-        constexpr std::size_t FogLimit = 18;                ///< Xbox vertex program constant c18.z.
+        constexpr std::uint32_t Linear = 0x2601; ///< Kelvin linear fog function.
+        constexpr std::size_t FogLimit = 18;     ///< Xbox vertex program constant c18.z.
 
         /// @param fragment Resolved material program.
         /// @return Whether the draw uses the class 8 lightmapped environment combiner.
@@ -243,11 +245,16 @@ namespace graphics::scene
             }
             if (emitter)
                 reference = Transparent;
-            const auto receiver = emitter ? raster::Surfaces::Receiver{} : surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout);
+            std::uint64_t base = 0;
+            if (!emitter && library.HasMaterials())
+                base = host.GPU->GetTextureCache().FindFingerprint(runner::nv2a::TextureStageState::Capture(registers, 0)).value_or(0);
+            const auto receiver = emitter ? raster::Surfaces::Receiver{} : surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout, base);
             if (!state.DepthWrite)
                 return;
             if (receiver.Albedo)
                 reference = (reference & ~Transparent) | Albedo;
+            if (receiver.Mapped)
+                reference |= Mapped;
             if (receiver.Mask)
             {
                 // Unhandled scenery retains the game's material. Never trace
@@ -263,7 +270,7 @@ namespace graphics::scene
             reference |= Grass;
         else if (actors && cutout && !animated && stride == sizeof(Canopy::Vertex) && !(reference & Reflective))
             reference |= Pattern;
-        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo | ReflectionMask : 0)) };
+        state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = reference, .WriteMask = static_cast<std::uint8_t>(Transparent | Reflective | FirstPerson | (actors ? Grass | Albedo | ReflectionMask | Mapped : 0)) };
         atmosphere.Reflective |= (reference & Reflective) != 0;
         atmosphere.Classified = true;
     }

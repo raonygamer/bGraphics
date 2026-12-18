@@ -1,11 +1,14 @@
 #pragma once
+#include <array>
 #include <filesystem>
+#include <graphics/assets/MaterialLibrary.hpp>
 #include <graphics/raster/Options.hpp>
 #include <graphics/raster/ParticleLighting.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <runner/nv2a/Kelvin.hpp>
 #include <runner/render/Renderer.hpp>
 #include <runner/shader/nv2a/FragmentShaderTranslator.hpp>
+#include <unordered_map>
 
 namespace runner::nv2a
 {
@@ -37,7 +40,8 @@ namespace graphics::raster
         /// @param source Title image mapped by the runner.
         /// @param textures Recorded texture identities.
         /// @param path Directory containing the compiled material programs.
-        Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path);
+        /// @param sets Unlit texture sets supplying material channels.
+        Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets);
         /// Releases shader handles after the final draw has been recorded.
         ~Surfaces();
         /// @param options Published material settings.
@@ -60,6 +64,7 @@ namespace graphics::raster
         {
             bool Albedo = false; ///< Diffuse colour awaiting illumination.
             bool Mask = false;   ///< Authored environment strength written to scene alpha.
+            bool Mapped = false; ///< Normal and roughness written to the pass material target.
         };
 
         /// @param key Effective game fragment program.
@@ -67,8 +72,9 @@ namespace graphics::raster
         /// @param sphere The model uses a spherical environment map.
         /// @param glossy The scenery uses the three-stage gloss program.
         /// @param cutout Foliage or static coverage geometry.
+        /// @param base Fingerprint of the base texture, zero when no unlit set can apply.
         /// @return Channels supplied by the replacement material.
-        Receiver ApplyReceiver(const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, bool sphere, bool glossy, bool cutout) noexcept;
+        Receiver ApplyReceiver(const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, bool sphere, bool glossy, bool cutout, std::uint64_t base) noexcept;
         /// @param lights Shader slots at the first-person boundary.
         void Illuminate(LightSet& lights);
         /// @param registers State of the texture units and input streams.
@@ -95,28 +101,51 @@ namespace graphics::raster
             Vector Sunlight;             ///< Colour and intensity.
             Vector Smoke;                ///< Intersection range, opacity and original alpha reference.
             Vector Material;             ///< Relight, retain the environment map and preserve albedo alpha.
+            Vector Channels;             ///< Whether texture slot two holds a material map for the material target.
         };
+
+        /// The material target of the passes that draw with one depth target.
+        struct MaterialTarget
+        {
+            runner::render::TargetHandle Depth;  ///< Depth target of those passes.
+            runner::render::TargetHandle Target; ///< RGBA16: view normal, roughness and whether roughness is authored.
+            runner::render::Extent Size;         ///< Size of both targets.
+            std::uint8_t Samples = 1;            ///< Raster samples of both targets.
+        };
+
+        /// Gives the current pass's depth target a material target, from its next pass on.
+        /// @param samples Raster samples of the draw.
+        /// @return Whether the current pass already writes one.
+        bool AttachMaterial(std::uint8_t samples) noexcept;
+        /// @param hash Base texture fingerprint.
+        /// @param image Material map of its unlit set.
+        /// @return The uploaded map, created on first use.
+        runner::render::TextureHandle Upload(std::uint64_t hash, const runner::nv2a::TextureImage& image);
 
         /// @param draw Command whose game fragment shader is to be replaced.
         /// @param replacement Loaded material program.
         void Bind(runner::render::DrawCall& draw, runner::render::ShaderHandle replacement) noexcept;
 
-        const bjit::guest::Machine& machine;        ///< Owner of original texture memory.
-        const runner::nv2a::TextureCache& cache;    ///< Content identities.
-        std::unique_ptr<ParticleLighting> emitters; ///< Only allocated while collecting local lights.
-        std::filesystem::path directory;            ///< Packaged material programs.
-        runner::render::Renderer& renderer;         ///< Shader owner.
-        runner::render::ShaderHandle foliage;       ///< Alpha-tested coverage material.
-        runner::render::ShaderHandle model;         ///< Opaque model material.
-        runner::render::ShaderHandle scenery;       ///< Baked and glossy world material.
-        bool opaque = false;                        ///< This frame has a ray receiver and an active material override.
-        runner::render::ShaderHandle water;         ///< Water and wave replacement.
-        runner::render::ShaderHandle tint;          ///< Authored pane colour and opacity before tracing.
-        runner::render::ShaderHandle glass;         ///< Reflective window material.
-        runner::render::ShaderHandle particle;      ///< Depth-faded smoke.
-        std::uint64_t frame = UINT64_MAX;           ///< Only active for the scene that supplied the camera.
-        View active = {};                           ///< Current frame parameters.
-        Parameters uniforms = {};                   ///< Copied with each modified draw.
-        std::vector<std::uint32_t> streams;         ///< Physical streams drawn by the water pass this frame.
+        const bjit::guest::Machine& machine;                                   ///< Owner of original texture memory.
+        const runner::nv2a::TextureCache& cache;                               ///< Content identities.
+        std::unique_ptr<ParticleLighting> emitters;                            ///< Only allocated while collecting local lights.
+        std::filesystem::path directory;                                       ///< Packaged material programs.
+        runner::render::Renderer& renderer;                                    ///< Shader owner.
+        runner::render::ShaderHandle foliage;                                  ///< Alpha-tested coverage material.
+        runner::render::ShaderHandle model;                                    ///< Opaque model material.
+        runner::render::ShaderHandle scenery;                                  ///< Baked and glossy world material.
+        bool opaque = false;                                                   ///< This frame has a ray receiver and an active material override.
+        runner::render::ShaderHandle water;                                    ///< Water and wave replacement.
+        runner::render::ShaderHandle tint;                                     ///< Authored pane colour and opacity before tracing.
+        runner::render::ShaderHandle glass;                                    ///< Reflective window material.
+        runner::render::ShaderHandle particle;                                 ///< Depth-faded smoke.
+        std::uint64_t frame = UINT64_MAX;                                      ///< Only active for the scene that supplied the camera.
+        View active = {};                                                      ///< Current frame parameters.
+        Parameters uniforms = {};                                              ///< Copied with each modified draw.
+        std::vector<std::uint32_t> streams;                                    ///< Physical streams drawn by the water pass this frame.
+        const assets::MaterialLibrary& library;                                ///< Unlit sets, read only.
+        std::unordered_map<std::uint64_t, runner::render::TextureHandle> maps; ///< Uploaded material maps by base fingerprint.
+        std::array<MaterialTarget, 2> materials;                               ///< Scene and late foreground depth targets.
+        std::size_t replaced = 0;                                              ///< Next material entry to give up when both are taken.
     };
 }

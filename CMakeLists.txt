@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.35 LANGUAGES C CXX)
+project(bGraphics VERSION 0.26.36 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -27,7 +27,7 @@ add_library(graphics STATIC
     src/scene/DiffuseMip.cpp
     src/scene/PropSet.cpp
     src/scene/PropTable.cpp
-    src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialUsage.cpp
+    src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialLibrary.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
 target_compile_features(graphics PUBLIC cxx_std_23)
@@ -89,6 +89,11 @@ foreach(profile IN LISTS profiles)
     configure_file("${profile}" "${package}/assets/lighting/${filename}" COPYONLY)
 endforeach()
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS ${profiles})
+# Unlit texture sets, derived from the disc's textures.
+file(GLOB_RECURSE sets CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures" "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures/*.dds")
+foreach(set IN LISTS sets)
+    configure_file("assets/textures/${set}" "${package}/assets/textures/${set}" COPYONLY)
+endforeach()
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/mod.json" "${package}/assets/translations/menu.json")
 target_link_libraries(bGraphics PRIVATE graphics)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)

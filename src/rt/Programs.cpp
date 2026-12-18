@@ -17,20 +17,25 @@ namespace graphics::rt
         const auto& limits = device.Properties.limits;
         SupportsProbes = limits.maxPerStageDescriptorStorageBuffers >= 9 && limits.maxDescriptorSetStorageBuffers >= 9;
         SupportsReservoirs = limits.maxPerStageDescriptorStorageBuffers >= 10 && limits.maxDescriptorSetStorageBuffers >= 10;
-        std::array<VkDescriptorSetLayoutBinding, 22> entries = {};
+        // Probes and reservoirs need more storage buffers than some devices
+        // allow. Leave their bindings out there; the rest keep their numbers.
+        std::array<VkDescriptorSetLayoutBinding, 23> entries = {};
+        std::uint32_t active = 0;
         for (std::uint32_t i = 0; i < entries.size(); ++i)
         {
-            auto& entry = entries[i];
+            if ((i == 20 && !SupportsProbes) || (i == 21 && !SupportsReservoirs))
+                continue;
+            auto& entry = entries[active++];
             entry.binding = i;
             entry.descriptorCount = (i == 15 || i == 18) ? 3 : (i == 13 || i == 14 ? 2 : 1);
-            entry.stageFlags = i >= 20 ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+            entry.stageFlags = i == 20 || i == 21 ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             if (i < 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             else if (i == 3)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             else if (i == 19)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-            else if (i < 11 || i == 18)
+            else if (i < 11 || i == 18 || i == 22)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             else if (i < 13 || i == 16)
                 entry.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -39,7 +44,7 @@ namespace graphics::rt
         }
         const VkDescriptorSetLayoutCreateInfo bindings = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = 20u + unsigned(SupportsProbes) + unsigned(SupportsReservoirs),
+            .bindingCount = active,
             .pBindings = entries.data(),
         };
         gpu::Check(vkCreateDescriptorSetLayout(owner, &bindings, nullptr, &Bindings), "vkCreateDescriptorSetLayout");

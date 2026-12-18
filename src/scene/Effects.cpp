@@ -115,8 +115,9 @@ namespace graphics::scene
         }
     }
 
-    Effects::Effects(const foundry::ModContext& context) :
+    Effects::Effects(const foundry::ModContext& context, const assets::MaterialLibrary& sets) :
         host(context.Runner),
+        library(sets),
         level(*host.Machine, context.Directory / "assets" / "lighting", context.DataDirectory / "lighting"),
         directory(context.Directory / "assets" / "shaders"),
         captures(context.DataDirectory / "captures")
@@ -243,7 +244,7 @@ namespace graphics::scene
         provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
 #endif
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
-        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster");
+        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster", library);
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);

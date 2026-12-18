@@ -3,6 +3,8 @@
 Texture2D<float4> SceneColour : register(t5);
 Texture2D<float4> CellGuide : register(t3);
 Texture2D<float4> CellLight : register(t7);
+// Unlit sets: view normal (octahedral, 0..1) in RG, roughness in B, authored in A.
+Texture2D<float4> SceneMaterial : register(t19);
 
 // World-space shading uses the same triangle and diffuse mip whether or not
 // the hit is on screen. Reconstruct UVs from the ray and triangle plane so
@@ -373,6 +375,14 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         if (trust <= 0)
             return 0;
     }
+    // Texture sets carry their own normal and roughness, written by the material.
+    const float4 authored = !glass && !water && (mask & 2u) ? SceneMaterial.Load(int3(p, 0)) : 0;
+    if (authored.w > .5)
+    {
+        const float3 mapped = normalize(worldDirection(unpackNormal(authored.xy * 2 - 1)));
+        if (dot(mapped, worldDirection(centre)) < 0)
+            normal = mapped;
+    }
     const float3 offset = worldDirection(centre);
     const float3 eye = normalize(offset);
     const float3 direction = reflect(eye, normal);
@@ -420,7 +430,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // The sphere-map mask carries painted lighting as well as reflectivity.
     // Keep it out of the lobe width so a single surface has one finish.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
-    const float spread = Specular.z * (glass || water ? .05 : rough ? .15 : .11);
+    // Authored roughness 0.35 matches the untextured finish.
+    const float spread = Specular.z * (authored.w > .5 ? authored.z * .31 : glass || water ? .05 : rough ? .15 : .11);
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
     signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (strength << 21) |

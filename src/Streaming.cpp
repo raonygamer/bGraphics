@@ -95,7 +95,7 @@ namespace graphics
                 }
                 if (recount)
                     Measure(stop);
-                if (!generate && lightmaps && !diskBytes)
+                if (!generate && lightmaps && !diskBytes && !unlit)
                     continue;
                 if (!indexed)
                 {
@@ -110,6 +110,11 @@ namespace graphics
                     indexed = true;
                     gpu.Invalidate();
                     foundry::Logger::Info("Indexed {} distinct disc textures", catalog.Entries().size());
+                }
+                if (unlit && !materials.HasMaterials())
+                {
+                    materials.Load(sets, catalog, stop);
+                    gpu.Invalidate();
                 }
                 Serve(stop, version, recipe);
             }

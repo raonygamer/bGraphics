@@ -179,7 +179,7 @@ namespace graphics
         samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
         filter(context),
         visibility(context),
-        effects(context),
+        effects(context, source.GetMaterials()),
         textures(source),
         supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
         maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
@@ -478,6 +478,7 @@ namespace graphics
         Filtering.store(static_cast<std::uint8_t>(1u << (shaders ? page.Value(Anisotropy) : 0)), std::memory_order_relaxed);
         confirmUntil = {};
         textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), page.IsEnabled(UseHD), GetTextureOptions());
+        textures.SetUnlit(raster.Relight);
     }
 
     upscale::Options Settings::GetTextureOptions() const

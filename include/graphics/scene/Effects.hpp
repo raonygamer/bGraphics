@@ -27,6 +27,11 @@ namespace foundry
     struct ModContext;
 }
 
+namespace graphics::assets
+{
+    class MaterialLibrary;
+}
+
 namespace graphics::raster
 {
     class Bloom;
@@ -60,7 +65,8 @@ namespace graphics::scene
     {
     public:
         /// @param context Loader resources and lifetime-scoped hooks.
-        explicit Effects(const foundry::ModContext& context);
+        /// @param sets Unlit texture sets for relit models.
+        Effects(const foundry::ModContext& context, const assets::MaterialLibrary& sets);
         /// Drains queued markers and waits for the final submission before releasing device resources.
         ~Effects();
         /// @param options New title-thread preferences.
@@ -172,6 +178,7 @@ namespace graphics::scene
         /// @param error Failure reported by the effect.
         void DisableReconstruction(const std::exception& error);
         runner::Context& host;                                                       ///< Owns the guest and recording threads.
+        const assets::MaterialLibrary& library;                                      ///< Unlit texture sets for relit models.
         foundry::GPointer<foundry::GPointer<const black::ParticleSystem>> particles; ///< Slot loaded by the effects update.
         bool collecting = false;                                                     ///< Inside the draw list that submits title lights.
         std::vector<std::byte> outgoing;                                             ///< Marker followed by active title emitters.

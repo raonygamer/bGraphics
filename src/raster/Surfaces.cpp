@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <foundry/Logger.hpp>
 #include <graphics/gpu/Programs.hpp>
@@ -5,6 +6,7 @@
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/scene/Poses.hpp>
 #include <runner/nv2a/GPUThread.hpp>
+#include <span>
 
 namespace graphics::raster
 {
@@ -42,12 +44,74 @@ namespace graphics::raster
         }
     }
 
-    Surfaces::Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path) :
+    Surfaces::Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets) :
         machine(source),
         cache(textures),
         directory(path),
-        renderer(recorder)
+        renderer(recorder),
+        library(sets)
     {
+    }
+
+    bool Surfaces::AttachMaterial(std::uint8_t samples) noexcept
+    {
+        const auto* pass = renderer.GetCurrentPass();
+        if (!pass || !pass->Color || !pass->Depth)
+            return false;
+        const auto release = [this](MaterialTarget& entry)
+        {
+            if (!entry.Target)
+                return;
+            renderer.SetMaterialTarget(entry.Depth, {});
+            renderer.DestroyTarget(entry.Target);
+            entry = {};
+        };
+        auto* slot = &materials[replaced];
+        for (auto& entry : materials)
+        {
+            if (entry.Depth == pass->Depth)
+            {
+                if (entry.Size == pass->Size && entry.Samples == samples)
+                    return pass->Material == entry.Target;
+                slot = &entry;
+                break;
+            }
+            if (!entry.Target)
+                slot = &entry;
+        }
+        if (slot == &materials[replaced])
+            replaced = (replaced + 1) % materials.size();
+        release(*slot);
+        try
+        {
+            // Takes effect when the next pass with this depth target begins.
+            *slot = { pass->Depth, renderer.CreateTarget({ .Size = pass->Size, .PixelFormat = Format::RGBA16, .Samples = samples }), pass->Size, samples };
+            renderer.SetMaterialTarget(slot->Depth, slot->Target);
+        }
+        catch (const std::exception& error)
+        {
+            foundry::Logger::Warn("raster: no material target, {}", error.what());
+        }
+        return false;
+    }
+
+    TextureHandle Surfaces::Upload(std::uint64_t hash, const runner::nv2a::TextureImage& image)
+    {
+        if (const auto found = maps.find(hash); found != maps.end())
+            return found->second;
+        const auto handle = renderer.CreateTexture({ .Size = image.Size, .Levels = image.Levels });
+        std::size_t offset = 0;
+        for (std::uint32_t level = 0; level < image.Levels; ++level)
+        {
+            const auto width = std::max(image.Size.Width >> level, 1u), height = std::max(image.Size.Height >> level, 1u);
+            const auto count = std::size_t(width) * height;
+            if (offset + count > image.Pixels.size())
+                break;
+            renderer.UpdateTexture(handle, level, 0, std::as_bytes(std::span(image.Pixels).subspan(offset, count)), width * 4);
+            offset += count;
+        }
+        maps.emplace(hash, handle);
+        return handle;
     }
 
     void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
@@ -102,6 +166,14 @@ namespace graphics::raster
         renderer.DestroyShader(tint);
         renderer.DestroyShader(glass);
         renderer.DestroyShader(water);
+        for (auto& entry : materials)
+            if (entry.Target)
+            {
+                renderer.SetMaterialTarget(entry.Depth, {});
+                renderer.DestroyTarget(entry.Target);
+            }
+        for (const auto& [hash, map] : maps)
+            renderer.DestroyTexture(map);
     }
 
     void Surfaces::Begin(View view, const scene::Geometry* level) noexcept
@@ -121,7 +193,7 @@ namespace graphics::raster
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
     }
 
-    Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout) noexcept
+    Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout, std::uint64_t base) noexcept
     {
         if (runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
             return {};
@@ -193,12 +265,31 @@ namespace graphics::raster
                 draw.Fallback.Blend = draw.Pipeline.Blend;
         }
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
+        // An unlit set replaces the colour while relit and may add material channels.
+        const auto* set = relight && !atlas && base ? library.Find(base) : nullptr;
+        bool channels = false;
+        if (set && set->Channels && AttachMaterial(draw.Pipeline.Samples))
+        {
+            try
+            {
+                draw.Textures[2] = { .Texture = Upload(base, *set->Channels), .Sampler = draw.Textures[0].Sampler };
+                // The title's program in the fallback writes no material output.
+                draw.Pipeline.MaterialWriteMask = 0xF;
+                channels = true;
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("raster: material map unavailable, {}", error.what());
+            }
+        }
+        uniforms.Channels = { float(channels), 0, 0, 0 };
         // Only sphere-mapped models carry painted illumination in their
         // base colour and reflection mask. Atlas and plain draws share this block.
-        uniforms.Reflection[3] = sphere && relight ? settings.BakedReduction : 0;
+        // An unlit set has none left to reduce.
+        uniforms.Reflection[3] = sphere && relight && !set ? settings.BakedReduction : 0;
         uniforms.Material = { float(relight), float(mapped && !settings.ReplaceMaps), float(plain), float(mask) };
         Bind(draw, replacement);
-        return { relight, mask };
+        return { relight, mask, channels };
     }
 
     void Surfaces::Illuminate(LightSet& lights)

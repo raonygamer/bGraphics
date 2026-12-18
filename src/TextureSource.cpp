@@ -13,7 +13,8 @@ namespace graphics
         disc(source),
         gpu(destination),
         models(package / "assets" / "models"),
-        root(data / "textures")
+        root(data / "textures"),
+        sets(package / "assets" / "textures")
     {
         if (data.empty() || !gpu.AddProvider(*this))
             throw std::runtime_error("Texture provider unavailable");
@@ -70,6 +71,19 @@ namespace graphics
             {
                 Run(stop);
             });
+    }
+
+    void TextureSource::SetUnlit(bool enabled)
+    {
+        if (unlit.exchange(enabled) == enabled)
+            return;
+        std::lock_guard lock(mutex);
+        if (enabled && !materials.HasMaterials())
+        {
+            ++revision;
+            wake.notify_one();
+        }
+        gpu.Invalidate();
     }
 
     void TextureSource::Generate()
@@ -185,6 +199,11 @@ namespace graphics
             ++overrides;
             return { 1, flat->second };
         }
+        // Never an epoch, which counts up from two.
+        constexpr std::uint64_t UnlitID = ~std::uint64_t{ 0 };
+        if (unlit)
+            if (const auto* set = materials.Find(hash))
+                return current == UnlitID ? runner::nv2a::TextureChoice{ current, {} } : runner::nv2a::TextureChoice{ UnlitID, set->Colour };
         if (!hd || !surface->Eligible())
             return {};
         std::unique_lock lock(mutex, std::try_to_lock);

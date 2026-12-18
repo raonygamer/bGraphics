@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/assets/MaterialLibrary.hpp>
 #include <graphics/upscale/Cache.hpp>
 
 #include <condition_variable>
@@ -27,6 +28,15 @@ namespace graphics
         /// @param settings Active recipe.
         /// @param refresh Recount and rescan after selecting imported files, even for the same recipe.
         void Configure(bool baked, bool enhanced, const upscale::Options& settings, bool refresh = false);
+        /// @param enabled Whether traced lighting replaces the painted lighting, so unlit sets replace the colour.
+        void SetUnlit(bool enabled);
+
+        /// @return Unlit sets, published once the worker has read them.
+        const assets::MaterialLibrary& GetMaterials() const noexcept
+        {
+            return materials;
+        }
+
         /// Starts or resumes generation without waiting for any network or disc access.
         void Generate();
         /// Requests cancellation at the next image boundary.
@@ -95,6 +105,9 @@ namespace graphics
         runner::nv2a::TextureCache& gpu;                                                               ///< GPU cache receiving images.
         const std::filesystem::path models;                                                            ///< Compute assets.
         const std::filesystem::path root;                                                              ///< Per-player generated images.
+        const std::filesystem::path sets;                                                              ///< Unlit texture sets in the package.
+        assets::MaterialLibrary materials;                                                             ///< Read once after the disc index.
+        std::atomic<bool> unlit = false;                                                               ///< Replace colours with unlit sets.
         std::unordered_map<std::uint64_t, std::shared_ptr<const runner::nv2a::TextureImage>> lighting; ///< Constant image for each non-empty lightmap.
         std::atomic<bool> flatReady = false;                                                           ///< Read lighting only after all entries have been published.
         std::atomic<std::uintmax_t> diskBytes = 0;                                                     ///< All cache variants measured by the worker.

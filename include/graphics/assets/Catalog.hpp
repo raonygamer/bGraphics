@@ -45,6 +45,9 @@ namespace graphics::assets
         /// @param hash Texture fingerprint.
         /// @return Matching image or null.
         const Surface* Find(std::uint64_t hash) const noexcept;
+        /// @param name Dictionary identifier, as any container stores it, in either case.
+        /// @return Distinct images stored under that name.
+        std::vector<const Surface*> Named(const std::string& name) const;
 
         /// @return Distinct images in deterministic disc order.
         std::span<const Surface> Entries() const noexcept
@@ -71,8 +74,9 @@ namespace graphics::assets
         static std::vector<std::uint32_t> Decode(std::span<const std::byte> bytes, const Surface& surface);
 
     private:
-        std::vector<std::string> files;                       ///< Paths of containers on the mounted disc.
-        std::vector<Surface> surfaces;                        ///< One record per fingerprint.
-        std::unordered_map<std::uint64_t, std::size_t> index; ///< Fingerprint to record index.
+        std::vector<std::string> files;                                  ///< Paths of containers on the mounted disc.
+        std::vector<Surface> surfaces;                                   ///< One record per fingerprint.
+        std::unordered_map<std::uint64_t, std::size_t> index;            ///< Fingerprint to record index.
+        std::unordered_map<std::string, std::vector<std::size_t>> names; ///< Lowercase dictionary identifier to record indices.
     };
 }
