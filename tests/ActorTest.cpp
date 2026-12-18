@@ -165,6 +165,18 @@ int main()
     actors.Assemble({}, camera, 0);
     if (!actors.Changed || !actors.Indices.empty())
         return 14;
+    // A character that holds its pose keeps the shadows it casts, like a
+    // rigid model that stays put, until one of its vertices moves.
+    actors.Assemble(std::span(&model, 1), camera, 0);
+    actors.Assemble(std::span(&model, 1), camera, 0);
+    if (actors.Changed)
+        return 15;
+    auto stirred = model;
+    stirred.Transform.Palette[5][3] += .01f;
+    actors.Assemble(std::span(&stirred, 1), camera, 0);
+    if (!actors.Changed)
+        return 16;
+    actors.Assemble({}, camera, 0);
 
     // Two independent strips must not form bridge triangles. The first
     // referenced vertex need not be zero, even on a tightly packed stream.

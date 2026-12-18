@@ -332,6 +332,21 @@ namespace graphics::scene
         return SamePose(Rows, rows);
     }
 
+    bool Actors::Solid::Rests(const Instance& instance, std::span<const Point> now, std::span<const Point> before) const noexcept
+    {
+        // Bones reach the vertex program through the camera, so a still pose
+        // differs by roundoff alone, far below a millimetre.
+        constexpr float Tolerance = .001f;
+        if (Shape != instance.Geometry || Shape->Kind != Animation::Skin || Foreground || Count != instance.Count || Mask != instance.Mask || Cutoff != instance.Cutoff || Diffuse != instance.Diffuse)
+            return false;
+        if (First > before.size() || before.size() - First < now.size())
+            return false;
+        return std::ranges::equal(now, before.subspan(First, now.size()), [](const Point& a, const Point& b)
+        {
+            return std::abs(a[0] - b[0]) < Tolerance && std::abs(a[1] - b[1]) < Tolerance && std::abs(a[2] - b[2]) < Tolerance;
+        });
+    }
+
     void Actors::AssembleBatch(std::span<const Instance> instances, const Camera& camera, float radius, bool masked)
     {
         auto& previous = masked ? leaves : opaque;
@@ -382,6 +397,8 @@ namespace graphics::scene
         else
         {
             ++Revision;
+            // A skinned model is compared with where its vertices were last drawn.
+            rested.swap(Positions);
             Positions.clear();
         }
         const auto invalidate = [&](const Point& low, const Point& high)
@@ -395,6 +412,7 @@ namespace graphics::scene
             Point low, high;
             low.fill(std::numeric_limits<float>::max());
             high.fill(std::numeric_limits<float>::lowest());
+            const auto first = static_cast<std::uint32_t>(Positions.size());
             if (!(masked ? AppendPlants(instance, rows, low, high) : AppendModel(instance, rows, low, high)))
                 return true;
             if (instance.Geometry->Kind == Animation::Grass)
@@ -413,21 +431,24 @@ namespace graphics::scene
             {
                 // It moves with the camera and casts no ambient or diffuse
                 // occlusion, so it never invalidates cached world samples.
-                current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse, true });
+                current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse, first, true });
                 return true;
             }
             if (radius > 0)
                 Exclude(Nearby, low, high, radius);
-            const auto match = instance.Geometry->Kind == Animation::Rigid ? std::ranges::find_if(previous, [&](const Solid& old)
+            // A character keeps its shadow while its pose holds still, as a
+            // corpse or a frozen enemy does, like a rigid model that stays put.
+            const bool rigid = instance.Geometry->Kind == Animation::Rigid;
+            const auto now = std::span<const Point>(Positions).subspan(first);
+            const auto match = std::ranges::find_if(previous, [&](const Solid& old)
             {
-                return !old.Retained && old.Matches(instance, rows);
-            })
-                                                                           : previous.end();
+                return !old.Retained && (rigid ? old.Matches(instance, rows) : !masked && old.Rests(instance, now, rested));
+            });
             if (match == previous.end())
                 invalidate(low, high);
             else
                 match->Retained = true;
-            current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse });
+            current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse, first });
             return true;
         });
         for (const auto& old : previous)
