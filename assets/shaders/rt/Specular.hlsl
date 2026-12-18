@@ -389,7 +389,12 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float fresnel = pow(saturate(1 + dot(normal, eye)), 5);
     const bool rough = !glass && !water && (mask & 0x10u) != 0;
     const float response = water ? lerp(.02, 1., fresnel) : glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
-    const float weight = saturate(Specular.x * trust * response * coverage);
+    // The response above is the chrome of the game's sphere map. Held
+    // weapons are anodised or painted metal, reflecting about a third of
+    // that; the mask keeps which parts are shinier. A texture set states
+    // its own strength in its mask, relative to the chrome.
+    const float finish = s_Held && authored.w <= .5 ? .3 : 1;
+    const float weight = saturate(Specular.x * trust * response * coverage * finish);
 #ifdef ROUGH
     // The resolve rejects zero-weight samples both at the centre and as
     // neighbours. Skip the ray when the stored weight would round to zero.
