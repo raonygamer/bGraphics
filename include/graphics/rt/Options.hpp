@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 
 namespace graphics::rt
@@ -76,6 +77,9 @@ namespace graphics::rt
         std::uint32_t GIHistory = 32;     ///< Maximum diffuse history length at rest.
         std::uint32_t MovingHistory = 12; ///< Additional diffuse history cap during motion.
         bool Timing = false;              ///< Log device time per traced pass.
+
+        /// Wave phase, amplitude and period of the traced water at capture, and whether it is present.
+        std::array<float, 4> Water = {};
 
         /// @return Whether to instrument the ambient visibility pass.
         bool Heatmap() const noexcept

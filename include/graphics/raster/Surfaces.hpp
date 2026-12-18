@@ -47,6 +47,14 @@ namespace graphics::raster
         /// @param level Geometry available to the ray pass.
         void Begin(View view, const scene::Geometry* level) noexcept;
 
+        /// The traced reflection a replaced translucent or water draw receives.
+        enum class Traced : std::uint8_t
+        {
+            None,  ///< The replacement shades its own reflection, or the draw is unchanged.
+            Pane,  ///< Breakable glass, located by the pane geometry.
+            Water, ///< Water whose wave normal the ray pass rebuilds, with haze visibility in scene alpha.
+        };
+
         /// Which material channels the lighting pass can use for this draw.
         struct Receiver
         {
@@ -68,8 +76,8 @@ namespace graphics::raster
         /// @param draw Command receiving the substituted program and constants.
         /// @param level Immutable source of celestial lighting.
         /// @param poses Live glass geometry handed to the tracing pass.
-        /// @return Whether this draw needs the glass receiver stencil bit.
-        bool Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept;
+        /// @return The traced receiver this draw marks in the stencil.
+        Traced Apply(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& key, runner::render::DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept;
 
     private:
         using Vector = scene::Camera::Vector; ///< One shader constant register.
@@ -109,6 +117,6 @@ namespace graphics::raster
         std::uint64_t frame = UINT64_MAX;           ///< Only active for the scene that supplied the camera.
         View active = {};                           ///< Current frame parameters.
         Parameters uniforms = {};                   ///< Copied with each modified draw.
-        std::uint32_t surface = 0;                  ///< Physical stream used by the water pass.
+        std::vector<std::uint32_t> streams;         ///< Physical streams drawn by the water pass this frame.
     };
 }

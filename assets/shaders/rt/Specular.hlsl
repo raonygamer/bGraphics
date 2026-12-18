@@ -230,7 +230,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     if (!record.x)
         return 0;
     // Glass retains the depth of the room behind the pane in the depth buffer.
-    const float depth = (Stencil.Load(int3(p, 0)) & 0xc0u) == 0xc0u ? f16tof32(record.x & 0x7fffu) : viewDepth(storedDepth(p, 0));
+    const float depth = (Stencil.Load(int3(p, 0)) & 0xc1u) == 0xc0u ? f16tof32(record.x & 0x7fffu) : viewDepth(storedDepth(p, 0));
     const float3 offset = worldDirection(viewRay(position.xy) * depth);
     const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
     const float3 direction = reflect(normalize(offset), normal);
@@ -262,6 +262,54 @@ bool paneSurface(float3 view, float farDepth, out float3 centre, out float3 norm
     return true;
 }
 
+// Smooth value noise on an integer hash, exact far from the origin.
+// Matches waveNoise in the raster water shader.
+float waveNoise(float2 p)
+{
+    const float2 cell = floor(p), f = p - cell;
+    const uint2 q = uint2(int2(cell));
+    float4 corner;
+    for (uint i = 0; i < 4; ++i)
+    {
+        const uint2 k = (q + uint2(i & 1u, i >> 1)) * uint2(1597334673u, 3812015801u);
+        corner[i] = float(((k.x ^ k.y) * 1597334673u) >> 8) * (1. / 16777216.);
+    }
+    const float2 u = f * f * (3 - 2 * f);
+    return lerp(lerp(corner.x, corner.y, u.x), lerp(corner.z, corner.w, u.x), u.y);
+}
+
+// Rebuild the raster water's surface at a world point. Waves finer than
+// the pixel footprint fade out as they do under the raster derivatives.
+float3 waveNormal(float3 position, float3 eye, float depth)
+{
+    if (Water.y <= 0)
+        return float3(0, 1, 0);
+    float2 p = position.xz / Water.z;
+    const float pixel = depth / (.5 * Viewport.w * abs(ProjectionXY.y) * Water.z);
+    const float2 forward = normalize(eye.xz + float2(1.e-6, 0));
+    const float2 across = float2(-forward.y, forward.x) * pixel;
+    const float2 along = forward * pixel / max(abs(eye.y), .05);
+    // A slow warp, calm and rough patches and drifting headings keep the
+    // sum of wave trains from repeating across the surface or in time.
+    p += (float2(waveNoise(p * .045 + float2(0, Water.x * .004)), waveNoise(p * .045 + float2(31.7, -Water.x * .003))) - .5) * 9;
+    const float gust = .45 + .55 * waveNoise(p * .021 + float2(Water.x * .006, 7.1));
+    float2 gradient = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        const float angle = i * 2.39996323 + .31 + .7 * (waveNoise(float2(i * 3.1, Water.x * .002)) - .5);
+        const float2 heading = float2(cos(angle), sin(angle));
+        const float frequency = .65 * pow(1.65, float(i));
+        const float phase = dot(p, heading) * frequency;
+        const float warp = sin(dot(p, float2(-heading.y, heading.x)) * .19 + Water.x * .13 + i * 1.7);
+        const float footprint = frequency * max(abs(dot(across, heading)), abs(dot(along, heading)));
+        const float resolved = 1 - smoothstep(.7, 2.5, footprint);
+        const float amplitude = .022 * pow(.79, float(i)) * lerp(1., gust, .4 + .08 * i);
+        gradient += heading * cos(phase + warp * .9 + Water.x * sqrt(frequency) * .65 + i * 2.1) * amplitude * resolved;
+    }
+    gradient *= Water.y;
+    return normalize(float3(-gradient.x, 1, -gradient.y));
+}
+
 #if defined(REUSE) || defined(ROUGH)
 uint4 receiver(float4 position, uint index, out uint signal)
 {
@@ -281,7 +329,9 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         return 0;
 #endif
     // The viewmodel can receive the world reflection but is absent from the TLAS.
-    const bool glass = (mask & 0xc0u) == 0xc0u;
+    const bool glass = (mask & 0xc1u) == 0xc0u;
+    // Replaced water carries its haze visibility in the scene alpha.
+    const bool water = (mask & 0xc1u) == 0xc1u && Water.w > 0;
     if (!(mask & 0x40u))
         return 0;
     // The game modulates its sphere map with base texture alpha and
@@ -303,7 +353,15 @@ float4 pixel(float4 position : SV_Position) : SV_Target
         if (isSky(stored))
             return 0;
         centre = viewRay(position.xy) * viewDepth(stored);
-        normal = receiverNormal(position.xy, index, centre, trust);
+        if (water)
+        {
+            const float3 ray = normalize(worldDirection(centre));
+            normal = waveNormal(cameraPosition() + worldDirection(centre), ray, centre.z);
+            if (dot(normal, ray) > 0)
+                normal = -normal;
+        }
+        else
+            normal = receiverNormal(position.xy, index, centre, trust);
         if (trust <= 0)
             return 0;
     }
@@ -312,8 +370,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float3 direction = reflect(eye, normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(centre.z * .0008, .008, .04);
     const float fresnel = pow(saturate(1 + dot(normal, eye)), 5);
-    const bool rough = !glass && (mask & 0x10u) != 0;
-    const float response = glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
+    const bool rough = !glass && !water && (mask & 0x10u) != 0;
+    const float response = water ? lerp(.02, 1., fresnel) : glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
     const float weight = saturate(Specular.x * trust * response * coverage);
 #ifdef ROUGH
     // The resolve rejects zero-weight samples both at the centre and as
@@ -354,7 +412,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // The sphere-map mask carries painted lighting as well as reflectivity.
     // Keep it out of the lobe width so a single surface has one finish.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
-    const float spread = Specular.z * (glass ? .05 : rough ? .15 : .11);
+    const float spread = Specular.z * (glass || water ? .05 : rough ? .15 : .11);
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
     signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (strength << 21) |

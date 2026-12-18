@@ -24,6 +24,7 @@ cbuffer Illumination : register(b2)
     float4 Ambient; // RGB diffuse irradiance divided by pi
     uint4 Tables; // word offsets from each unit's index stream and live model data
     uint4 Cells; // x: reflection hits may read this frame's direct light cells
+    float4 Water; // wave phase, amplitude, period and presence of the traced water
 };
 
 #ifdef VOLUME

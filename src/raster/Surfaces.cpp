@@ -111,7 +111,7 @@ namespace graphics::raster
         opaque = (view.Shading.Relight || view.Shading.TraceReflections) && level;
         if (emitters)
             emitters->Begin(frame, view.Time);
-        surface = 0;
+        streams.clear();
         const auto& settings = view.Shading;
         uniforms.Reflection = { settings.Reflections, settings.March, settings.Reach, 0 };
         uniforms.Waves = { view.Time * settings.Speed, settings.Waves, settings.Scale, settings.Water };
@@ -207,12 +207,12 @@ namespace graphics::raster
             emitters->Resolve(lights);
     }
 
-    bool Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept
+    Surfaces::Traced Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept
     {
         using namespace runner::nv2a::kelvin;
         const auto& p = draw.Pipeline;
         if (frame != renderer.GetFrameIndex() || !p.Blend.Enable || key.StageProgram != 1 || key.CombinerControl != 0x11101 || key.Materials[0] || key.AlphaKill || p.BindingCount != 1)
-            return false;
+            return Traced::None;
         const auto& settings = active.Shading;
         const auto stride = p.Bindings[0].Stride;
         const auto src = p.Blend.SourceColor;
@@ -220,7 +220,7 @@ namespace graphics::raster
         if (emitters && !draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::One && key.Textures[0] == TextureKind::Normalized2D && Sprite(key, stride))
         {
             emitters->Capture(active.Camera, registers, draw);
-            return false;
+            return Traced::None;
         }
         ShaderHandle replacement;
         if (!draw.State.DepthWrite && src == BlendFactor::SourceAlpha && dst == BlendFactor::InverseSourceAlpha && key.Textures[0] == TextureKind::Normalized2D)
@@ -240,22 +240,24 @@ namespace graphics::raster
             // The basic_water pass projects the scene through a position-only stream.
             if (p.AttributeCount == 1 && key.Textures[0] == TextureKind::Texel2D && key.FinalInputs0 == 0x130C0300 && src == BlendFactor::One && dst == BlendFactor::Zero)
                 replacement = water;
-            else if (surface && registers.Value(SetVertexDataArrayOffset) == surface && src == BlendFactor::InverseSourceAlpha && dst == BlendFactor::SourceAlpha && key.FinalInputs0 == 0x13000300 && ((registers.Value(SetTextureFormat) >> 8) & 0xFFFFF) == 0x6610B)
+            // Traced water drops the overlay of every strip. The raster water keeps the
+            // look it has always had, with only the last strip's overlay dropped.
+            else if (!streams.empty() && (settings.TraceWater ? std::ranges::find(streams, registers.Value(SetVertexDataArrayOffset)) != streams.end() : registers.Value(SetVertexDataArrayOffset) == streams.back()) && src == BlendFactor::InverseSourceAlpha && dst == BlendFactor::SourceAlpha && key.FinalInputs0 == 0x13000300 && ((registers.Value(SetTextureFormat) >> 8) & 0xFFFFF) == 0x6610B)
             {
                 // The repeated strip modulates the same pixels with the original 64 by 64 paletted waves.
                 draw.Count = 0;
-                return false;
+                return Traced::None;
             }
         }
         if (!replacement)
-            return false;
+            return Traced::None;
         const auto* pass = renderer.GetCurrentPass();
         const auto& viewport = draw.State.Viewport;
         if (!pass || !pass->Color || !pass->Depth || !pass->BackBuffer || viewport.X || viewport.Y || viewport.Width != pass->Size.Width || viewport.Height != pass->Size.Height)
-            return false;
+            return Traced::None;
         using Constants = runner::shader::nv2a::FragmentConstants;
         if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
-            return false;
+            return Traced::None;
         const auto* bytes = draw.FragmentUniforms.Bytes.data();
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
         std::memcpy(&uniforms.Smoke[2], bytes + offsetof(Constants, AlphaReference), sizeof(float));
@@ -265,16 +267,25 @@ namespace graphics::raster
         uniforms.Depth = { camera.Depth[1], camera.Depth[0], float(viewport.Width), float(viewport.Height) };
         if (replacement == water)
         {
-            if (!surface)
+            if (streams.empty())
             {
                 Lighting source(camera, settings, {}, viewport.Width, viewport.Height);
                 source.Illuminate(camera, settings, level);
                 uniforms.Sun = source.Light;
                 uniforms.Sunlight = source.Colour;
             }
-            surface = registers.Value(SetVertexDataArrayOffset);
+            streams.push_back(registers.Value(SetVertexDataArrayOffset));
+            // The ray pass adds the reflection. The draw returns the light from below and its haze visibility.
+            uniforms.Material = { float(settings.TraceWater), 0, 0, 0 };
+            // Its alpha carries the haze visibility that the reflection blends by.
+            if (settings.TraceWater)
+            {
+                draw.Pipeline.Blend.WriteMask |= 8;
+                if (draw.Fallback.FragmentShader)
+                    draw.Fallback.Blend = draw.Pipeline.Blend;
+            }
         }
-        const bool reflects = replacement == glass || (replacement == water && settings.Water > 0);
+        const bool reflects = replacement == glass || (replacement == water && settings.Water > 0 && !settings.TraceWater);
         if (reflects)
             draw.Textures[2] = Snapshot(pass->Color, replacement == water ? 1 : 2);
         if (reflects || (replacement == particle && settings.Fade > 0))
@@ -282,7 +293,7 @@ namespace graphics::raster
         if (replacement == tint)
         {
             if (!poses.CapturePanes(frame, draw))
-                return false;
+                return Traced::None;
             if (!key.AlphaTest)
                 uniforms.Smoke[2] = 0;
             // Premultiplied transmittance times the scene plus its clear fraction.
@@ -291,7 +302,9 @@ namespace graphics::raster
                 draw.Fallback.Blend.SourceColor = BlendFactor::DestinationColor;
         }
         Bind(draw, replacement);
-        return replacement == tint;
+        if (replacement == tint)
+            return Traced::Pane;
+        return replacement == water && settings.TraceWater ? Traced::Water : Traced::None;
     }
 
     void Surfaces::Bind(DrawCall& draw, ShaderHandle replacement) noexcept

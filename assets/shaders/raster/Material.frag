@@ -125,23 +125,42 @@ layout(set=0, binding=4) uniform sampler2D sceneColour;
 #ifdef WATER
 layout(location=8) in vec4 haze;
 
+// Smooth value noise on an integer hash, exact far from the origin.
+float waveNoise(vec2 p)
+{
+    vec2 cell = floor(p), f = p - cell;
+    uvec2 q = uvec2(ivec2(cell));
+    vec4 corner;
+    for (int i = 0; i < 4; ++i)
+    {
+        uvec2 k = (q + uvec2(i & 1, i >> 1)) * uvec2(1597334673u, 3812015801u);
+        corner[i] = float(((k.x ^ k.y) * 1597334673u) >> 8) * (1. / 16777216.);
+    }
+    vec2 u = f * f * (3. - 2. * f);
+    return mix(mix(corner.x, corner.y, u.x), mix(corner.z, corner.w, u.x), u.y);
+}
+
 vec3 waveNormal(vec3 point)
 {
     if (waves.y <= 0.) return vec3(0,1,0);
     vec4 eye = vec4(point,1);
     vec2 p = vec2(dot(world[0], eye), dot(world[2], eye)) / waves.z;
     vec2 dx = dFdx(p), dy = dFdy(p);
+    // A slow warp, calm and rough patches and drifting headings keep the
+    // sum of wave trains from repeating across the surface or in time.
+    p += (vec2(waveNoise(p * .045 + vec2(0, waves.x * .004)), waveNoise(p * .045 + vec2(31.7, -waves.x * .003))) - .5) * 9.;
+    float gust = .45 + .55 * waveNoise(p * .021 + vec2(waves.x * .006, 7.1));
     vec2 gradient = vec2(0);
     for (int i=0; i<8; ++i)
     {
-        float angle = i * 2.39996323 + .31;
+        float angle = i * 2.39996323 + .31 + .7 * (waveNoise(vec2(i * 3.1, waves.x * .002)) - .5);
         vec2 heading = vec2(cos(angle),sin(angle));
         float frequency = .65 * pow(1.65, float(i));
         float phase = dot(p, heading) * frequency;
         float warp = sin(dot(p, vec2(-heading.y, heading.x)) * .19 + waves.x * .13 + i * 1.7);
         float footprint = frequency * max(abs(dot(dx, heading)), abs(dot(dy, heading)));
         float resolved = 1. - smoothstep(.7, 2.5, footprint);
-        float amplitude = .022 * pow(.79, float(i));
+        float amplitude = .022 * pow(.79, float(i)) * mix(1., gust, .4 + .08 * float(i));
         gradient += heading * cos(phase + warp * .9 + waves.x * sqrt(frequency) * .65 + i * 2.1) * amplitude * resolved;
     }
     gradient *= waves.y;
@@ -189,9 +208,18 @@ void main()
     vec3 deep = vec3(.012,.028,.032)*(.35+sky*2.) + fog.rgb*.08;
     vec3 base = mix(deep, fog.rgb*(.7+.3*n.y), fresnel);
     float highlight = pow(max(0.,dot(normal,normalize(sun.xyz-view))),128.);
+    float visible = clamp(haze.x,0.,1.);
+    if (material.x > .5)
+    {
+        // The ray pass blends the reflection in by Fresnel and the visibility in alpha.
+        // What remains here is the light returned from below and the sun's glint.
+        vec3 below = deep + sunlight.rgb * highlight * sunlight.w * fresnel;
+        result = vec4(mix(fog.rgb,below,visible),visible);
+        return;
+    }
     base += sunlight.rgb * highlight * sunlight.w * fresnel;
     vec3 colour = reflectScene(base, point+normal*.025, reflect(view,normal), waves.w*fresnel);
-    result = vec4(mix(fog.rgb,colour,clamp(haze.x,0.,1.)),1);
+    result = vec4(mix(fog.rgb,colour,visible),1);
 #else
     vec3 normal = normalize(cross(dFdx(point),dFdy(point)));
     vec3 env = texture(original,uv.xy/uv.w).rgb;

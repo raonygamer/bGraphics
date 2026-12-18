@@ -124,6 +124,8 @@
     "bgraphics/rt_baked_shading/help": "Softens painted highlights and shadows on reflective models before ray tracing lights them. Zero preserves the original texture. Requires Original Lighting off and Shadows or Global Illumination on.",
     "bgraphics/rt_original_reflections": "ORIGINAL REFLECTIONS",
     "bgraphics/rt_original_reflections/help": "Keeps the original environment maps under RT reflections. Off replaces the maps on supported models and glossy scenery. Turning off RT reflections restores the maps.",
+    "bgraphics/rt_original_water": "ORIGINAL WATER",
+    "bgraphics/rt_original_water/help": "Keeps the game's water textures and screen reflections under RT reflections. Off replaces the water with waves that reflect the traced scene.",
     "bgraphics/rt_jitter_cache": "JITTER-AWARE CACHE",
     "bgraphics/rt_jitter_cache/help": "Keeps lighting when only the upscaler's sample shifts. Works in Cached and Level modes. Disable to compare motion artifacts.",
     "bgraphics/rt_shadows": "SHADOWS",

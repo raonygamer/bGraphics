@@ -98,6 +98,7 @@ namespace graphics
                 Row::Toggle("rt_original_lighting", label("bgraphics/rt_original_lighting", "ORIGINAL LIGHTING")),
                 Row::Range("rt_baked_shading", label("bgraphics/rt_baked_shading", "BAKED LIGHT REDUCTION"), 100, 0, 100, 10, "%"),
                 Row::Toggle("rt_original_reflections", label("bgraphics/rt_original_reflections", "ORIGINAL REFLECTIONS")),
+                Row::Toggle("rt_original_water", label("bgraphics/rt_original_water", "ORIGINAL WATER")),
                 Row::Toggle("rt_jitter_cache", label("bgraphics/rt_jitter_cache", "JITTER-AWARE CACHE"), true),
                 Row::Toggle("rt_shadows", label("bgraphics/rt_shadows", "SHADOWS"), true),
                 Row::Range("rt_shadow_softness", label("bgraphics/rt_shadow_softness", "SUN SOFTNESS"), 100, 0, 100, 10, "%"),
@@ -325,6 +326,7 @@ namespace graphics
         tracing->Add(page.MakeRow(OriginalLighting), 6);
         tracing->Add(page.MakeRow(BakedShading), 7);
         tracing->Add(page.MakeRow(OriginalReflections), 8);
+        tracing->Add(page.MakeRow(OriginalWater), 9);
         tracing->Add(std::move(effect), 10);
         auto shadows = page.MakeRow(RayShadows);
         auto local = std::make_shared<foundry::ui::options::OptionPage>();
@@ -454,6 +456,10 @@ namespace graphics
             raster.Unbaked = raster.Relight && !page.IsEnabled(LightingSetting(Lightmaps));
             raster.TraceMedium = raster.Relight && rays.Volume;
             raster.ReplaceMaps = raster.TraceReflections && !page.IsEnabled(OriginalReflections);
+            // Traced water replaces the water draw and keeps its waves whatever the shading preset.
+            raster.TraceWater = raster.TraceReflections && !page.IsEnabled(OriginalWater);
+            if (raster.TraceWater)
+                raster.Waves = raster.Swell;
             if (rays.Shadows)
                 raster.Shadows = raster.Lights = 0;
             if (rays.Indirect)
@@ -558,7 +564,7 @@ namespace graphics
             return false;
         if (row == BakedShading && page.IsEnabled(OriginalLighting))
             return false;
-        if (row == OriginalReflections && !page.IsEnabled(RayReflections))
+        if ((row == OriginalReflections || row == OriginalWater) && !page.IsEnabled(RayReflections))
             return false;
         if (row == ModelLODs && !visibility.IsSupported())
             return false;

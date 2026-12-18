@@ -54,6 +54,7 @@ namespace graphics
         OriginalLighting,        ///< Keep BLACK's vertex lighting on opaque models.
         BakedShading,            ///< Reduce painted light gradients shared by model colour and reflectivity.
         OriginalReflections,     ///< Retain the game's environment maps on reflective materials.
+        OriginalWater,           ///< Keep the water's own surface and screen reflections under traced reflections.
         JitterCache,             ///< Allow stable receivers to survive temporal sample jitter.
         RayShadows,              ///< Direct light visibility.
         ShadowSoftness,          ///< Angular size of the sky emitter.

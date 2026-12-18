@@ -104,6 +104,7 @@ namespace graphics
         options.Spread = page.Value(Spread);
         options.Samples = page.Value(Samples);
         options.Waves = amount(Waves, WavesEnabled);
+        options.Swell = page.Value(Waves) * .01f;
         options.Speed = amount(WaveSpeed, WaveSpeedEnabled);
         options.Scale = page.Value(WaveScale) * .01f;
         options.Water = page.IsEnabled(WavesEnabled) ? amount(WaterReflections, WaterReflectionsEnabled) : 0;

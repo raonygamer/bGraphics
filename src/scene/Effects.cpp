@@ -456,6 +456,10 @@ namespace graphics::scene
         if (live && viewFrame != frame && shading.TraceReflections && requested.View == rt::Debug::Off && !deferredFailed.load(std::memory_order_relaxed))
             if (const auto* display = black::Display::Get())
                 marker.Settings.DeferredReflections = display->Viewmodel.Count != 0;
+        // The ray pass rebuilds the raster water's waves at each receiver.
+        if (shading.TraceWater)
+            if (const auto* world = black::World::Get())
+                marker.Settings.Water = { world->Timer.Time * shading.Speed, shading.Waves, shading.Scale, 1 };
         host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
         enabled.Sources.clear();
     }

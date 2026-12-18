@@ -41,6 +41,7 @@ namespace graphics::rt
             Vector Ambient;                     ///< Diffuse irradiance from the environment.
             UInt4 Tables;                       ///< Two unit material tables and live model data.
             UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x).
+            Vector Water;                       ///< Wave phase, amplitude, period and presence of the traced water.
         };
 
         static_assert(sizeof(Parameters) <= Submission::LightingBytes);
@@ -186,6 +187,7 @@ namespace graphics::rt
             current.Minimum[3] = 1;
         }
         parameters.Specular = { options.ReflectionStrength, options.ReflectionDistance, options.ReflectionRoughness, 0 };
+        std::copy_n(options.Water.begin(), 4, parameters.Water.begin());
         parameters.Trace = { options.Shadows, options.Indirect, options.Quality, static_cast<unsigned>(info.Frame) };
         // A tile may last have seen grass eight frames ago. Include departed
         // strips until every phase can refresh its previous visibility.

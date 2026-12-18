@@ -52,6 +52,7 @@ namespace graphics::raster
         float Samples = 8;               ///< Diffuse tap count.
 
         float Waves = 1;   ///< Surface gradient multiplier.
+        float Swell = 1;   ///< Gradient multiplier of traced water, which keeps its waves when the raster waves are off.
         float Speed = 1;   ///< Rate of wave motion.
         float Scale = 1;   ///< Spatial period multiplier.
         float Water = 1;   ///< Water reflection gain.
@@ -73,7 +74,7 @@ namespace graphics::raster
         /// @return Whether to replace the water draw and its original wave overlay.
         bool ReplacesWater() const noexcept
         {
-            return Enhanced && (Waves > 0 || Water > 0);
+            return TraceWater || (Enhanced && (Waves > 0 || Water > 0));
         }
 
         /// @return Whether to collect emitters and shade their surroundings.
@@ -89,6 +90,8 @@ namespace graphics::raster
         bool TraceMedium = false;      ///< The volume integral replaces the title fog on relit surfaces.
         bool Unbaked = false;          ///< Remove atlas lighting on recognised scenery.
         bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.
+        /// The ray pass reflects off the replaced water, which draws only the light the water returns from below.
+        bool TraceWater = false;
         bool TraceLights = false;      ///< Particle and title lights feed the ray queries.
 
         /// @return Whether either lighting path needs the scene emitters.

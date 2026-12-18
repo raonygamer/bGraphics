@@ -18,6 +18,9 @@ namespace graphics::scene
         constexpr std::uint8_t Transparent = 0x80;          ///< Exclude translucent depth from occlusion.
         constexpr std::uint8_t Reflective = 0x40;           ///< Environment-mapped surface.
         constexpr std::uint8_t Glossy = Reflective | Grass; ///< Rough environment map on a static surface. Grass never reflects.
+        constexpr std::uint8_t Water = 0x01;                ///< With Transparent and Reflective: water rather than glass.
+        /// Water: translucent depth, traced reflection, haze visibility in scene alpha.
+        constexpr std::uint8_t WaterSurface = Transparent | Reflective | ReflectionMask | Water;
         constexpr std::uint32_t Linear = 0x2601;            ///< Kelvin linear fog function.
         constexpr std::size_t FogLimit = 18;                ///< Xbox vertex program constant c18.z.
 
@@ -158,11 +161,21 @@ namespace graphics::scene
         }
         if (!state.DepthTest)
             return;
-        if (!foreground && call.Pipeline.Blend.Enable && surfaces->Apply(registers, fragment, call, recordedLevel.get(), poses))
+        const auto replaced = !foreground && call.Pipeline.Blend.Enable ? surfaces->Apply(registers, fragment, call, recordedLevel.get(), poses) : raster::Surfaces::Traced::None;
+        if (replaced == raster::Surfaces::Traced::Pane)
         {
             // Keep the albedo bit. The transmitted surface still needs its own
             // lighting before the reflection is composited at the pane depth.
             state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = Transparent | Reflective, .WriteMask = Transparent | Reflective | FirstPerson | Grass | ReflectionMask };
+            atmosphere.Reflective = true;
+            atmosphere.Classified = true;
+            return;
+        }
+        if (replaced == raster::Surfaces::Traced::Water && !state.Stencil.Enable && call.Pipeline.DepthFormat == Format::Depth24Stencil8)
+        {
+            // Water takes no diffuse light. Its haze visibility in scene alpha
+            // weights the traced reflection.
+            state.Stencil = { .Enable = true, .Pass = StencilOperation::Replace, .Reference = WaterSurface, .WriteMask = WaterSurface | FirstPerson | Grass | Albedo };
             atmosphere.Reflective = true;
             atmosphere.Classified = true;
             return;
