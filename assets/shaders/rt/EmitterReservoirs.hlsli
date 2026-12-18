@@ -123,7 +123,8 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
 float3 flames(float3 origin, float3 normal)
 {
     float3 sum = 0;
-    uint cursor = 0;
+    // Flames are live sources, which follow the static tree.
+    uint cursor = Options.w;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
     {

@@ -20,7 +20,7 @@ namespace graphics::scene
     struct Emitter
     {
         static constexpr float Explosion = -3; ///< Isotropic transient with an authored world origin.
-        static constexpr float Fire = -2;      ///< Isotropic flame with its own additive sprites.
+        static constexpr float Fire = -2;      ///< Isotropic flame with its own additive sprites, only ever a live source.
         Camera::Vector Position;               ///< Centre and range, or lower corner and negative subtree size.
         Camera::Vector Colour;                 ///< RGB and spot exponent or point radius, or upper corner.
         Camera::Vector Cone = { 0, 0, 0, -1 }; ///< World axis and outer half-angle cosine.
