@@ -474,6 +474,7 @@ namespace graphics
         gpu.SetSamples(count, page.IsEnabled(Foreground) ? count : 1);
         constexpr unsigned Distances[] = { 1, 2, 4, 8, 12, 16 };
         visibility.SetDistance(shaders ? Distances[page.Value(Distance)] : 1, rays.Active() && effects.Available() && !page.IsEnabled(ModelLODs));
+        visibility.SetReflectionReach(raster.TraceReflections ? rays.ReflectionDistance : 0.f);
         Filtering.store(static_cast<std::uint8_t>(1u << (shaders ? page.Value(Anisotropy) : 0)), std::memory_order_relaxed);
         confirmUntil = {};
         textures.Configure(page.IsEnabled(LightingSetting(Lightmaps)), page.IsEnabled(UseHD), GetTextureOptions());

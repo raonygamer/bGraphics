@@ -3,11 +3,13 @@
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
+#include <foundry/black/Camera.hpp>
 #include <foundry/black/Display.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 #include <graphics/black/GroundCover.hpp>
 #include <graphics/black/ParticleRange.hpp>
+#include <graphics/black/SphereTree.hpp>
 
 #include <algorithm>
 #include <array>
@@ -58,6 +60,27 @@ namespace graphics::visibility
         /// @note USA 0x1EE5CD loads Display::Current, then calls the queue initializer at 0x1EE5E5.
         constexpr CodeSite Lists = { 0x001EE5EA, "8B 15 ? ? ? ? 8B 85 28 5B 00 00" };
 
+        /// A sphere tree walk's outcome in EAX, just after its frustum test, and the register holding the node.
+        struct Walk
+        {
+            CodeSite Site; ///< Instruction after the call to 0xD0510.
+            Register Node; ///< The node the test measured.
+        };
+
+        /// The walks over one tree: 0xD1500 tests the top level (node in EBP) and the loose leaves (node in EBX),
+        /// 0xD1490 the children of a node that crossed a plane (node in EBX). EDI holds the tree in each.
+        constexpr Walk Walks[] = {
+            { { 0x000D1534, "83 E8 00 74 40 83 E8 02 BB 03 00 00 00" }, Register::EBP },
+            { { 0x000D159E, "83 E8 00 74 1D 83 E8 02 B8 03 00 00 00" }, Register::EBX },
+            { { 0x000D14AD, "83 E8 00 74 45 83 E8 02 BD 03 00 00 00" }, Register::EBX },
+        };
+        /// The scene's walk of its characters, which hands 0xD1500 the callback that draws each one.
+        /// @note USA 0x1EE8CF pushes 0 and 0x1B7440, the callback that calls the character's draw method, before the
+        ///       frustum at Display + 0xCF10.
+        constexpr CodeSite Characters = { 0x001EE8CF, "6A 00 68 40 74 1B 00 8D 82 10 CF 00 00" };
+        /// The callback the character walk calls for each character it does not cull.
+        constexpr std::uint32_t DrawCharacter = 0x001B7440;
+
         /// Preserve the relative particle fade after the cutoff is scaled.
         /// @param cpu Live particle registers at the fade calculation.
         void ScaleFade(InstructionContext& cpu)
@@ -96,6 +119,8 @@ namespace graphics::visibility
         constexpr CodeSite Other[] = { Squared, Props, Mesh, Character, Fade, Cover, Lists };
         const foundry::game::CodeSearch code(*context.Runner.Machine);
         supported = Present(code, "draw distances", Distances) && Present(code, "draw limits", Limits) && Present(code, "visibility", Other);
+        constexpr CodeSite Revealing[] = { Walks[0].Site, Walks[1].Site, Walks[2].Site, Characters };
+        revealable = Present(code, "character culling", Revealing);
     }
 
     bool Visibility::IsSupported() const noexcept
@@ -113,6 +138,44 @@ namespace graphics::visibility
         if (!installed && multiplier > 1)
             Install();
         reach.store(multiplier, std::memory_order_relaxed);
+    }
+
+    void Visibility::SetReflectionReach(float metres)
+    {
+        if (!revealable)
+            return;
+        if (!revealInstalled && metres > 0)
+            InstallReveal();
+        reveal.store(metres, std::memory_order_relaxed);
+    }
+
+    void Visibility::InstallReveal()
+    {
+        for (const auto& walk : Walks)
+            hooks.HookInstruction(walk.Site.Address, [this, node = walk.Node](InstructionContext& cpu)
+            {
+                auto& outcome = cpu.GetRegister(Register::EAX);
+                const float metres = reveal.load(std::memory_order_relaxed);
+                if (outcome != 0 || metres <= 0)
+                    return;
+                const GPointer<const black::SphereTree> tree(cpu.GetRegister(Register::EDI));
+                const auto* camera = black::Camera::Current ? black::Camera::Get() : nullptr;
+                if (tree->Visit != DrawCharacter || !camera)
+                    return;
+                // Outside the view but within reflection reach: the walk treats the
+                // node as crossing a plane, and tests its children on their own.
+                const GPointer<const black::SphereNode> sphere(cpu.GetRegister(node));
+                float squared = 0;
+                for (unsigned axis = 0; axis < 3; ++axis)
+                {
+                    const float delta = sphere->Centre[axis] - camera->Position[axis];
+                    squared += delta * delta;
+                }
+                const float limit = metres + sphere->Radius;
+                if (squared < limit * limit)
+                    outcome = 1;
+            });
+        revealInstalled = true;
     }
 
     void Visibility::InstallDetail()

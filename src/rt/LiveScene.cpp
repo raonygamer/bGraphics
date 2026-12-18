@@ -32,6 +32,7 @@ namespace graphics::rt
         owner(device),
         plants(device),
         triangles(device),
+        held(device),
         scene(device)
     {
     }
@@ -41,8 +42,10 @@ namespace graphics::rt
         const bool changed = glass ? glass->Previous != panes : !panes.empty();
         if (!changed && pose == world->Pose && revision == models.Revision && plantRevision == models.PlantRevision && level.lock() == world)
             return;
-        const bool opaque = !models.Indices.empty(), masked = !models.Plants.Indices.empty();
-        const bool updateOpaque = opaque && revision != models.Revision;
+        const auto worldTriangles = std::min<std::uint32_t>(models.ForegroundStart, static_cast<std::uint32_t>(models.Indices.size() / 3));
+        const auto heldTriangles = static_cast<std::uint32_t>(models.Indices.size() / 3) - worldTriangles;
+        const bool opaque = worldTriangles != 0, masked = !models.Plants.Indices.empty();
+        const bool updateOpaque = (opaque || heldTriangles) && revision != models.Revision;
         const bool updateMasked = masked && plantRevision != models.PlantRevision;
         const bool updateGlass = changed && !panes.empty();
         // The triangle streams are written by the host into the retired slot.
@@ -71,7 +74,11 @@ namespace graphics::rt
                 }
             }
             layout = models.Layout;
-            triangles.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size(), static_cast<std::uint32_t>(models.Indices.size() / 3), bottomScratch, true);
+            // Both structures read one stream. The first-person range starts after every world model.
+            if (opaque)
+                triangles.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size(), worldTriangles, bottomScratch, true);
+            if (heldTriangles)
+                held.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size() + worldTriangles * 3 * sizeof(std::uint32_t), heldTriangles, heldScratch, true);
         }
         if (updateMasked)
             plants.Build(owner, pass.Commands, models.Plants, plantScratch, models.PlantLayout, builds);
@@ -86,7 +93,7 @@ namespace graphics::rt
             glass->Previous.swap(panes);
         }
         World::Entries entries;
-        const auto count = world->Instances(entries, opaque ? triangles.Address : 0, masked ? plants.Triangles.Address : 0, glass ? glass->Triangles.Address : 0);
+        const auto count = world->Instances(entries, opaque ? triangles.Address : 0, masked ? plants.Triangles.Address : 0, glass ? glass->Triangles.Address : 0, heldTriangles ? held.Address : 0);
         Stream(owner, instances, std::as_bytes(std::span(entries).first(count)), {}, 0, std::as_bytes(std::span(world->Placements)));
         scene.BuildScene(pass.Commands, instances.Address, count + static_cast<std::uint32_t>(world->Placements.size()), topScratch, true);
         pose = world->Pose;

@@ -132,7 +132,7 @@ namespace graphics::rt
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
-        using Entries = std::array<VkAccelerationStructureInstanceKHR, 7>; ///< Two units and actors with optional cutouts, plus transparent panes.
+        using Entries = std::array<VkAccelerationStructureInstanceKHR, 8>; ///< Two units and actors with optional cutouts, transparent panes and the first-person model.
 
         /// @param commands Current drawing queue recording.
         /// @param parts Ordered placement snapshot of both units.
@@ -144,7 +144,7 @@ namespace graphics::rt
         /// @param actors Address of this frame's opaque models or zero.
         /// @param glass Address of the live pane triangles or zero.
         /// @return Number of instances written.
-        std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0, VkDeviceAddress glass = 0) const;
+        std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0, VkDeviceAddress glass = 0, VkDeviceAddress held = 0) const;
         std::uint64_t Revision = 0;                                 ///< Unit membership used for this build.
         std::uint64_t Pose = 0;                                     ///< Placement generation used by the combined structures.
         std::shared_ptr<const scene::PropSet> Parts;                ///< Last published poses.

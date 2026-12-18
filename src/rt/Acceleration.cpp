@@ -325,7 +325,7 @@ namespace graphics::rt
         ++Pose;
     }
 
-    std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass, VkDeviceAddress glass) const
+    std::uint32_t World::Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass, VkDeviceAddress glass, VkDeviceAddress held) const
     {
         std::uint32_t count = 0;
         const auto append = [&](unsigned id, VkDeviceAddress address, unsigned mask)
@@ -351,6 +351,8 @@ namespace graphics::rt
         append(5, grass, 1);
         // Only camera rays on surviving glass pixels may intersect this instance.
         append(6, glass, 2);
+        // Only reflection rays intersect the first-person model.
+        append(7, held, 8);
         return count;
     }
 

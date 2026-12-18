@@ -40,7 +40,7 @@ namespace graphics::rt
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
             Vector Ambient;                     ///< Diffuse irradiance from the environment.
             UInt4 Tables;                       ///< Two unit material tables and live model data.
-            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x).
+            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y).
             Vector Water;                       ///< Wave phase, amplitude, period and presence of the traced water.
         };
 
@@ -370,7 +370,7 @@ namespace graphics::rt
         // Exact direct light of the visible receivers lights reflection hits
         // on the same surfaces. Resampled light is stochastic per receiver.
         const bool lit = surface && surface->Direct.Handle && !records && !resample;
-        parameters.Cells = { lit ? 1u : 0u, 0, 0, 0 };
+        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, 0, 0 };
         frame.CellGuide = lit ? &surface->Guide[surface->Index] : nullptr;
         frame.CellLight = lit ? &surface->Direct : nullptr;
         parameters.PreviousView = prior.WorldToView;

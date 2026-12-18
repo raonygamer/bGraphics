@@ -243,7 +243,7 @@ namespace graphics::rt
         {
             auto original = camera;
             original.Projection = lens;
-            poses.CopyActors(info.Frame, instances, panes);
+            poses.CopyActors(info.Frame, instances, panes, options.Reflects());
             if (!mask || !options.Reflects())
                 panes.clear();
             actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);

@@ -189,7 +189,9 @@ namespace graphics::scene
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
         const bool paint = actors && !foreground && !cutout && colourRequested.load(std::memory_order_relaxed) &&
                            (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
-        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, motion, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
+        // Reflection rays also intersect the first-person model.
+        const bool held = motion || (foreground && viewmodelRequested.load(std::memory_order_relaxed));
+        const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, held, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
         if (materials && !foreground)

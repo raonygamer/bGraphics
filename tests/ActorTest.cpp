@@ -42,16 +42,16 @@ int main()
         std::vector<Instance> models;
         PaneVertices panes;
         poses.Take(1, models);
-        poses.CopyActors(1, models, panes);
+        poses.CopyActors(1, models, panes, false);
         if (panes.size() != 3 || panes.front() != data[2].Position)
             return 53;
-        poses.CopyActors(2, models, panes);
+        poses.CopyActors(2, models, panes, false);
         if (!panes.empty())
             return 54;
         indices[2] = 0;
         if (!poses.CapturePanes(4, draw) || !poses.CapturePanes(7, draw))
             return 55;
-        poses.CopyActors(7, models, panes);
+        poses.CopyActors(7, models, panes, false);
         if (panes.size() != 3)
             return 56;
     }
@@ -102,7 +102,8 @@ int main()
     const std::array draws = { item, foreground, model };
     Actors actors;
     actors.Assemble(draws, camera, 1.5f);
-    if (actors.Positions.size() != 7 || actors.Indices != std::vector<std::uint32_t>({ 0, 1, 2, 3, 0, 1, 4, 5, 6 }))
+    // The first-person model follows every world model, whatever its draw order.
+    if (actors.Positions.size() != 10 || actors.Indices != std::vector<std::uint32_t>({ 0, 1, 2, 3, 0, 1, 4, 5, 6, 7, 8, 9 }) || actors.ForegroundStart != 3)
         return 1;
     if (actors.Positions[0] != Actors::Point({ -4, 2, 1 }) || actors.Positions[1][2] != 2 || actors.Positions[2][1] != 1 || std::abs(actors.Positions[4][0]) > 1e-5f)
         return 2;

@@ -32,6 +32,7 @@ namespace graphics::scene
         Point WindLow = {};                                  ///< Minimum vertex of wind-driven geometry.
         Point WindHigh = {};                                 ///< Maximum vertex of wind-driven geometry.
         bool Changed = false;                                ///< A solid entered, moved or left the visible set.
+        std::uint32_t ForegroundStart = 0;                   ///< First triangle of the first-person model, which follows every world model.
         bool Wind = false;                                   ///< A wind-displaced strip is visible.
         std::uint64_t Layout = 0;                            ///< Version of actor topology, UVs and texture bindings independent of pose.
         std::uint64_t Revision = 0;                          ///< Geometry generation of the opaque batch.
@@ -63,6 +64,7 @@ namespace graphics::scene
             std::uint32_t Count;                       ///< Visible strip prefix.
             std::uint8_t Cutoff;                       ///< First passing opacity.
             std::shared_ptr<const DiffuseMip> Diffuse; ///< Draw material from the previous batch.
+            bool Foreground = false;                   ///< First-person model, traced by reflection rays only.
             bool Retained = false;                     ///< Already matched to one unchanged rigid instance.
 
             /// @param instance Draw to compare with the saved transform.

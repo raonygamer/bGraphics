@@ -58,6 +58,8 @@ namespace graphics::rt
         gpu::Buffer plantScratch;        ///< Scratch space for masked geometry.
         Foliage plants;                  ///< Wind-displaced geometry and opacity.
         Acceleration triangles;          ///< Current actor geometry.
+        Acceleration held;               ///< First-person model, which only reflection rays intersect.
+        gpu::Buffer heldScratch;         ///< Temporary storage for the first-person build.
         Acceleration scene;              ///< Current combined scene.
     };
 }

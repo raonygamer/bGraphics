@@ -259,7 +259,7 @@ namespace graphics::scene
     {
         if (std::ranges::equal(opaque, current, [](const Solid& a, const Solid& b)
         {
-            return a.Shape == b.Shape && a.Count == b.Count && a.Diffuse == b.Diffuse;
+            return a.Shape == b.Shape && a.Count == b.Count && a.Diffuse == b.Diffuse && a.Foreground == b.Foreground;
         }))
             return;
 
@@ -269,8 +269,11 @@ namespace graphics::scene
         Maps.clear();
         Texels = 0;
         std::uint32_t base = 0;
+        ForegroundStart = UINT32_MAX;
         for (const auto& instance : current)
         {
+            if (instance.Foreground && ForegroundStart == UINT32_MAX)
+                ForegroundStart = static_cast<std::uint32_t>(Indices.size() / 3);
             const auto& mesh = *instance.Shape;
             const bool rigid = mesh.Kind == Animation::Rigid;
             const auto stride = rigid ? sizeof(Skin::Item) : sizeof(Skin::Vertex);
@@ -318,6 +321,8 @@ namespace graphics::scene
             }
             base += count;
         }
+        if (ForegroundStart == UINT32_MAX)
+            ForegroundStart = static_cast<std::uint32_t>(Indices.size() / 3);
     }
 
     bool Actors::Solid::Matches(const Instance& instance, const Camera::Matrix& rows) const noexcept
@@ -333,14 +338,19 @@ namespace graphics::scene
         // Keep one stable order even if only a subset of the parts was drawn.
         const auto visit = [&](auto&& accept)
         {
-            for (const auto& instance : instances)
+            // The first-person model follows the world models, so its triangles form one
+            // range that reflection rays alone can intersect.
+            for (int layer = 0; layer < (masked ? 1 : 2); ++layer)
             {
-                if (instance.Foreground || instance.Geometry->GroundDetail || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
-                    continue;
-                if (Props && instance.Geometry->Kind == Animation::Rigid && Props->Contains(instance.Stream))
-                    continue;
-                if (!accept(instance, WorldRows(instance.Transform, camera)))
-                    return false;
+                for (const auto& instance : instances)
+                {
+                    if (instance.Foreground != (layer == 1) || instance.Geometry->GroundDetail || masked != bool(instance.Mask) || (!masked && instance.Geometry->Kind == Animation::Grass))
+                        continue;
+                    if (Props && instance.Geometry->Kind == Animation::Rigid && Props->Contains(instance.Stream))
+                        continue;
+                    if (!accept(instance, WorldRows(instance.Transform, camera)))
+                        return false;
+                }
             }
             return true;
         };
@@ -353,7 +363,8 @@ namespace graphics::scene
         {
             if (radius > 0)
                 for (const auto& object : previous)
-                    Exclude(Nearby, object.Low, object.High, radius);
+                    if (!object.Foreground)
+                        Exclude(Nearby, object.Low, object.High, radius);
             return;
         }
 
@@ -396,6 +407,13 @@ namespace graphics::scene
                 Wind = true;
                 if (radius > 0)
                     MarkWind(Plants.Draws.back(), radius);
+                return true;
+            }
+            if (instance.Foreground)
+            {
+                // It moves with the camera and casts no ambient or diffuse
+                // occlusion, so it never invalidates cached world samples.
+                current.push_back({ instance.Geometry, rows, low, high, instance.Mask, instance.Count, instance.Cutoff, instance.Diffuse, true });
                 return true;
             }
             if (radius > 0)

@@ -109,7 +109,7 @@ namespace graphics::scene
         /// @param registers Vertex program constants.
         /// @param draw Assembled primitive, borrowed for this call only.
         /// @param foreground Whether the model belongs to the first-person camera.
-        /// @param motion Whether temporal reconstruction needs all draw types.
+        /// @param motion Whether temporal reconstruction needs all draw types, or reflections need this first-person draw.
         /// @param mask Opacity for a masked ray instance.
         /// @param modulated Whether the fragment program multiplies opacity by diffuse alpha.
         /// @param diffuse Scene colour texture for secondary rays, when needed.
@@ -127,7 +127,8 @@ namespace graphics::scene
         /// @param frame World pass about to trace.
         /// @param instances Matching world surfaces, preserving the subsequent reconstruction batch.
         /// @param panes Surviving glass, exchanged once at the world pass.
-        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes);
+        /// @param foreground Include the opaque first-person model for reflection rays.
+        void CopyActors(std::uint64_t frame, std::vector<Instance>& instances, PaneVertices& panes, bool foreground);
         /// @param frame Frame reaching reconstruction.
         /// @param instances Output vector, exchanged to reuse the previous frame's storage.
         void Take(std::uint64_t frame, std::vector<Instance>& instances);

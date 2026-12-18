@@ -112,7 +112,9 @@ uint2 intersection(float3 origin, float3 direction, out float3 normal, out float
     normal = albedo = 0;
     RayDesc ray = { origin, .002, direction, Specular.y };
     RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1, ray);
+    // Reflection rays alone also see the first-person model, which reflects
+    // in the world and in itself.
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 1 | 8, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
@@ -121,8 +123,14 @@ uint2 intersection(float3 origin, float3 direction, out float3 normal, out float
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return uint2(0, 0);
     const float distance = query.CommittedRayT();
-    const uint unit = query.CommittedInstanceID();
-    const uint primitive = query.CommittedPrimitiveIndex();
+    uint unit = query.CommittedInstanceID();
+    uint primitive = query.CommittedPrimitiveIndex();
+    // The first-person structure indexes the actor stream from its own start.
+    if (unit == 7)
+    {
+        unit = 2;
+        primitive += Cells.y;
+    }
     if (unit < 2)
         return uint2(asuint(distance), (unit << 29) | primitive);
     material(unit, primitive, query.CommittedInstanceContributionToHitGroupIndex(),
