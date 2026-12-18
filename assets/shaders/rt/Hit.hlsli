@@ -131,8 +131,10 @@ float falloff(float3 origin, Emitter source, out float3 direction, out float dis
 }
 
 // Most visibility pairs across one emitter. The lighting lattice resolves
-// penumbrae with the quality's full set; a pass that shades every pixel, or
-// a reflection hit, takes one pair to spend the same rays per screen area.
+// penumbrae with the quality's full set; a pass that shades every pixel
+// takes one pair to spend the same rays per screen area. A reflection hit
+// takes none: one ray to the centre of each fixture, since the rough
+// resolve blurs any penumbra in the reflection wider than a pair resolves.
 static uint s_PenumbraPairs = 4;
 static const float s_FaintLight = .02; // irradiance below which a penumbra needs no extra rays
 
@@ -140,6 +142,8 @@ static const float s_FaintLight = .02; // irradiance below which a penumbra need
 // show steps in its penumbra needs only one.
 uint aperturePairs(float weight, Emitter source)
 {
+    if (!s_PenumbraPairs)
+        return 0;
     return weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < s_FaintLight ? 1 : min(s_PenumbraPairs, Trace.z + 1);
 }
 
@@ -163,7 +167,8 @@ float flameIrradiance(float3 origin, float3 normal, Emitter source)
 {
     float3 axis;
     float span;
-    const uint count = aperturePairs(falloff(origin, source, axis, span), source) * 2;
+    // A flame's pivot can be hidden behind the rim that its plume rises above.
+    const uint count = max(1u, aperturePairs(falloff(origin, source, axis, span), source)) * 2;
     float sum = 0;
     for (uint i = 0; i < count; ++i)
     {
@@ -239,7 +244,7 @@ float apertureRay(float3 centre, float3 shift, float shell, out float3 ray)
 float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source, uint pairs)
 {
     const float radius = source.radius;
-    if (radius <= 0)
+    if (radius <= 0 || !pairs)
         return visible(origin, direction, max(.003, distance - emitterBias(source))) ? 1 : 0;
     const bool sphere = source.cone.w <= -1;
     const float3 axis = sphere ? direction : source.cone.xyz;
@@ -292,9 +297,9 @@ float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows
         if (segments[i].weight > 0)
             strength[i] = tubeCosine(segments[i], normal) * range;
     }
-    // A fixture too faint to show steps in its penumbra takes one ray, from
-    // the middle of its stronger tube, for both.
-    const bool faint = (strength.x + strength.y) * peak < s_FaintLight;
+    // A fixture too faint to show steps in its penumbra, or one lighting a
+    // reflection hit, takes one ray, from the middle of its stronger tube.
+    const bool faint = !s_PenumbraPairs || (strength.x + strength.y) * peak < s_FaintLight;
     float light = 0;
     for (uint k = 0; k < 2; ++k)
     {

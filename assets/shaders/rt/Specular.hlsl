@@ -96,7 +96,7 @@ float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, fl
     const float3 sky = sqrt(skyRadiance(direction));
     const float3 start = hit + .012 * normal;
     float3 local;
-    s_PenumbraPairs = 1;
+    s_PenumbraPairs = 0;
     if (!cellLight(hit, normal, local))
         local = nearby(start, normal);
     float3 light = Ambient.rgb + local;
