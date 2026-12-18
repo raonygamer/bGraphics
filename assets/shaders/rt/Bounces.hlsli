@@ -132,7 +132,7 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
     PathVertex vertex;
     float weight, count;
     const bool history = !s_BounceStale && previousLattice(position, lattice);
-    bool seen = true;
+    bool reused = false;
     if (history && reusableCell(lattice, 0, seed, position, normal, depth, q, receiver, surface) && loadBounce(q, vertex, weight, count) &&
         reconnection(vertex, origin, origin) > 0)
     {
@@ -145,7 +145,7 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
         {
             chosen = vertex;
             chosenTarget = target;
-            seen = reconnects(vertex, origin, normal);
+            reused = true;
         }
     }
     // A reused vertex hidden from this receiver contributes nothing this
@@ -185,11 +185,13 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
             {
                 shaded = vertex;
                 shadedTarget = target;
-                neighbour = true;
+                neighbour = reused = true;
             }
         }
     }
-    if (!(shadedTarget > 0) || !(neighbour ? reconnects(shaded, origin, normal) : seen))
+    // Only the shaded path is traced: a temporal winner that a neighbour
+    // displaces is never tested.
+    if (!(shadedTarget > 0) || (reused && !reconnects(shaded, origin, normal)))
         return 0;
     // The temporal path keeps its own weight. The fresh path is visible by
     // construction and reused ones are not, so the combined weight falls

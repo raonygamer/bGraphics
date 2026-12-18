@@ -20,11 +20,14 @@ Texture2D<float4> History : register(t6);
 // A diffuse hit scatters coherent eye rays across many different light lists.
 // Select one visibility ray in proportion to the unoccluded irradiance. Weight
 // its result by the reciprocal selection probability before temporal filtering.
-float3 indirectLights(float3 hit, float3 normal, uint seed)
+// One emitter at a bounce hit, drawn by its unshadowed irradiance. Returns
+// the irradiance of all of them, to be shadowed by the ray to the one drawn.
+float3 indirectLights(float3 hit, float3 normal, uint seed, out float3 selected, out float limit)
 {
     float total = 0;
-    float3 tint = 0, selected = 0;
-    float limit = 0;
+    float3 tint = 0;
+    selected = 0;
+    limit = 0;
     uint cursor = 0;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, hit, hit, source))
@@ -61,9 +64,7 @@ float3 indirectLights(float3 hit, float3 normal, uint seed)
                 limit -= plume(source) ? .002 : emitterBias(source);
         }
     }
-    if (total <= 0)
-        return 0;
-    return visible(hit, selected, max(.003, limit)) ? tint * total : 0;
+    return total > 0 ? tint * total : 0;
 }
 
 float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing)
@@ -94,12 +95,21 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     // Restrict the local light search to bounce reach without turning
     // off daylight on a facade as the receiver moves across that limit.
     const float3 hit = origin + direction * distance + .012 * normal;
-    float3 incident = Ambient.rgb;
+    float3 lamp = 0, axis = 0;
+    float limit = 0;
     if (distance < Filter.z)
-        incident += indirectLights(hit, normal, seed) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
+        lamp = indirectLights(hit, normal, seed, axis, limit) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
     const float cosine = saturate(dot(normal, Sun.xyz));
-    if (cosine > 0 && Tint.w > 0 && visible(hit, Sun.xyz, s_Horizon))
-        incident += Tint.rgb * (cosine * Tint.w);
+    const float3 sun = Tint.w > 0 ? Tint.rgb * (cosine * Tint.w) : 0;
+    // The lamp and the sun share one traversal.
+    float3 incident = Ambient.rgb;
+    [loop]
+    for (uint k = 0; k < 2; ++k)
+    {
+        const float3 light = k ? sun : lamp;
+        if (any(light > 0) && visible(hit, k ? Sun.xyz : axis, k ? s_Horizon : max(.003, limit)))
+            incident += light;
+    }
     return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);
 }
 
@@ -231,15 +241,15 @@ float airVisibility(float3 origin, float3 direction, float radius, float extent,
 // upper hemisphere in proportion to its radiance (1 + 2y). The phase
 // function is the only remaining weight. Preserve both sums until after
 // reconstruction so a clear sky has exactly unit visibility, even in motion.
-float2 skySample(float3 origin, float3 direction, float2 sample, float radius)
+float3 skyRay(float3 direction, float2 sample, out float weight)
 {
     const float y = .5 * (sqrt(1 + 8 * sample.x) - 1);
     float sine, cosine;
     sincos(6.2831853 * sample.y, sine, cosine);
     const float2 horizontal = sqrt(saturate(1 - y * y)) * float2(cosine, sine);
     const float3 ray = float3(horizontal.x, y, horizontal.y);
-    const float weight = 12.5663706 * phaseFunction(dot(direction, ray));
-    return float2(weight * airVisibility(origin, ray, radius, 0), weight);
+    weight = 12.5663706 * phaseFunction(dot(direction, ray));
+    return ray;
 }
 
 // Adjacent camera rays share the four quarters of each distance stratum.
@@ -324,30 +334,30 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     const uint rank = stratum(cell) * 16 + stratum(cell >> 2);
     const float2 jitter = randomPair(cell, uint(age));
     const float shift = frac((rank + jitter.x) / 256 + age * .61803399);
-    if (any(Ambient.rgb > 0) && loss > 0)
+    // Sky and sun samples share one traversal.
+    const uint samples = any(Ambient.rgb > 0) && loss > 0 ? 1 + ((1 + Trace.z) >> 1) : 0;
+    const uint count = Tint.w > 0 && loss > 0 ? 2 + 2 * Trace.z : 0;
+    const float2 rotation = frac((rank * float2(21, 29) + float2(jitter.y, jitter.x)) / 256 +
+                                age * float2(.41421356, .73205081));
+    float exposure = 0;
+    [loop]
+    for (uint k = 0; k < samples + count; ++k)
     {
-        const uint samples = 1 + ((1 + Trace.z) >> 1);
-        const float2 rotation = frac((rank * float2(21, 29) + float2(jitter.y, jitter.x)) / 256 +
-                                    age * float2(.41421356, .73205081));
-        for (uint k = 0; k < samples; ++k)
-        {
-            const float t = -log(max(1e-7, 1 - (k + shift) * loss / samples)) / max(Air.y, 1e-8);
-            distant.xy += skySample(start + t * direction, direction, frac(rotation + k * float2(.754877666, .569840296)), t * spread);
-        }
+        const bool sky = k < samples;
+        const float u = sky ? (k + shift) / samples : (float(k - samples) + shift) / count;
+        const float t = -log(max(1e-7, 1 - u * loss)) / max(Air.y, 1e-8);
+        float weight = 0;
+        const float3 ray = sky ? skyRay(direction, frac(rotation + k * float2(.754877666, .569840296)), weight) : Sun.xyz;
+        const float open = airVisibility(start + t * direction, ray, t * spread, sky ? 0 : Sun.w);
+        if (sky)
+            distant.xy += float2(weight * open, weight);
+        else
+            exposure += open;
+    }
+    if (samples)
         distant.xy /= samples;
-    }
-    if (Tint.w > 0 && loss > 0)
-    {
-        const uint count = 2 + 2 * Trace.z;
-        float exposure = 0;
-        for (uint i = 0; i < count; ++i)
-        {
-            const float u = (float(i) + shift) / count;
-            const float t = -log(max(1e-7, 1 - u * loss)) / max(Air.y, 1e-8);
-            exposure += airVisibility(start + t * direction, Sun.xyz, t * spread, Sun.w);
-        }
+    if (count)
         distant.z = exposure / count;
-    }
 
     // Local sources have colour and finite distance. Integrate their actual
     // radiance independently of the normalized sky and sun visibility.

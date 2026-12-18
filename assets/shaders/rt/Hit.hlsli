@@ -245,11 +245,13 @@ float apertureRay(float3 centre, float3 shift, float shell, out float3 ray)
     return dot(centre, ray) - sqrt(max(0, shell * shell - dot(offset, offset)));
 }
 
+// Without a radius or pairs one ray tests the centre of the emitter. The
+// same traversal serves every ray, so a shader holds a single copy of it.
 float transmission(float3 origin, float3 normal, float3 direction, float distance, Emitter source, uint pairs)
 {
     const float radius = source.radius;
-    if (radius <= 0 || !pairs)
-        return visible(origin, direction, max(.003, distance - emitterBias(source))) ? 1 : 0;
+    if (radius <= 0)
+        pairs = 0;
     const bool sphere = source.cone.w <= -1;
     const float3 axis = sphere ? direction : source.cone.xyz;
     // Spheres present a circular silhouette to each receiver. A flat
@@ -261,30 +263,34 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
     uint open = 0;
     uint2 edge = 0xffffffffu;
     float furthest = 0;
-    for (uint i = 0; i < pairs; ++i)
+    const uint rays = pairs ? 2 * pairs : 1;
+    for (uint k = 0; k < rays; ++k)
     {
-        const float2 disk = s_MovingAperture ? s_Aperture : s_Disk[i];
-        const float3 shift = disk.x * x + disk.y * y;
-        for (uint side = 0; side < 2; ++side)
+        const uint i = k >> 1, side = k & 1;
+        float3 ray = direction;
+        float limit = distance - emitterBias(source);
+        if (pairs)
         {
-            float3 ray;
-            const float endpoint = apertureRay(centre, side ? -shift : shift, sphere ? radius : 0, ray);
+            const float2 disk = s_MovingAperture ? s_Aperture : s_Disk[i];
+            const float3 shift = disk.x * x + disk.y * y;
+            limit = apertureRay(centre, side ? -shift : shift, sphere ? radius : 0, ray) - .002;
             if (dot(normal, ray) <= 0)
                 continue;
-            uint2 hit;
-            const float gap = intersectLight(origin, ray, max(.003, endpoint - .002), 0, 0, true, hit);
-            if (gap == 0)
-                open |= 1u << (2 * i + side);
-            else if (gap > furthest)
-            {
-                // The ray which travels furthest through an opening before
-                // hitting its reveal is closest to the silhouette at the exit.
-                edge = hit;
-                furthest = gap;
-            }
+        }
+        // Only the edge estimate of two or more pairs needs the nearest blocker.
+        uint2 hit;
+        const float gap = intersectLight(origin, ray, max(.003, limit), 0, 0, pairs >= 2, hit);
+        if (gap == 0)
+            open |= 1u << k;
+        else if (gap > furthest)
+        {
+            // The ray which travels furthest through an opening before
+            // hitting its reveal is closest to the silhouette at the exit.
+            edge = hit;
+            furthest = gap;
         }
     }
-    return diskVisibility(origin, centre, x, y, edge, open, pairs);
+    return pairs ? diskVisibility(origin, centre, x, y, edge, open, pairs) : float(open);
 }
 
 // Both tubes in closed form, with one visibility ray each. The rays sit on
@@ -322,12 +328,11 @@ float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows
     return light * source.colour.rgb;
 }
 
-float3 local(float3 origin, float3 normal, Emitter source)
+// Shadowed light of a tube pair or lamp, never a flame.
+float3 fixture(float3 origin, float3 normal, Emitter source)
 {
     if (source.tubes.w > 0)
         return tubeIrradiance(origin, normal, source, true);
-    if (plume(source))
-        return source.colour.rgb * flameIrradiance(origin, normal, source);
     float3 direction;
     float distance;
     float weight = falloff(origin, source, direction, distance);
@@ -335,6 +340,14 @@ float3 local(float3 origin, float3 normal, Emitter source)
     if (weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < .001)
         return 0;
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source, aperturePairs(weight, source)));
+}
+
+float3 local(float3 origin, float3 normal, Emitter source)
+{
+    // A flame is never a tube pair.
+    if (plume(source))
+        return source.colour.rgb * flameIrradiance(origin, normal, source);
+    return fixture(origin, normal, source);
 }
 
 // Unshadowed brightness of one emitter at a receiver, for resampling.
