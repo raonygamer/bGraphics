@@ -168,7 +168,7 @@ namespace graphics::raster
         const auto replacement = atlas ? scenery : model;
         // BLACK writes RGB only on these opaque draws. Reuse the spare
         // alpha channel in the existing scene snapshot for specular coverage.
-        const bool mask = mapped && settings.TraceReflections && blend.WriteMask == 7 && draw.Pipeline.ColorFormat == Format::BGRA8;
+        const bool mask = mapped && settings.TraceReflections && blend.WriteMask == 7 && (draw.Pipeline.ColorFormat == Format::BGRA8 || draw.Pipeline.ColorFormat == Format::RGBA16);
         if (glossy && settings.TraceReflections && !mask)
             return {};
         if (blend.Enable)

@@ -202,13 +202,13 @@ namespace graphics::antialiasing
     void SMAA::BeforeInterface(Backend& backend, const SceneInfo& scene)
     {
         if (layer == Layer::Scene)
-            Filter(backend, scene.Source, scene.Size);
+            Filter(backend, scene.Source, scene.Size, backend.GetCapabilities().TitleColor);
     }
 
     void SMAA::Present(Backend& backend, const PresentInfo& present)
     {
         if (layer == Layer::Output && present.Shown)
-            Filter(backend, present.Source, present.Size);
+            Filter(backend, present.Source, present.Size, present.SourceFormat);
     }
 
     void SMAA::Resize(Backend& backend, Extent size)
@@ -228,7 +228,7 @@ namespace graphics::antialiasing
         }
     }
 
-    void SMAA::Filter(Backend& backend, TargetHandle source, Extent size)
+    void SMAA::Filter(Backend& backend, TargetHandle source, Extent size, Format format)
     {
         if (!source || !size.Width || !size.Height)
             return;
@@ -244,9 +244,10 @@ namespace graphics::antialiasing
         draw.Count = 3;
         draw.VertexUniforms = { std::as_bytes(std::span(metrics)), 0 };
         draw.FragmentUniforms = draw.VertexUniforms;
-        draw.Pipeline.ColorFormat = Format::BGRA8;
         for (std::size_t i = 0; i < stages.size(); ++i)
         {
+            // Edges and weights are SMAA's own; the blend writes the source back in its format.
+            draw.Pipeline.ColorFormat = i == 2 ? format : Format::BGRA8;
             draw.Pipeline.VertexShader = stages[i].Vertex;
             draw.Pipeline.FragmentShader = stages[i].Fragment;
             draw.Textures = {};

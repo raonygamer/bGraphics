@@ -67,7 +67,8 @@ namespace graphics::antialiasing
         /// @param backend Owner of the active frame.
         /// @param source Resolved image, also the final destination.
         /// @param size Full pixel extent.
-        void Filter(runner::render::Backend& backend, runner::render::TargetHandle source, runner::render::Extent size);
+        /// @param format Storage of source.
+        void Filter(runner::render::Backend& backend, runner::render::TargetHandle source, runner::render::Extent size, runner::render::Format format);
         /// @param backend Owner of the temporary images.
         /// @param size Required dimensions, empty to release storage.
         void Resize(runner::render::Backend& backend, runner::render::Extent size);
