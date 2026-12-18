@@ -13,6 +13,13 @@ namespace graphics::scene
     namespace
     {
         constexpr float LampRange = 10.f; ///< Throw of a compact lamp in metres.
+        constexpr float MaxRange = 24.f;  ///< Widest influence of any fixture in metres.
+        constexpr float Throw = 1.5f;     ///< Range of a hanging lamp per metre of its drop.
+        constexpr float Shade = 1.f;      ///< Depth of a lamp's own fitting, skipped by its drop probe.
+        constexpr float Ceiling = 3.5f;   ///< Mounting height of a room lamp above the floor in metres.
+        constexpr float Deepest = MaxRange / Throw; ///< Longest drop that still sets a lamp's range.
+        constexpr unsigned Spokes = 7;    ///< Rays across a lamp's throw: its axis and a ring around it.
+        constexpr float Spread = .61f;    ///< Angle of the ring from the axis in radians, about 35 degrees.
         using Point = Fixture::Point;     ///< Three world components.
 
         /// @param p First point.
@@ -470,6 +477,149 @@ namespace graphics::scene
         }
     }
 
+    void Fixture::Reach(std::span<Fixture> lights, std::span<const Point> positions, std::span<const std::uint32_t> indices)
+    {
+        /// One ray of a lamp's throw, cut short by the first static surface past its own fitting.
+        struct Ray
+        {
+            std::size_t Lamp;    ///< Index of the lamp among the probed ones.
+            Point Origin;        ///< Lamp centre.
+            Point Direction;     ///< Unit direction.
+            float Cosine;        ///< Alignment with the lamp's axis.
+            Point Low;           ///< Smallest corner of the probed segment.
+            Point High;          ///< Largest corner of the probed segment.
+            float Hit = Deepest; ///< Nearest hit along the ray.
+        };
+        std::vector<Fixture*> lamps;
+        std::vector<Ray> rays;
+        for (auto& light : lights)
+        {
+            if (light.HalfLength > 0 || light.Spacing > 0 || light.Skylight)
+                continue;
+            const Point axis = light.Axis != Point{} ? light.Axis : Point{ 0, -1, 0 };
+            // A frame around the axis for the ring of the cone.
+            const Point helper = std::abs(axis[1]) < .9f ? Point{ 0, 1, 0 } : Point{ 1, 0, 0 };
+            Point u = { axis[1] * helper[2] - axis[2] * helper[1], axis[2] * helper[0] - axis[0] * helper[2], axis[0] * helper[1] - axis[1] * helper[0] };
+            const float norm = Length(u);
+            for (auto& c : u)
+                c /= norm;
+            const Point v = { axis[1] * u[2] - axis[2] * u[1], axis[2] * u[0] - axis[0] * u[2], axis[0] * u[1] - axis[1] * u[0] };
+            for (unsigned k = 0; k < Spokes; ++k)
+            {
+                Ray ray{ lamps.size(), light.Position, axis, 1, {}, {} };
+                if (k)
+                {
+                    const float angle = 2 * std::numbers::pi_v<float> * float(k - 1) / float(Spokes - 1);
+                    const float side = std::sin(Spread), across = std::cos(angle) * side, along = std::sin(angle) * side;
+                    for (unsigned i = 0; i < 3; ++i)
+                        ray.Direction[i] = axis[i] * std::cos(Spread) + u[i] * across + v[i] * along;
+                    ray.Cosine = std::cos(Spread);
+                }
+                for (unsigned i = 0; i < 3; ++i)
+                {
+                    const float end = ray.Origin[i] + ray.Direction[i] * Deepest;
+                    ray.Low[i] = std::min(ray.Origin[i], end);
+                    ray.High[i] = std::max(ray.Origin[i], end);
+                }
+                rays.push_back(ray);
+            }
+            lamps.push_back(&light);
+        }
+        if (rays.empty())
+            return;
+        std::ranges::sort(rays, {}, [](const Ray& ray)
+        {
+            return ray.Low[0];
+        });
+        float widest = 0;
+        for (const auto& ray : rays)
+            widest = std::max(widest, ray.High[0] - ray.Low[0]);
+
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+        {
+            const std::array<Point, 3> corner = { positions[indices[i]], positions[indices[i + 1]], positions[indices[i + 2]] };
+            Point low = corner[0], high = corner[0];
+            for (unsigned axis = 0; axis < 3; ++axis)
+                for (const auto& p : corner)
+                {
+                    low[axis] = std::min(low[axis], p[axis]);
+                    high[axis] = std::max(high[axis], p[axis]);
+                }
+            const auto first = std::ranges::lower_bound(rays, low[0] - widest, {}, [](const Ray& ray)
+            {
+                return ray.Low[0];
+            });
+            const auto e1 = Difference(corner[1], corner[0]);
+            const auto e2 = Difference(corner[2], corner[0]);
+            for (auto ray = first; ray != rays.end() && ray->Low[0] <= high[0]; ++ray)
+            {
+                if (ray->High[0] < low[0] || ray->High[1] < low[1] || ray->Low[1] > high[1] || ray->High[2] < low[2] || ray->Low[2] > high[2])
+                    continue;
+                // Moeller-Trumbore, two-sided: the winding of BLACK's strips is not consistent.
+                const auto& d = ray->Direction;
+                const Point p = { d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0] };
+                const float determinant = std::inner_product(e1.begin(), e1.end(), p.begin(), 0.f);
+                if (std::abs(determinant) < 1e-9f)
+                    continue;
+                const auto s = Difference(ray->Origin, corner[0]);
+                const float u = std::inner_product(s.begin(), s.end(), p.begin(), 0.f) / determinant;
+                if (u < 0 || u > 1)
+                    continue;
+                const Point q = { s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0] };
+                const float v = std::inner_product(d.begin(), d.end(), q.begin(), 0.f) / determinant;
+                if (v < 0 || u + v > 1)
+                    continue;
+                const float t = std::inner_product(e2.begin(), e2.end(), q.begin(), 0.f) / determinant;
+                if (t > Shade && t < ray->Hit)
+                    ray->Hit = t;
+            }
+        }
+
+        // The depth of a hit along the axis is the lamp's height above a
+        // flat floor at any angle. The median of the cone ignores a gap
+        // under a single ray.
+        std::vector<std::vector<float>> depths(lamps.size());
+        for (const auto& ray : rays)
+            if (ray.Hit < Deepest)
+                depths[ray.Lamp].push_back(ray.Hit * ray.Cosine);
+        const auto median = [](std::vector<float>& values)
+        {
+            const auto middle = values.begin() + values.size() / 2;
+            std::ranges::nth_element(values, middle);
+            return *middle;
+        };
+        std::map<std::uint64_t, std::vector<float>> mounting;
+        for (std::size_t i = 0; i < lamps.size(); ++i)
+        {
+            if (2 * depths[i].size() <= Spokes)
+                continue;
+            const float height = median(depths[i]);
+            auto& light = *lamps[i];
+            // The window of the emitter falloff ends at its range. A lamp
+            // hung high in a hall must still reach the floor below it.
+            light.Range = std::clamp(Throw * height, light.Range, MaxRange);
+            if (light.Model)
+                mounting[light.Model].push_back(height);
+        }
+
+        // Fittings are sized for their mounting: one hung higher than a
+        // room's ceiling carries the flux to give the floor below it what a
+        // room lamp gives. Every placement of a model in a unit is the same
+        // product, so their typical height sets its power, and one placement
+        // over a stairwell does not.
+        for (auto& [model, heights] : mounting)
+        {
+            const float height = median(heights);
+            if (height <= Ceiling)
+                continue;
+            const float power = height * height / (Ceiling * Ceiling);
+            for (auto* light : lamps)
+                if (light->Model == model)
+                    for (auto& channel : light->Colour)
+                        channel *= power;
+        }
+    }
+
     Fixture::Gradient Fixture::Extract(std::span<const Vertex> vertices, std::span<const std::uint32_t> triangles, const Point& colour, bool model, std::vector<Fixture>& output, std::vector<Fixture>* sheets, float opacity, bool sheet, std::vector<Fixture>* halos)
     {
         const auto groups = Connected(vertices, triangles, false);
@@ -630,7 +780,7 @@ namespace graphics::scene
             // the inscribed radius of compact volumes. Glare cards are flat.
             if (model && !directed && size <= .3f && std::ranges::min(extent) >= .6f * size)
                 result.Aperture = .5f * std::ranges::min(extent);
-            result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, 24.f);
+            result.Range = std::clamp(size * 2.2f, model ? LampRange : 5.f, MaxRange);
             if (projector && !model && sheets)
                 candidates.push_back(result);
             else

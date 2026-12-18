@@ -112,6 +112,12 @@ namespace graphics::scene
         /// @param beams Atmospheric strips in the same unit.
         static void Aim(std::span<Fixture> lights, std::span<const Fixture> beams);
 
+        /// Size compact lamps for their mounting height above the static surfaces they face: range reaches them, and each model's power lights them like a room lamp.
+        /// @param lights Local sources in world space.
+        /// @param positions Static vertices in world space.
+        /// @param indices Static triangle list.
+        static void Reach(std::span<Fixture> lights, std::span<const Point> positions, std::span<const std::uint32_t> indices);
+
         /// Role of a complete additive draw, classified once as its unit loads.
         enum class Gradient
         {
