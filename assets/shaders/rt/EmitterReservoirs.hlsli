@@ -91,7 +91,10 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
             const float weight = asfloat(record.y);
             float target = 0;
             uint address = record.x;
-            if (weight > 0 && nextEmitter(address, address + 1, origin, origin, source) && emitterIdentity(source) == (record.z & ~255u) && !plume(source))
+            // The list can shrink between frames. The change records that
+            // follow it carry the positions of vanished lights, so an index
+            // past its end would match their identity.
+            if (weight > 0 && address < Counts.x && nextEmitter(address, address + 1, origin, origin, source) && emitterIdentity(source) == (record.z & ~255u) && !plume(source))
                 target = importance(origin, normal, source);
             // Shadowed and empty reservoirs count as evidence of darkness. A
             // lit one counts only if its emitter reaches this receiver: else
