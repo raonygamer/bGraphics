@@ -1,0 +1,16 @@
+{
+  "bfoundry": {
+    "cinematics": { "skip_intros": true },
+    "display": { "display_mode": "borderless", "fov": 70, "fps_cap": 0, "hdr_output": false, "height": 1080, "monitor": "", "render_percent": 100, "vsync": false, "width": 1920 },
+    "interface": { "fps_counter": false, "pause_unfocused": false }
+  },
+  "bgraphics": {
+    "bgraphics": {
+      "generation_warning_seen": true, "lightmaps": true, "lightmaps_with_rt": false, "lightshafts": true, "lightshafts_with_rt_shafts": false,
+      "rt_ambient_occlusion": true, "rt_ao_sparse": true, "rt_baked_shading": 100, "rt_enabled": true, "rt_global_illumination": true, "rt_gpu_timing": false,
+      "rt_light_shafts": true, "rt_quality": 3, "rt_reflections": true, "rt_resample_lights": true, "rt_restir_gi": true, "rt_shadows": true, "rt_svgf": true,
+      "rt_trace_mode": 1, "rt_volumetric_lighting": true, "shaders": true, "upscalers_frame_generation": false, "upscalers_quality": 2, "upscalers_sharpness": 5,
+      "upscalers_upscaler": 2, "use_hd": false
+    }
+  }
+}

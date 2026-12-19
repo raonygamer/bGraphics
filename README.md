@@ -85,7 +85,7 @@ Open **F7 → Ray Tracing** during a mission. Choose **Lights** for the nearest 
 
 The surface and volume histories retire independently. Changing quality, streaming another unit, switching diagnostics or skipping a world frame resets the affected histories. Lights invalidate the areas inside their previous and current ranges. Moving geometry affects the receivers along its shadow and within bounce reach. The query tests leaf, grass and fence opacity at each candidate hit. Sky light and local light can pass through the holes. Blended particles stay outside the acceleration structures, and only reflection rays and the first-person model's own rays hit it. Lighting baked directly into a diffuse texture remains part of the image. The **Lightmaps** control is independent.
 
-The debug HTTP server can save [every pass surface of one frame](docs/Capture.md) for tests.
+The debug HTTP server can save [every pass surface of one frame](docs/Capture.md) for tests. The [regression test](docs/Regression.md) records camera paths with several builds and finds noise in motion and changes to the picture.
 
 See [visibility reuse and measurements](docs/Visibility.md) for the limits of the cache and [lighting on the USA disc](docs/lighting/README.md) for the local catalog generator.
 

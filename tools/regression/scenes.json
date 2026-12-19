@@ -1,0 +1,33 @@
+[
+  {
+    "name": "naszran-turn",
+    "scenario": { "level": 5, "unit": 1, "position": [98.4802, 0.7402, -316.2235], "heading": -1.03091, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, 0.35, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "treneska-turn",
+    "scenario": { "level": 1, "unit": 1, "position": [-120.421, 26.5266, -65.43], "heading": 1.19459, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, 0.35, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "veblensk-strafe",
+    "scenario": { "level": 0, "unit": 1, "position": [-71.06, -3.64, 53.93], "heading": -0.524, "pitch": 0.13, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [1.2, 0, 0, 0, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "tivliz-turn",
+    "scenario": { "level": 6, "unit": 6, "position": [182.6507, 2.0, -26.388], "heading": -2.32565, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, 0.35, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "tivliz-fire",
+    "scenario": { "level": 6, "unit": 6, "position": [182.6507, 2.0, -26.388], "heading": -2.32565, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "fire": 90,
+    "path": [[0, 0, 0, 0, 0], [0.6, 0, 0, 0, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  }
+]

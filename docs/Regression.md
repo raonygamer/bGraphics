@@ -1,0 +1,51 @@
+# Regression test
+
+`tools/regression/run.py` plays the same camera paths with several builds of bGraphics and compares what they show. Run it on every change to ray tracing, sampling, filtering or upscaling before the build is installed.
+
+```sh
+cmake --build out/build/linux-release --target bGraphics bGraphicsRecorder
+tools/regression/run.py 0.26.52 out/build/linux-release/mods/bgraphics
+```
+
+The first build is the baseline, the last one known to be good. It may be a version installed in `bRunner/run/mods` or the folder of a built package. The others are judged against it. `--scenes tivliz-fire,naszran-turn` limits the run to some scenes.
+
+The test needs a disc image in `bRunner/run/game.iso`, gamescope, FFmpeg, PyTorch, [FLIP](https://github.com/NVlabs/flip) and [CGVQM](https://github.com/IntelLabs/cgvqm) in `/opt/cgvqm` or `CGVQM_PATH`. It runs on a headless display of its own with a private copy of the saves, and it refuses to start while any game runs.
+
+## What it records
+
+A test-only mod, `tools/regression/recorder`, plays every scene from the first tick of its stage, so that each recording shows the same game:
+
+* The world moves on by a sixtieth of a second a frame, however fast the build draws.
+* The particles and the weapons draw the same random numbers at each tick, so flames, smoke and bullet holes repeat.
+* The recorder holds the trigger and the camera from fixed ticks on.
+
+The stage is started over before each recording, which leaves nothing of the one before. Each scene is recorded twice:
+
+* **In motion**: one frame for each step of the path, as a player sees it.
+* **Settled**: the same steps, each held until the filters and the upscaler have settled, with the last frames averaged.
+
+## What it judges
+
+* **Noise** is the [CGVQM](https://github.com/IntelLabs/cgvqm) error between a build's pictures in motion and its own settled pictures. CGVQM was fitted to people's ratings of path tracing, denoising and upscaling artefacts. Boiling, ghosting, smearing and noise on uncovered surfaces raise it. A deliberate change of brightness or colour does not, since it is in both recordings.
+* **Look** is the [FLIP](https://github.com/NVlabs/flip) error between a build's settled pictures and the baseline's. It finds changes to the picture itself, such as missing lights, patterns or a different brightness.
+
+Both are measured in 16 tiles of the screen, so that a fault in one corner is not averaged away. The baseline is recorded a second time at the end. A build fails where a tile differs from the baseline by more than three times the difference between those two runs, or by more than a small fixed margin if that is larger.
+
+A build that is meant to change the picture reports `look changed`. Look at the evidence, and use that build as the baseline from then on if the change is right.
+
+## Results
+
+Everything goes to `out/regression/latest`. The previous results are kept under their date.
+
+| File | Content |
+| --- | --- |
+| `report.json` | Every figure and verdict |
+| `evidence/<build>/<scene>.mp4` | The baseline and the build in motion, side by side |
+| `evidence/<build>/<scene>.png` | The tile that got worst, with CGVQM's error map below it |
+| `evidence/<build>/<scene>-look.png` | The settled pictures that differ most, side by side |
+
+Evidence is written only for failures. The raw pictures are deleted after scoring.
+
+## Adding a scene
+
+Add a view to `tools/regression/scenes.json` for every fault a player reports, together with the fix. `scenario` holds the arguments of the runtime's `scenario` command. `path` lists offsets from that view, spread evenly over the steps: metres right, up and forward, then radians of heading and pitch. `fire` holds the trigger for that many ticks before the path starts. `lead` changes the ticks from the stage's beginning to the path's, 900 by default, where a scene takes longer to place the player or to burn evenly. A stage's own start takes up to about 460 of them.

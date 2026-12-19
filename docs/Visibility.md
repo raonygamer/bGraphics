@@ -463,6 +463,8 @@ Both options default to off. Without storage-buffer capacity, the ordinary paths
 
 ### Regression routes
 
+The [regression test](Regression.md) covers fixed camera paths without a person watching. These routes cover what it does not.
+
 * In Treneska Border Crossing, check the fuel tank at the Unit 1 spawn. The sign, ground and trees should pick up the flash even as the plume leaves the frame. The attached fire starts one second after the blast. The truck at (6.33, 1.95, 97.71) adds two secondary blasts. Compare with the three separate drum flashes in Naszran Town around (12, 0.4, −224).
 * In Naszran Town, put the free camera at (−13, 2.794, −142) with zero pitch and a heading of 0.262 radians. Use FSR 3 Quality and High AO. Watch the pale ground between the grass and the churchyard stones with the camera still, then pan to 0.418 radians. Check for dark specks that repeat with the jitter pattern. Compare the Occlusion view with the final picture and repeat on Medium to exercise full-resolution refinement.
 * In Vratska Dockyard, switch through Level, Full and Cached at the first railing. Change Ultra to Low, switch SVGF off and back on, and toggle each effect. In unit 2 start at (67.39, 5.07, 31.73) facing 3.06 radians. The nearby pipe and floor are useful for checking the near plane.

@@ -113,6 +113,7 @@ add_custom_command(TARGET bGraphics POST_BUILD
 option(BGRAPHICS_BUILD_TESTS "Build bGraphics tests" ${PROJECT_IS_TOP_LEVEL})
 if(BGRAPHICS_BUILD_TESTS)
     enable_testing()
+    add_subdirectory(tools/regression/recorder)
     add_executable(bGraphicsTests tests/CacheTest.cpp)
     target_link_libraries(bGraphicsTests PRIVATE graphics)
     add_test(NAME graphics-cache COMMAND bGraphicsTests)
