@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-Use the package for your operating system with bRunner 1.0.441 or newer and bFoundry `^1.1.287` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.26.35.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
+Use the package for your operating system with bRunner 1.0.441 or newer and bFoundry `^1.1.287` with mod ABI 61. In **Mods**, choose **Import** and select `bgraphics@0.27.1.bmod`. Restart the game to load the mod. Alternatively, copy the built [bgraphics folder](out/build/linux-release/mods/bgraphics/) into the runner's mods directory before launch.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -40,7 +40,7 @@ Three optional sampling modes start off. **Ambient Occlusion → Share GI Rays**
 
 The ambient occlusion pass ports the static-world ray tracing experiment from [Blackout RT](https://github.com/raonygamer/blackout-mods/tree/main/packages/blackout-rt). It needs a supported game revision and Vulkan ray queries. It starts off. Medium traces two rays per half-resolution texel and refines thin surfaces at full resolution. High and Ultra trace at full resolution. Where neighbouring depth samples disagree, a short ray checks the level mesh for the surface normal. This keeps distant ground from shadowing itself as the upscaler shifts the sampling pattern. The filter reprojects history between frames and uses depth, normals and variance to preserve edges.
 
-* **Geometry** shows the triangles from the two streamed units in different colours. Purple marks opaque parts read from the live object pools. Orange marks geometry supplied by animated draws. Turquoise marks alpha-tested model parts such as grates and branches.
+* **Geometry** shows the triangles from the two streamed units in different colours. Purple marks opaque parts read from the live object pools. Orange marks geometry supplied by animated draws. Turquoise marks alpha-tested model parts such as grates and branches. Leaves with a packaged mesh have the colour of their unit.
 * **Alignment** compares ray hits with the game's depth. Green means agreement. Red marks a nearer ray hit, yellow a nearer raster surface and blue an unmatched raster surface.
 * **Occlusion** shows filtered visibility before multiplication into the scene.
 * **Reflections** isolates the reflected colour before blending. It is available when reflections are enabled.

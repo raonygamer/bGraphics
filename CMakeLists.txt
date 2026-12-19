@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.26.52 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.1 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -27,6 +27,8 @@ add_library(graphics STATIC
     src/scene/DiffuseMip.cpp
     src/scene/PropSet.cpp
     src/scene/PropTable.cpp
+    src/scene/Silhouette.cpp
+    src/scene/SilhouetteLibrary.cpp
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialLibrary.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
@@ -90,6 +92,12 @@ foreach(profile IN LISTS profiles)
     configure_file("${profile}" "${package}/assets/lighting/${filename}" COPYONLY)
 endforeach()
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS ${profiles})
+file(GLOB meshes CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/meshes/*.bin")
+foreach(mesh IN LISTS meshes)
+    get_filename_component(filename "${mesh}" NAME)
+    configure_file("${mesh}" "${package}/assets/meshes/${filename}" COPYONLY)
+endforeach()
+set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS ${meshes})
 # Unlit texture sets, derived from the disc's textures.
 file(GLOB_RECURSE sets CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures" "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures/*.dds")
 foreach(set IN LISTS sets)
@@ -143,5 +151,9 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsGeometryQueueTests tests/GeometryQueueTest.cpp)
     target_link_libraries(bGraphicsGeometryQueueTests PRIVATE graphics)
     add_test(NAME graphics-geometry-queue COMMAND bGraphicsGeometryQueueTests)
-    add_dependencies(bGraphicsTests bGraphicsCoverTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_executable(bGraphicsSilhouetteTests tests/SilhouetteTest.cpp)
+    target_compile_definitions(bGraphicsSilhouetteTests PRIVATE MESH_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/assets/meshes")
+    target_link_libraries(bGraphicsSilhouetteTests PRIVATE graphics)
+    add_test(NAME graphics-silhouettes COMMAND bGraphicsSilhouetteTests)
+    add_dependencies(bGraphicsTests bGraphicsSilhouetteTests bGraphicsCoverTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

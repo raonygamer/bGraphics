@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bjit/guest/Machine.hpp>
+#include <chrono>
 #include <foundry/Logger.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
@@ -111,14 +112,16 @@ namespace graphics::scene
             if (replaced || !rays)
                 props.Release(i);
             shapes[i].clear();
-            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models) : nullptr;
+            const auto started = std::chrono::steady_clock::now();
+            auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models, library) : nullptr;
+            const std::chrono::duration<float, std::milli> spent = std::chrono::steady_clock::now() - started;
             const auto covered = [](const Fixture& light)
             {
                 return light.Housing.Depth > 0;
             };
             const auto covers = mesh ? std::ranges::count_if(mesh->Fixtures, covered) : 0;
             if (now.Address)
-                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} covers, {} beam streams", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, covers, mesh ? mesh->Shafts.size() : 0);
+                foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} covers, {} beam streams, read in {:.1f} ms", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, covers, mesh ? mesh->Shafts.size() : 0, spent.count());
             current.Units[i] = std::move(mesh);
             if (lights && current.Units[i])
                 editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);

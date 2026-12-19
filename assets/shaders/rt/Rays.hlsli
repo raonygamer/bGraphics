@@ -36,8 +36,9 @@ static uint s_Visibility = 1;
 
 // When adjacent samples see different surfaces, a camera-facing hemisphere
 // can point into the very floor that produced the depth sample. Intersect
-// only a short segment around that sample. Alpha cards and moving instances
-// have no corresponding triangle in the opaque unit streams.
+// only a short segment around that sample. Moving instances have no
+// corresponding triangle in the opaque unit streams. A card lies in the
+// cutouts, or among the solid triangles where a mesh stands in for it.
 bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 {
     const float3 direction = normalize(position - cameraPosition());
@@ -49,7 +50,7 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 #ifdef LIGHTING
     // The lighting passes' other traversals set their register peak, and a
     // second copy of this one cost more than the run-time flags.
-    s_Query.TraceRayInline(Scene, card ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_CULL_NON_OPAQUE, card ? 4 : 1, ray);
+    s_Query.TraceRayInline(Scene, card ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_CULL_NON_OPAQUE, card ? 5 : 1, ray);
     while (s_Query.Proceed()) {}
 #else
     // Constant flags let each traversal drop the handling the other needs.
@@ -57,7 +58,7 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
     // registers and lost a quarter of its waves.
     if (card)
     {
-        s_Query.TraceRayInline(Scene, RAY_FLAG_FORCE_OPAQUE, 4, ray);
+        s_Query.TraceRayInline(Scene, RAY_FLAG_FORCE_OPAQUE, 5, ray);
         while (s_Query.Proceed()) {}
     }
     else

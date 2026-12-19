@@ -5,6 +5,7 @@
 #include <graphics/scene/LightEditor.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
+#include <graphics/scene/SilhouetteLibrary.hpp>
 
 namespace graphics::scene
 {
@@ -29,9 +30,11 @@ namespace graphics::scene
     public:
         /// @param source Guest memory owner.
         /// @param assets Packaged lighting profiles.
+        /// @param meshes Packaged meshes of cutout pictures.
         /// @param data Local overrides.
-        Level(const bjit::guest::Machine& source, const std::filesystem::path& assets, const std::filesystem::path& data) :
+        Level(const bjit::guest::Machine& source, const std::filesystem::path& assets, const std::filesystem::path& meshes, const std::filesystem::path& data) :
             machine(source),
+            library(meshes),
             editor(assets, data)
         {
         }
@@ -80,6 +83,7 @@ namespace graphics::scene
         };
 
         const bjit::guest::Machine& machine;                         ///< Source of checked reads.
+        SilhouetteLibrary library;                                   ///< Meshes standing in for cutouts.
         LightEditor editor;                                          ///< Title-thread profiles and debug controls.
         std::array<Identity, 2> resident = {};                       ///< Last guest state copied from both slots.
         std::array<LampBindings, 2> bindings;                        ///< Live light sources in each resident unit.

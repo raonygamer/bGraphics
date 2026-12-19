@@ -26,6 +26,23 @@ The two streamed level structures remain shared. Each frame slot reuses an addit
 
 The level supplies static cutouts, including tree silhouettes, bushes and wire fences. Non-opaque ray candidates interpolate UVs and coverage, then test the bilinear opacity of the original texture. Tracing runs after the late world list so grass contributes to the depth buffer before lighting. Visible near trees and grass use the current draw's alpha reference. Clump translations, root weights and wind follow the same vertex math as motion reconstruction. The strip prefix limits the ray mesh to the current level of detail. For modulated draws the clump index and c2 fade the opacity independently of the wind weight. The cutout layout includes the fade interval. Bending alone leaves the atlas and opacity records intact.
 
+Naszran's trees draw one 256x256 picture of leaves on about 900 cards in the first unit alone. 68% of it is empty, so a ray through a crown stopped at card after card to read the mask. `assets/meshes` holds that picture as 487 triangles, which the hardware hits without a shader. When a unit loads, the mesh is cut to each shape the cards have, laid on every card and added to the solid triangles. Where a card fades out below the alpha reference, its triangles are left out. Only rays see the mesh. The game still draws its cards.
+
+A mesh file holds little-endian values without padding: the picture's width and height, the 64-bit FNV-1a hash of its opacity bytes, the number of points and indices, the points as pairs of floats in picture coordinates, and the triangle list as 32-bit indices. A mesh replaces only the picture with its size and hash. Any other cutout, and any card that cannot be cut, keeps its mask.
+
+Walking through Naszran Town on an RX 7600 with FSR 3 Quality, High ray tracing and Full tracing gave these mean frame times:
+
+| Triangles for each picture | Leaves kept | Frame | Change |
+| --- | --- | --- | --- |
+| Masked cards | 100% | 13.79 ms | |
+| 155 | 77% | 10.07 ms | -27.0% |
+| 487 | 82% | 10.42 ms | -24.5% |
+| 1,157 | 88% | 10.67 ms | -22.7% |
+| 2,467 | 92% | 10.91 ms | -20.9% |
+| 5,070 | 96% | 11.08 ms | -19.6% |
+
+The mesh fills about as much area over holes as it loses at twigs and specks. The shadows differ in shape and have firmer edges. Views near the start of the mission measured 3% to 6% brighter, the street the same. Noise in motion did not increase in the regression test. The first unit takes 60 MB more video memory and 9 ms instead of 3 ms to read.
+
 Where R8 linear filtering is available, the renderer uploads each distinct opacity plane in a batch once per layout. The right column, bottom row and lower right corner repeat the opposite edge. This lets one hardware sample reproduce wrapping even where two materials share an atlas. The live slot retains its image while grass vertices move. Unsupported formats, oversized layouts or allocation failures use the original four buffer reads. Linear interpolation precision depends on the device, so comparisons near the cutoff can differ by a fraction of one alpha step.
 
 The grass vertex stream carries a clump index, wind weights, colour and UVs. It has no blade normals. Where a late pass sees these draws, visible clumps use the upward hemisphere for ambient visibility and incident light. Direct illumination is shared between the two sides of a blade. Reconstructing a normal from the flat card would change which side faces the ground as it bends. The depth stencil identifies the surviving grass pixels for both full-resolution tracing and thin-surface refinement. Visibility queries still test the actual animated cutouts in Full and Cached modes.

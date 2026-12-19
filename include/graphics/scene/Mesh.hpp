@@ -61,6 +61,8 @@ namespace graphics::scene
         }
     };
 
+    class SilhouetteLibrary;
+
     /// Packed world-space vertices and opaque triangles for one resident unit.
     struct Mesh
     {
@@ -88,9 +90,10 @@ namespace graphics::scene
         /// @param lights Extract fixture and beam data.
         /// @param shadows Include material opacity.
         /// @param models Retain local-space coverage for rigid instances.
+        /// @param silhouettes Packaged meshes standing in for cutouts where rays trace the unit.
         /// @param machine Source of checked guest memory reads.
         /// @param root Relocated unit.
         /// @return An independently owned snapshot, empty for missing or unrecognized geometry.
-        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models);
+        static std::shared_ptr<const Mesh> Read(const bjit::guest::Machine& machine, foundry::GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models, SilhouetteLibrary& silhouettes);
     };
 }

@@ -134,7 +134,7 @@ namespace graphics::scene
     Effects::Effects(const foundry::ModContext& context, const assets::MaterialLibrary& sets) :
         host(context.Runner),
         library(sets),
-        level(*host.Machine, context.Directory / "assets" / "lighting", context.DataDirectory / "lighting"),
+        level(*host.Machine, context.Directory / "assets" / "lighting", context.Directory / "assets" / "meshes", context.DataDirectory / "lighting"),
         directory(context.Directory / "assets" / "shaders"),
         captures(context.DataDirectory / "captures")
     {

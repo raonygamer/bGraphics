@@ -6,6 +6,8 @@
 #include <graphics/scene/DiffuseMip.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
+#include <graphics/scene/SilhouetteLibrary.hpp>
+#include <optional>
 #include <runner/nv2a/TextureFormat.hpp>
 #include <span>
 #include <string_view>
@@ -28,13 +30,15 @@ namespace graphics::scene
             /// @param opaque Copy indexed positions used for visibility.
             /// @param shadows Include alpha-tested receivers and casters.
             /// @param source Machine owning the unit.
-            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights, bool reflections, bool models) :
+            /// @param meshes Packaged meshes standing in for cutouts in the ray scene.
+            Reader(const bjit::guest::Machine& source, bool opaque, bool shadows, bool indirect, bool lights, bool reflections, bool models, SilhouetteLibrary& meshes) :
                 surfaces(opaque),
                 coverage(shadows),
                 lighting(lights),
                 placed(models),
                 colours(indirect || reflections),
                 textured(reflections),
+                library(meshes),
                 machine(source)
             {
             }
@@ -69,6 +73,7 @@ namespace graphics::scene
                     std::ranges::sort(mesh.Illumination);
                     std::ranges::sort(mesh.Emissive);
                 }
+                AddOutlines();
                 if (mesh.Indices.empty() && !mesh.Celestial && mesh.Fixtures.empty() && mesh.Shafts.empty() && mesh.Illumination.empty())
                     return {};
                 return std::make_shared<Mesh>(std::move(mesh));
@@ -420,7 +425,9 @@ namespace graphics::scene
                 }
                 if (cutout)
                 {
-                    if (vertices && mesh.Cutouts.Vertices.size() + vertices <= MaxVertices && mesh.Cutouts.Indices.size() + triangles.size() <= MaxIndices)
+                    if (vertices && placed && surfaces)
+                        Outline(texture, batch.Vertices(location), vertices, material.Texture.GetAddress(), material.Class == 0);
+                    if (vertices && !triangles.empty() && mesh.Cutouts.Vertices.size() + vertices <= MaxVertices && mesh.Cutouts.Indices.size() + triangles.size() <= MaxIndices)
                         Cutout(texture, batch.Vertices(location), vertices, material.Texture.GetAddress(), material.Class == 0);
                     return;
                 }
@@ -553,6 +560,115 @@ namespace graphics::scene
             }
 
             /// @param texture Relocated texture header.
+            /// @param address Physical mapping window of the texture.
+            /// @return Byte offset of its opacity in the cutouts, or none if it cannot be read.
+            std::optional<std::uint32_t> Opacity(const black::UnitTexture& texture, std::uint32_t address)
+            {
+                using namespace runner::nv2a;
+                auto& alpha = mesh.Cutouts.Alpha;
+                const auto width = texture.Width, height = texture.Height;
+                if (!width || !height || width > 2048 || height > 2048)
+                    return std::nullopt;
+                if (const auto plane = planes.find(address); plane != planes.end())
+                    return plane->second;
+                const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
+                if (!format || !texture.Data || alpha.size() + width * height > 16u * 1024 * 1024)
+                    return std::nullopt;
+                const auto length = LevelBytes(*format, width, height, 1);
+                const auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address & 0xF0000000u));
+                if (!Array(data, length, bytes, 16u * 1024 * 1024))
+                    return std::nullopt;
+                std::vector<std::uint32_t> pixels;
+                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
+                if (pixels.size() != width * height)
+                    return std::nullopt;
+                const auto offset = std::uint32_t(alpha.size());
+                planes.emplace(address, offset);
+                for (auto pixel : pixels)
+                    alpha.push_back(std::byte(pixel >> 24));
+                alpha.resize((alpha.size() + 3) & ~std::size_t(3));
+                return offset;
+            }
+
+            /// Replaces the cards of a picture with a packaged mesh by its triangles, which rays hit without reading the mask.
+            /// Cards that cannot be cut stay in the triangle list.
+            /// @param texture Relocated texture header.
+            /// @param stream Interleaved title vertices.
+            /// @param count Referenced prefix of the vertex stream.
+            /// @param address Physical mapping window of the texture.
+            /// @param textureOnly Use the sampled opacity without vertex modulation.
+            void Outline(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address, bool textureOnly)
+            {
+                constexpr std::size_t MaxIndices = 12u << 20;
+                constexpr float Cutoff = Canopy::Range().Cutoff;
+                const auto plane = Opacity(texture, address);
+                auto* picture = plane ? library.Find(std::span(mesh.Cutouts.Alpha).subspan(*plane, texture.Width * texture.Height), texture.Width, texture.Height) : nullptr;
+                std::vector<Canopy::Vertex> cards;
+                if (!picture || !Array(stream.As<Canopy::Vertex>(), count, cards, 65536))
+                    return;
+                std::size_t kept = 0;
+                for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+                {
+                    const std::array corners = { &cards[triangles[i]], &cards[triangles[i + 1]], &cards[triangles[i + 2]] };
+                    const auto* patch = picture->Cut({ corners[0]->UV, corners[1]->UV, corners[2]->UV });
+                    if (!patch || mesh.Indices.size() + outlines.size() + patch->Indices.size() > MaxIndices)
+                    {
+                        std::copy_n(triangles.begin() + std::ptrdiff_t(i), 3, triangles.begin() + std::ptrdiff_t(kept));
+                        kept += 3;
+                        continue;
+                    }
+                    // Cards fade out towards some corners, where the alpha test removes the leaves.
+                    std::array<float, 3> opacity = { 255, 255, 255 };
+                    if (!textureOnly)
+                        for (unsigned j = 0; j < 3; ++j)
+                            opacity[j] = float(corners[j]->Colour >> 24);
+                    if (std::ranges::max(opacity) < Cutoff)
+                        continue;
+                    const auto first = std::uint32_t(outlinePoints.size());
+                    const auto blend = [](const Silhouette::Point& weights, float a, float b, float c)
+                    {
+                        return a + weights[0] * (b - a) + weights[1] * (c - a);
+                    };
+                    for (const auto& weights : patch->Weights)
+                    {
+                        auto& point = outlinePoints.emplace_back();
+                        for (unsigned j = 0; j < 3; ++j)
+                            point[j] = blend(weights, corners[0]->Position[j], corners[1]->Position[j], corners[2]->Position[j]);
+                    }
+                    const bool solid = std::ranges::min(opacity) >= Cutoff;
+                    for (std::size_t j = 0; j < patch->Indices.size(); j += 3)
+                    {
+                        float sum = 0;
+                        for (unsigned k = 0; k < 3 && !solid; ++k)
+                            sum += blend(patch->Weights[patch->Indices[j + k]], opacity[0], opacity[1], opacity[2]);
+                        if (!solid && sum < 3 * Cutoff)
+                            continue;
+                        for (unsigned k = 0; k < 3; ++k)
+                            outlines.push_back(first + patch->Indices[j + k]);
+                    }
+                }
+                triangles.resize(kept);
+                // Cards that remain add the stream themselves.
+                if (triangles.empty())
+                    mesh.MaskedStreams.push_back(stream.GetAddress() & 0x0fffffffu);
+            }
+
+            /// Adds the cut meshes after all other surfaces, which fixtures and their housings are matched to.
+            void AddOutlines()
+            {
+                constexpr std::uint32_t Grey = 0x616161; // The reflectance rays give any cutout.
+                const auto base = std::uint32_t(mesh.Positions.size());
+                mesh.Positions.append_range(outlinePoints);
+                if (textured)
+                    mesh.Coordinates.resize(mesh.Positions.size());
+                mesh.Indices.reserve(mesh.Indices.size() + outlines.size());
+                for (const auto index : outlines)
+                    mesh.Indices.push_back(base + index);
+                if (colours)
+                    mesh.Reflectance.resize(mesh.Reflectance.size() + outlines.size() / 3, Grey);
+            }
+
+            /// @param texture Relocated texture header.
             /// @param stream Interleaved title vertices.
             /// @param count Referenced prefix of the vertex stream.
             /// @param address Physical mapping window of the texture.
@@ -564,27 +680,9 @@ namespace graphics::scene
                 using namespace runner::nv2a;
                 auto& leaves = mesh.Cutouts;
                 const auto width = texture.Width, height = texture.Height;
-                if (!width || !height || width > 2048 || height > 2048)
+                const auto plane = Opacity(texture, address);
+                if (!plane)
                     return;
-                auto plane = planes.find(address);
-                if (plane == planes.end())
-                {
-                    const auto format = GetTextureFormatInfo((texture.Format >> 8) & 255);
-                    if (!format || !texture.Data || leaves.Alpha.size() + width * height > 16u * 1024 * 1024)
-                        return;
-                    const auto length = LevelBytes(*format, width, height, 1);
-                    const auto data = GPointer<std::byte>((texture.Data & 0x0FFFFFFFu) | (address & 0xF0000000u));
-                    if (!Array(data, length, bytes, 16u * 1024 * 1024))
-                        return;
-                    std::vector<std::uint32_t> pixels;
-                    DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
-                    if (pixels.size() != width * height)
-                        return;
-                    plane = planes.emplace(address, std::uint32_t(leaves.Alpha.size())).first;
-                    for (auto pixel : pixels)
-                        leaves.Alpha.push_back(std::byte(pixel >> 24));
-                    leaves.Alpha.resize((leaves.Alpha.size() + 3) & ~std::size_t(3));
-                }
                 const auto colour = batch && colours ? Sample(GPointer<black::UnitTexture>(address)) : 0;
                 if (!Array(stream, count * sizeof(Canopy::Vertex), bytes, 65536 * sizeof(Canopy::Vertex)))
                     return;
@@ -610,7 +708,7 @@ namespace graphics::scene
                 if (textureOnly)
                     for (std::uint32_t i = 0; i < count; ++i)
                         leaves.Vertices[base + i].Colour |= 0xff000000u;
-                leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), plane->second, width, height });
+                leaves.Draws.push_back({ std::uint32_t(leaves.Indices.size()), std::uint32_t(triangles.size()), *plane, width, height });
                 for (auto index : triangles)
                     leaves.Indices.push_back(base + index);
             }
@@ -631,6 +729,9 @@ namespace graphics::scene
             bool textured;                                            ///< Store diffuse mips for world-space shading.
             std::uint32_t maps = 0;                                   ///< Reserved zero means no valid texture.
             std::unordered_map<std::uint32_t, std::uint32_t> samples; ///< Colours by dictionary entry for this unit.
+            std::vector<Fixture::Point> outlinePoints;                ///< Corners of the meshes replacing cards.
+            std::vector<std::uint32_t> outlines;                      ///< Their triangle list.
+            SilhouetteLibrary& library;                               ///< Packaged meshes of cutout pictures.
             const bjit::guest::Machine& machine;                      ///< Title memory owner.
             Mesh mesh;                                                ///< Accumulated triangles.
             std::vector<black::UnitZone> zones;                       ///< Zone headers.
@@ -643,8 +744,8 @@ namespace graphics::scene
         };
     }
 
-    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models)
+    std::shared_ptr<const Mesh> Mesh::Read(const bjit::guest::Machine& machine, GPointer<black::UnitGeometry> root, bool triangles, bool shadows, bool indirect, bool lights, bool reflections, bool models, SilhouetteLibrary& silhouettes)
     {
-        return Reader(machine, triangles, shadows, indirect, lights, reflections, models).Extract(root);
+        return Reader(machine, triangles, shadows, indirect, lights, reflections, models, silhouettes).Extract(root);
     }
 }
