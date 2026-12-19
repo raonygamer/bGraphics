@@ -35,7 +35,7 @@ namespace
 
 int main()
 {
-    auto mesh = Silhouette::Load(MESH_DIRECTORY "/naszran-leaves.bin");
+    auto mesh = Silhouette::Load(MESH_DIRECTORY "/TreeHero.bin");
     if (!mesh || mesh->GetIdentity().Width != 256 || mesh->GetIdentity().Height != 256)
         return 1;
     // Two triangles show the whole picture, of which 32% are leaves.
