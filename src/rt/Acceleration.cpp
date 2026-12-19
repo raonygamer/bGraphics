@@ -360,9 +360,7 @@ namespace graphics::rt
             instance.mask = mask;
             instance.accelerationStructureReference = address;
         };
-        for (unsigned i = 0; i < Units.size(); ++i)
-            if (Units[i])
-                append(i, Units[i]->Triangles.Address, 1);
+        append(0, Level.Address, 1);
         append(2, actors, 1);
         append(5, grass, 1);
         // Only camera rays on surviving glass pixels may intersect this instance.
@@ -391,18 +389,32 @@ namespace graphics::rt
                 const auto positions = std::as_bytes(std::span(mesh->Positions));
                 unit.MaterialOffset = Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
                 unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
-                std::array<TriangleStream, 2> streams = { { { unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, std::uint32_t(mesh->Indices.size() / 3) } } };
-                // A backdrop's box holds the whole unit. In a structure of its
-                // own every ray would enter it, however short.
+                unit.Streams[0] = { unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, std::uint32_t(mesh->Indices.size() / 3) };
                 if (!mesh->Cutouts.Indices.empty())
-                    streams[1] = unit.Leaves.Upload(device, commands, mesh->Cutouts);
-                unit.Triangles.BuildTriangles(commands, std::span(streams).first(streams[1].Count ? 2 : 1), scratch.emplace_back(), false);
+                    unit.Streams[1] = unit.Leaves.Upload(device, commands, mesh->Cutouts);
             }
         }
+        const auto resident = std::ranges::find_if(Units, [](const auto& unit)
+        {
+            return unit != nullptr;
+        });
+        if (resident == Units.end())
+            return;
+        // Painted backdrops give a unit and its cutouts boxes that hold the
+        // whole level. In structures of their own every ray would enter each
+        // of them, however short. Empty streams keep the numbering of the rest.
+        std::array<TriangleStream, Acceleration::Geometries> streams = {};
+        for (std::size_t i = 0; i < streams.size(); ++i)
+        {
+            const auto& unit = Units[i / 2];
+            if (unit && unit->Streams[i % 2].Count)
+                streams[i] = unit->Streams[i % 2];
+            else
+                streams[i] = { (*resident)->Streams[0].Positions, 1, (*resident)->Streams[0].Indices, 0, i % 2 == 1 };
+        }
+        Level.BuildTriangles(commands, streams, scratch.emplace_back(), false);
         Entries instances;
         const auto count = Instances(instances, 0);
-        if (!count)
-            return;
         auto& list = scratch.emplace_back();
         Upload(device, list, std::as_bytes(std::span(instances).first(count)));
         Scene.BuildScene(commands, list.Address, count, scratch.emplace_back(), false);

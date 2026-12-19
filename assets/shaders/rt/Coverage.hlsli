@@ -6,11 +6,12 @@ ByteAddressBuffer Masks[3] : register(t12);
 Texture2D<float> Atlases[3] : register(t15);
 [[vk::binding(19)]] SamplerState Linear;
 
-// A unit's structure holds its opaque triangles and then its cards. Number
-// the cards apart from the triangles, by the slot of their masks.
+// The level's structure holds the solid triangles and the cards of the first
+// unit, then those of the second. Units 0 and 1 are the solid triangles, 3 and
+// 4 the cards. Every other structure has a single geometry.
 uint streamOf(uint instance, uint geometry)
 {
-    return instance + 3 * geometry;
+    return instance + (geometry >> 1) + 3 * (geometry & 1);
 }
 
 float opacityAt(ByteAddressBuffer data, uint address)
