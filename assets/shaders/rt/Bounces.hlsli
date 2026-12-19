@@ -10,6 +10,7 @@
 
 static bool s_BounceStale = false;            // a light appeared or went out within the bounce reach
 static const float s_BounceConfidence = 20;   // confidence limit of a bounce reservoir, in fresh paths
+static const float s_RestConfidence = 4;      // confidence from which a receiver may skip a fresh path
 
 struct PathVertex
 {
@@ -102,50 +103,56 @@ bool reconnectable(float jacobian)
 // neighbour could have drawn, and foliage darkens by a quarter.
 float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal, float depth, out float distance)
 {
-    const float3 direction = cosineDirection(normal, diffuseSample(cell, Trace.w));
     const uint seed = hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w);
-    float3 facing;
-    const float3 gain = bounce(origin, direction, seed, distance, facing);
-    PathVertex fresh;
-    const bool sky = all(facing == 0);
-    fresh.position = sky ? direction : origin + direction * distance;
-    fresh.normal = facing;
-    // Clamp the path as the regular estimate clamps each sample, so a rare
-    // spark cannot persist for the whole confidence of a reservoir.
-    fresh.radiance = sky ? min(gain, 4) : min(gain, 4) * exp(Air.y * distance);
-    const float density = saturate(dot(normal, direction)) / 3.14159265;
-    float3 way;
-    float span;
-    PathVertex chosen = fresh;
-    float chosenTarget = brightness(bounceIntegrand(fresh, origin, normal, way, span));
-    float total = density > 0 ? chosenTarget / density : 0;
-    float confidence = 1;
-
-    // Temporal resampling with the reservoir of the reprojected receiver.
-    // It samples this receiver's surface within a cell, so its Jacobian
-    // differs from one only by the sampling jitter. A weight carried across
-    // frames would compound that difference. Only this reservoir is stored:
-    // spatial winners would carry a neighbour's Jacobian into later frames.
+    float3 way, receiver, surface;
+    float span, weight, count;
     float2 lattice;
     int2 q;
-    float3 receiver, surface;
     PathVertex vertex;
-    float weight, count;
     const bool history = !s_BounceStale && previousLattice(position, lattice);
-    bool reused = false;
+    // The reservoir of the reprojected receiver. It samples this receiver's
+    // surface within a cell, so its Jacobian differs from one only by the
+    // sampling jitter. A weight carried across frames would compound that
+    // difference. Only this reservoir is stored: spatial winners would carry
+    // a neighbour's Jacobian into later frames.
+    float past = 0, trusted = 0;
     if (history && reusableCell(lattice, 0, seed, position, normal, depth, q, receiver, surface) && loadBounce(q, vertex, weight, count) &&
         reconnection(vertex, origin, origin) > 0)
     {
-        const float target = brightness(bounceIntegrand(vertex, origin, normal, way, span));
-        const float m = min(count, s_BounceConfidence);
-        const float mass = target * weight * m;
-        confidence += m;
-        total += mass;
-        if (mass > 0 && uniformDraw(seed ^ 0xc2b2ae35u) * total < mass)
+        past = brightness(bounceIntegrand(vertex, origin, normal, way, span));
+        trusted = min(count, s_BounceConfidence);
+    }
+    PathVertex chosen = vertex;
+    float chosenTarget = past;
+    float total = trusted > 0 ? past * weight * trusted : 0;
+    float confidence = trusted;
+    bool reused = true;
+    distance = s_Horizon;
+    // A receiver whose reservoir still lights it takes a fresh path every other
+    // frame. Whole workgroups alternate, so that no lane waits for another's rays.
+    const bool resting = total > 0 && trusted >= s_RestConfidence && (((cell.x >> 3) + (cell.y >> 3) + Trace.w) & 1) != 0;
+    if (!resting)
+    {
+        const float3 direction = cosineDirection(normal, diffuseSample(cell, Trace.w));
+        float3 facing;
+        const float3 gain = bounce(origin, direction, seed, distance, facing);
+        PathVertex fresh;
+        const bool sky = all(facing == 0);
+        fresh.position = sky ? direction : origin + direction * distance;
+        fresh.normal = facing;
+        // Clamp the path as the regular estimate clamps each sample, so a rare
+        // spark cannot persist for the whole confidence of a reservoir.
+        fresh.radiance = sky ? min(gain, 4) : min(gain, 4) * exp(Air.y * distance);
+        const float density = saturate(dot(normal, direction)) / 3.14159265;
+        const float target = brightness(bounceIntegrand(fresh, origin, normal, way, span));
+        const float mass = total;
+        total += density > 0 ? target / density : 0;
+        confidence += 1;
+        if (!(mass > 0 && uniformDraw(seed ^ 0xc2b2ae35u) * total < mass))
         {
-            chosen = vertex;
+            chosen = fresh;
             chosenTarget = target;
-            reused = true;
+            reused = false;
         }
     }
     // A reused vertex hidden from this receiver contributes nothing this

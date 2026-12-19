@@ -502,7 +502,7 @@ Before 0.26.51 every change counted as a new light and cut the history to two fr
 
 ### ReSTIR GI
 
-**Ray Tracing → Global Illumination → Settings → ReSTIR GI** keeps each receiver's bounce path, the hit point, its normal and radiance, in two 16-byte records per generation, and reuses it the next frame and at neighbours. The fresh bounce ray is traced as before. Its path merges with the projected receiver's stored path, weighted by its confidence, up to 20 frames. Only this temporal result is stored. Spatial winners are not stored: their reconnection Jacobian drifted upward over frames and caused white blowouts. Three previous-frame receivers within 10 lighting cells are then merged into the shaded result when they lie on the receiver's plane with a matching normal. The neighbour Jacobian is limited to the range ½ to 2, and paths shorter than 10 cm in either segment are discarded. Both limits removed sparkles on eaves and trunks. The reused path costs one extra visibility ray from the receiver to the stored hit, or toward the sky within the bounce reach for downward rays. An occluded path is shaded black, never replaced by a visible one, since replacement brightened the image by 29% to 72%.
+**Ray Tracing → Global Illumination → Settings → ReSTIR GI** keeps each receiver's bounce path, the hit point, its normal and radiance, in two 16-byte records per generation, and reuses it the next frame and at neighbours. A fresh bounce ray is traced as before, in every other frame once the stored path is trusted (0.27.8, below). Its path merges with the projected receiver's stored path, weighted by its confidence, up to 20 frames. Only this temporal result is stored. Spatial winners are not stored: their reconnection Jacobian drifted upward over frames and caused white blowouts. Three previous-frame receivers within 10 lighting cells are then merged into the shaded result when they lie on the receiver's plane with a matching normal. The neighbour Jacobian is limited to the range ½ to 2, and paths shorter than 10 cm in either segment are discarded. Both limits removed sparkles on eaves and trunks. The reused path costs one extra visibility ray from the receiver to the stored hit, or toward the sky within the bounce reach for downward rays. An occluded path is shaded black, never replaced by a visible one, since replacement brightened the image by 29% to 72%.
 
 The stored weight is not reduced when the path is occluded. Storing zero weight biased foliage strongly toward darkness, because random per-frame visibility, under wind, repeatedly empties the reservoirs. The remaining bias is local. In Treneska Unit 1, the GI view of the foliage was 11% darker at one view and 3% brighter at another. In the final image, the difference was 1.2% and 0.2%. Motion jitter in the GI view dropped by 2%, and the snow is visibly smoother.
 
@@ -551,6 +551,20 @@ The figures are for one full turn on the spot in each area on an RX 7600, with F
 | Treneska Border Crossing unit 5 | 1.99 ms | 2.00 ms | +0.7% | 8.55 ms | 8.57 ms | +0.1% |
 
 Treneska's forest has no lamps in reach, so nothing changes there.
+
+0.27.8 goes on from there:
+
+* With ReSTIR GI, a cell whose stored path still lights it and has the confidence of at least four fresh paths traces a new one every other frame. In between it reuses its own and its neighbours' paths, whose visibility it still traces. An uncovered cell, one whose path went dark and one whose light changed trace a fresh path at once. Whole workgroups of 8×8 cells alternate. Alternating single cells saved half as much in Treneska's forest and nothing in the other three areas, since the lanes that rest wait for those that trace.
+* A cell of the air takes four sun rays and two sky rays at Ultra, from eight and three. High takes three and two, from six and two, Medium two and one, from four and two. Low keeps its sky ray and takes one sun ray, from two. The rays stay spread over the path, and the air's history and filter integrate them.
+
+Same setup, two runs of each build:
+
+| Area | Lighting, 0.27.7 | Lighting, 0.27.8 | Change | Air, 0.27.7 | Air, 0.27.8 | Change | Frame, 0.27.7 | Frame, 0.27.8 | Change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Treneska Border Crossing unit 5 | 1.98 ms | 1.88 ms | −5.3% | 0.90 ms | 0.59 ms | −35.0% | 8.55 ms | 7.96 ms | −6.9% |
+| Spetriniv Gulag unit 4 | 2.12 ms | 1.95 ms | −8.3% | 0.44 ms | 0.37 ms | −16.8% | 7.05 ms | 6.71 ms | −4.8% |
+| Vratska Dockyard unit 2 | 1.78 ms | 1.60 ms | −9.7% | 0.30 ms | 0.25 ms | −18.7% | 6.30 ms | 6.03 ms | −4.3% |
+| Tivliz Asylum unit 5 | 1.30 ms | 1.15 ms | −11.8% | 0.23 ms | 0.17 ms | −25.4% | 6.15 ms | 5.95 ms | −3.3% |
 
 ### Regression routes
 

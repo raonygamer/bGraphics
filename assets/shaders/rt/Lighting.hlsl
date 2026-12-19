@@ -267,8 +267,8 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     const float2 jitter = randomPair(cell, uint(age));
     const float shift = frac((rank + jitter.x) / 256 + age * .61803399);
     // Sky and sun samples share one traversal.
-    const uint samples = any(Ambient.rgb > 0) && loss > 0 ? 1 + ((1 + Trace.z) >> 1) : 0;
-    const uint count = Tint.w > 0 && loss > 0 ? 2 + 2 * Trace.z : 0;
+    const uint samples = any(Ambient.rgb > 0) && loss > 0 ? 1 + (Trace.z >> 1) : 0;
+    const uint count = Tint.w > 0 && loss > 0 ? 1 + Trace.z : 0;
     const float2 rotation = frac((rank * float2(21, 29) + float2(jitter.y, jitter.x)) / 256 +
                                 age * float2(.41421356, .73205081));
     float exposure = 0;
