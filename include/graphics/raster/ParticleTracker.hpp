@@ -38,12 +38,12 @@ namespace graphics::raster
         /// History retained for a single moving emitter.
         struct Track
         {
-            Emitter Light;         ///< Filtered position and intensity.
-            float Missing;         ///< Unseen duration in seconds.
-            unsigned Observations; ///< Frames contributing to this history.
-            bool Matched;          ///< Claimed by one observation this frame.
-            float Peak = 0;        ///< Energy retained from a bright, expanding burst.
-            float Rise = 0;        ///< Seconds since the onset of the burst.
+            Emitter Light;              ///< Filtered position and intensity.
+            float Missing;              ///< Unseen duration in seconds.
+            unsigned Observations;      ///< Frames contributing to this history.
+            bool Matched;               ///< Claimed by one observation this frame.
+            float Peak = 0;             ///< Energy retained from a bright, expanding burst.
+            float Rise = 0;             ///< Seconds since the onset of the burst.
             std::uint32_t Identity = 0; ///< Key of the light it follows, unique among recent tracks.
 
             /// @param seconds Time elapsed between observations.

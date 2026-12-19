@@ -91,7 +91,7 @@ namespace graphics::raster
         bool ReplaceMaps = false;      ///< Use traced radiance in place of environment textures.
         /// The ray pass reflects off the replaced water, which draws only the light the water returns from below.
         bool TraceWater = false;
-        bool TraceLights = false;      ///< Particle and title lights feed the ray queries.
+        bool TraceLights = false; ///< Particle and title lights feed the ray queries.
 
         /// @return Whether either lighting path needs the scene emitters.
         bool CollectLights() const noexcept

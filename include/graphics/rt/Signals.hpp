@@ -12,7 +12,7 @@ namespace graphics::rt
     /// Register b1 of the ambient occlusion and denoising shaders.
     struct Effect
     {
-        using UInt4 = std::array<std::uint32_t, 4>;      ///< Four HLSL unsigned integers.
+        using UInt4 = std::array<std::uint32_t, 4>; ///< Four HLSL unsigned integers.
         scene::Camera::Matrix PreviousWorldToView;  ///< Last frame's eye space.
         scene::Camera::Vector PreviousProjectionXY; ///< Last projection.
         UInt4 Size;                                 ///< Signal size, pixel spacing and depth samples.

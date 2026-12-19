@@ -12,15 +12,15 @@ namespace graphics::scene
 {
     namespace
     {
-        constexpr float LampRange = 10.f; ///< Throw of a compact lamp in metres.
-        constexpr float MaxRange = 24.f;  ///< Widest influence of any fixture in metres.
-        constexpr float Throw = 1.5f;     ///< Range of a hanging lamp per metre of its drop.
-        constexpr float Shade = 1.f;      ///< Depth of a lamp's own fitting, skipped by its drop probe.
-        constexpr float Ceiling = 3.5f;   ///< Mounting height of a room lamp above the floor in metres.
+        constexpr float LampRange = 10.f;           ///< Throw of a compact lamp in metres.
+        constexpr float MaxRange = 24.f;            ///< Widest influence of any fixture in metres.
+        constexpr float Throw = 1.5f;               ///< Range of a hanging lamp per metre of its drop.
+        constexpr float Shade = 1.f;                ///< Depth of a lamp's own fitting, skipped by its drop probe.
+        constexpr float Ceiling = 3.5f;             ///< Mounting height of a room lamp above the floor in metres.
         constexpr float Deepest = MaxRange / Throw; ///< Longest drop that still sets a lamp's range.
-        constexpr unsigned Spokes = 7;    ///< Rays across a lamp's throw: its axis and a ring around it.
-        constexpr float Spread = .61f;    ///< Angle of the ring from the axis in radians, about 35 degrees.
-        using Point = Fixture::Point;     ///< Three world components.
+        constexpr unsigned Spokes = 7;              ///< Rays across a lamp's throw: its axis and a ring around it.
+        constexpr float Spread = .61f;              ///< Angle of the ring from the axis in radians, about 35 degrees.
+        using Point = Fixture::Point;               ///< Three world components.
 
         /// @param p First point.
         /// @param q Second point.
@@ -490,6 +490,7 @@ namespace graphics::scene
             Point High;          ///< Largest corner of the probed segment.
             float Hit = Deepest; ///< Nearest hit along the ray.
         };
+
         std::vector<Fixture*> lamps;
         std::vector<Ray> rays;
         for (auto& light : lights)
