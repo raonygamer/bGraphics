@@ -35,5 +35,17 @@
     "fire": 90,
     "path": [[0, 0, 0, 0, 0], [0.6, 0, 0, 0, 0]],
     "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "vratska-lamps",
+    "scenario": { "level": 6, "unit": 2, "position": [67.3882, 3.6159, 31.7263], "heading": 3.05932, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[-0.3, 0, 0, 0, 0], [0.3, 0, 0, 0.8, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "spetriniv-lamps",
+    "scenario": { "level": 8, "unit": 4, "position": [30.5272, -24.593, -138.9822], "heading": -2.37759, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[-0.3, 0, 0, 0, 0], [0.3, 0, 0, 0.8, 0]],
+    "steps": 60, "hold": 48, "average": 16
   }
 ]

@@ -51,13 +51,16 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
         lamp = sampledLights(hit, normal, seed, axis, limit) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
     const float cosine = saturate(dot(normal, Sun.xyz));
     const float3 sun = Tint.w > 0 ? Tint.rgb * (cosine * Tint.w) : 0;
-    // The lamp and the sun share one traversal.
+    // One ray tests the lamp or the sun, drawn by unshadowed brightness. The
+    // weight of the draw never lifts the result above the sum of both.
     float3 incident = Ambient.rgb;
-    [loop]
-    for (uint k = 0; k < 2; ++k)
+    const float lampPower = brightness(lamp), sunPower = brightness(sun);
+    const float power = lampPower + sunPower;
+    if (power > 0)
     {
-        const float3 light = k ? sun : lamp;
-        if (any(light > 0) && visible(hit, k ? Sun.xyz : axis, k ? s_Horizon : max(.003, limit)))
+        const bool solar = (hash(seed ^ 0x3c6ef372u) >> 8) * (1. / 16777216) * power < sunPower;
+        const float3 light = (solar ? sun : lamp) * (power / max(1e-6, solar ? sunPower : lampPower));
+        if (visible(hit, solar ? Sun.xyz : axis, solar ? s_Horizon : max(.003, limit)))
             incident += light;
     }
     return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);

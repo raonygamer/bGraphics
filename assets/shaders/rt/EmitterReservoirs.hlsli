@@ -44,13 +44,11 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
         }
     }
     // A single emitter in reach would be drawn anyway, and reuse would only
-    // add noise: it is shaded exactly, and the fresh reservoir is stored for
-    // neighbours to reuse. Two would cost twice the queries, and paired
-    // fixtures cover many receivers. Both estimates share one evaluation.
-    const bool exact = count <= 1;
+    // add noise: the fresh reservoir is shaded, and stored for neighbours.
+    const bool alone = count <= 1;
     float confidence = 1;
     float2 lattice;
-    if (!exact && previousLattice(position, lattice))
+    if (!alone && previousLattice(position, lattice))
     {
         for (uint k = 0; k <= s_EmitterNeighbours; ++k)
         {
@@ -94,17 +92,16 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const float weight = total / (confidence * chosenTarget);
     cursor = chosen;
     nextEmitter(cursor, chosen + 1, origin, origin, source);
-    // A resampled winner joins the filtered diffuse history, which integrates
-    // its aperture over frames as it does the choice of emitter. One opposite
+    // The winner joins the filtered diffuse history, which integrates its
+    // aperture over frames as it does the choice of emitter. One opposite
     // pair, at a point moving on a low-discrepancy sequence per receiver,
-    // replaces the fixed pattern that an exact estimate needs.
+    // replaces the fixed pattern that the direct image needs.
     const uint base = hash(cell.x + cell.y * Grid.x);
     const float2 u = frac(float2(base >> 8, hash(base) >> 8) * (1. / 16777216) + float(Trace.w & 4095u) * float2(.75487767, .56984029));
     s_Aperture = sqrt(u.x) * float2(cos(6.2831853 * u.y), sin(6.2831853 * u.y));
-    s_MovingAperture = !exact;
+    s_MovingAperture = true;
     const uint pairs = s_PenumbraPairs;
-    if (!exact)
-        s_PenumbraPairs = 1;
+    s_PenumbraPairs = 1;
     const float3 light = fixture(origin, normal, source);
     s_PenumbraPairs = pairs;
     s_MovingAperture = false;

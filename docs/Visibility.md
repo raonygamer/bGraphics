@@ -477,7 +477,7 @@ The queue intervals overlapped in 171 of 172 sampled frames during the sweep. Ov
 
 **Ray Tracing → Shadows → ReSTIR DI** has two forms. With Cached tracing it samples groups of at least three dim fixed lights during camera movement. Strong lights, explosions and fires keep individual shadow queries. The shader weights candidates by their unoccluded contribution and merges the fresh draw with up to two draws from the previous frame, one at the projected receiver and one at a neighbour. It checks the contributor set, depth and normal, evaluates the weights at the new point and traces the selected shadow against current geometry. After movement stops, the next frame resolves sampled receivers exactly before caching them. The two 16-byte records per receiver cost 15.8 MiB at 960×540. On the RX 7600, moving through two Vratska Dockyard views at native 1080p Ultra, median RT time went from 7.60 to 7.81 ms and from 6.64 to 6.89 ms. The extra light selection and history traffic outweighed the saved rays there.
 
-With Full or Level tracing and GI on, the option replaces the local light loop with one shadowed light per receiver. Every placed lamp enters a fresh weighted draw by its unoccluded brightness. Live sources keep exact queries in the direct image, since they change faster than history can follow: a flame with its pairs over the plume, and explosions, muzzle flashes, sparks and the game's own lights with one ray to the centre. A receiver reached by only one lamp also keeps exact queries. The fresh draw merges with the record of the projected receiver and of one previous-frame neighbour on the same plane. A reused record counts only while its emitter still reaches the receiver. The chosen light's shadow ray is traced against current geometry, and a shadowed choice is stored with zero weight so that the next frame does not keep drawing it. The result goes through the diffuse history and its filter with the bounce light, so the option requires GI filtering. Each receiver keeps one 16-byte record in each of two generations: 15.8 MiB at 960×540.
+With Full or Level tracing and GI on, the option replaces the local light loop with one shadowed light per receiver. Every placed lamp enters a fresh weighted draw by its unoccluded brightness. Live sources keep exact queries in the direct image, since they change faster than history can follow: a flame with its pairs over the plume, and explosions, muzzle flashes, sparks and the game's own lights with one ray to the centre. A receiver reached by only one lamp skips the reuse, since the draw has no other outcome. Since 0.27.7 it takes one pair of rays at a moving point of the lamp, as every resampled receiver does. It took the preset's full set before, eight rays at Ultra. The fresh draw merges with the record of the projected receiver and of one previous-frame neighbour on the same plane. A reused record counts only while its emitter still reaches the receiver. The chosen light's shadow ray is traced against current geometry, and a shadowed choice is stored with zero weight so that the next frame does not keep drawing it. The result goes through the diffuse history and its filter with the bounce light, so the option requires GI filtering. Each receiver keeps one 16-byte record in each of two generations: 15.8 MiB at 960×540.
 
 Tivliz Unit 5, RX 7600, native 1080p Ultra, Full tracing, median span of the traced passes:
 
@@ -533,6 +533,24 @@ With both options, one lighting stage resamples bounce paths and lights:
 | P7 still | 18.09 ms | 17.26 ms | −4.6% |
 
 Both options default to off. Without storage-buffer capacity, the ordinary paths remain active. GI reservoirs take 31.6 MiB at 960×540, and with ReSTIR DI 47.5 MiB.
+
+### Rays for each lighting cell
+
+With both options a cell's dearest parts are the light at the bounce's hit and the ray toward the drawn lamp. 0.27.7 takes fewer rays for each:
+
+* A bounce's hit traced one ray to the lamp it drew and another to the sun. Now one ray goes to either, drawn by unshadowed brightness and weighted by the reciprocal of its probability. The weighted light is never brighter than the two together, so the draw adds no sparks.
+* A cell in reach of a single lamp took the preset's full penumbra pattern, eight rays at Ultra. Now it takes one opposite pair at a point that moves over the lamp every frame, as every other cell does, and the diffuse history integrates the penumbra.
+
+The figures are for one full turn on the spot in each area on an RX 7600, with FSR 3 Quality at 1920×1080, Ultra, Full tracing and every effect. 0.27.6 ran before and after, and its two frame times lie within 0.9%.
+
+| Area | Pass, 0.27.6 | Pass, 0.27.7 | Change | Frame, 0.27.6 | Frame, 0.27.7 | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Vratska Dockyard unit 2 | 2.22 ms | 1.77 ms | −20.3% | 6.78 ms | 6.29 ms | −7.2% |
+| Spetriniv Gulag unit 4 | 2.38 ms | 2.12 ms | −11.2% | 7.30 ms | 7.04 ms | −3.5% |
+| Tivliz Asylum unit 5 | 1.38 ms | 1.30 ms | −5.6% | 6.24 ms | 6.17 ms | −1.2% |
+| Treneska Border Crossing unit 5 | 1.99 ms | 2.00 ms | +0.7% | 8.55 ms | 8.57 ms | +0.1% |
+
+Treneska's forest has no lamps in reach, so nothing changes there.
 
 ### Regression routes
 
