@@ -33,6 +33,7 @@ EYES = 1.45   # Metres from a standing player's feet to the eyes.
 LEAD = 900    # World ticks, of 1/60 s, from a stage's beginning to the first picture.
 AIM = 60      # Last ticks of the lead, during which the recorder holds the camera.
 SETTLE = 120  # Frames for filters and upscaler at the first view.
+BLACK = 16    # Brightness, of 255, no pixel reaches while a stage has yet to fade in. Dark views pass 100.
 
 
 def package(build):
@@ -155,6 +156,14 @@ def keys(scenario, path):
             for right, up, forward, turn, tilt in path]
 
 
+def black(file, size):
+    """Return whether a recording begins or ends without a picture, which would compare as perfect."""
+    with file.open("rb") as pictures:
+        first = pictures.read(size)
+        pictures.seek(-size, os.SEEK_END)
+        return min(max(first), max(pictures.read(size))) < BLACK
+
+
 def inside(profile, output, scenes):
     """Record every scene in one game. Runs on the private display."""
     game = Game(profile)
@@ -170,6 +179,8 @@ def inside(profile, output, scenes):
                 motion = game.record("motion", scene["scenario"], track | {"settle": 0 if scene.get("fire") else SETTLE})
                 settled = game.record("settled", scene["scenario"], track | {"settle": SETTLE, "hold": scene["hold"], "average": scene["average"]})
                 for part in ("motion", "settled"):
+                    if black(recordings / f"{part}.rgb", settled["width"] * settled["height"] * 3):
+                        raise RuntimeError(f"{part}: black pictures, the stage needs a longer lead")
                     shutil.move(recordings / f"{part}.rgb", output / f"{name}.{part}.rgb")
                 results[name] = {"width": settled["width"], "height": settled["height"], "frames": settled["expected"], "arrivals": [motion["arrival"], settled["arrival"]]}
                 print(f"{name}: recorded", flush=True)
