@@ -7,7 +7,7 @@ cmake --build out/build/linux-release --target bGraphics bGraphicsRecorder
 tools/regression/run.py 0.26.52 out/build/linux-release/mods/bgraphics
 ```
 
-The first build is the baseline, the last one known to be good. It may be a version installed in `bRunner/run/mods` or the folder of a built package. The others are judged against it. `--scenes tivliz-fire,naszran-turn` limits the run to some scenes.
+The first build is the baseline, the last one known to be good. It may be a version installed in `bRunner/run/mods` or the folder of a built package. The others are judged against it. `--scenes vratska-fire,naszran-turn` limits the run to some scenes.
 
 The test needs a disc image in `bRunner/run/game.iso`, gamescope, FFmpeg, PyTorch, [FLIP](https://github.com/NVlabs/flip) and [CGVQM](https://github.com/IntelLabs/cgvqm) in `/opt/cgvqm` or `CGVQM_PATH`. It runs on a headless display of its own with a private copy of the saves, and it refuses to start while any game runs.
 

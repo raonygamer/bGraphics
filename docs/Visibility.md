@@ -33,10 +33,10 @@ The table compares median frame times on an RX 7600 under Linux, with FSR 3 Qual
 | | 0.27.3 | 0.27.4 | Change |
 |---|---:|---:|---:|
 | Naszran Town, walking | 9.42 ms | 8.78 ms | −6.8% |
-| Tivliz Foundry unit 6, still | 7.24 ms | 6.82 ms | −5.8% |
-| Tivliz Foundry unit 6, firing | 8.13 ms | 7.64 ms | −6.0% |
+| Vratska Dockyard unit 6, still | 7.24 ms | 6.82 ms | −5.8% |
+| Vratska Dockyard unit 6, firing | 8.13 ms | 7.64 ms | −6.0% |
 
-Many of BLACK's textures hold 8-bit indices into a palette. Until 0.27.4 the ray scene did not read the palette. Cutouts with such a picture let every ray through, among them Naszran's hills and the dock buildings on Tivliz's horizon, and surfaces with one reflected the same mid grey. Both now take the picture's own opacity and colour.
+Many of BLACK's textures hold 8-bit indices into a palette. Until 0.27.4 the ray scene did not read the palette. Cutouts with such a picture let every ray through, among them Naszran's hills and the dock buildings on Vratska's horizon, and surfaces with one reflected the same mid grey. Both now take the picture's own opacity and colour.
 
 Naszran's trees draw one 256x256 picture of leaves on about 900 cards in the first unit alone. 68% of it is empty, so a ray through a crown stopped at card after card to read the mask. `assets/meshes/TreeHero.bin`, named after the game's `tree_hero1` and `tree_hero2` textures that share the mask, holds that picture as 487 triangles, which the hardware hits without a shader. When a unit loads, the mesh is cut to each shape the cards have, laid on every card and added to the solid triangles. Where a card fades out below the alpha reference, its triangles are left out. Only rays see the mesh. The game still draws its cards.
 
@@ -260,7 +260,7 @@ In mixed lighting the direct image keeps the sun visibility separately from the 
 
 On Ultra outside Cached tracing, the sun is traced at every render pixel instead of on the lattice, whose cells then trace local lights alone. A shadow edge on the lattice stepped in two-pixel cells, which the upscaler enlarged to three output pixels. In 0.26.47, with zero softness, one R16F image held the obscured fraction of the sun for the composite, and the upscaler integrated the jittered edge of a point sun. With MSAA, a sample across a silhouette from the first sample takes the neighbouring pixel on its own surface.
 
-The table gives medians at the benchmark view in Tivliz Asylum unit 6 on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect, against 0.26.46 in the same session. 0.26.47's pixel rays cost 0.31 ms at zero softness and 0.86 ms with a 0.12 ms penumbra pass at full softness. The lattice pass saved 0.08 and 0.28 ms.
+The table gives medians at the benchmark view in Vratska Dockyard unit 6 on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect, against 0.26.46 in the same session. 0.26.47's pixel rays cost 0.31 ms at zero softness and 0.86 ms with a 0.12 ms penumbra pass at full softness. The lattice pass saved 0.08 and 0.28 ms.
 
 | Frame time | 0.26.46 | 0.26.47 | Change |
 |---|---|---|---|
@@ -312,7 +312,7 @@ A hit on a surface that is also on screen takes its local light from the lightin
 
 Since 0.26.50 a hit that traces its own light draws one lamp in proportion to its unshadowed irradiance, as a diffuse bounce does, and traces one ray to it, weighted by the reciprocal of the selection probability. It traced a ray to every lamp in range before. The lamp's ray and the sun's share one traversal. The draw keeps the bounce's cut-off, which drops a lamp whose falloff and cosine fall below 0.001 whatever its colour, so reflected light from bright, distant lamps reads darker: on the lamp-lit reflections of the Tivliz benchmark view the mean level fell from 46.4 to 41.8. The direct light's cut-off, scaled by the lamp's brightest channel, restored it, but in the shared draw it also raised that view's indirect light by 55%, and rays to distant lamps took back a third of the saving, so the bounce's cut-off stays. Frame-to-frame change on those reflections fell from 0.84 to 0.63 levels, and in the final image it stayed at 0.29.
 
-| Tivliz Asylum unit 6, against 0.26.49 | 0.26.49 | 0.26.50 | Change |
+| Vratska Dockyard unit 6, against 0.26.49 | 0.26.49 | 0.26.50 | Change |
 |---|---|---|---|
 | Frame, still | 9.36 ms | 8.77 ms | −6.3% |
 | Frame, reloading | 10.78 ms | 9.93 ms | −7.9% |

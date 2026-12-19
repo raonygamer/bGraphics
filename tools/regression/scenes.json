@@ -25,12 +25,12 @@
   },
   {
     "name": "tivliz-turn",
-    "scenario": { "level": 6, "unit": 6, "position": [182.6507, 2.0, -26.388], "heading": -2.32565, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "scenario": { "level": 4, "unit": 5, "position": [-320.0751, 10.2027, -12.2102], "heading": -1.56621, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[0, 0, 0, 0, 0], [0, 0, 0, 0.35, 0]],
     "steps": 60, "hold": 48, "average": 16
   },
   {
-    "name": "tivliz-fire",
+    "name": "vratska-fire",
     "scenario": { "level": 6, "unit": 6, "position": [182.6507, 2.0, -26.388], "heading": -2.32565, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "fire": 90,
     "path": [[0, 0, 0, 0, 0], [0.6, 0, 0, 0, 0]],
