@@ -288,7 +288,7 @@ The first table compares the rods view in Veblensk City Streets unit 1 at full s
 | Still, full softness | 9.49 ms | 9.43 ms | −0.6% |
 | Reloading, full softness | 10.86 ms | 10.92 ms | +0.6% |
 
-Since 0.27.3 a surface turned away from the sun traces no ray to it: such a ray could only meet the surface it starts from. This needs a normal that is known for certain. Cards, which let light through their gaps, and receivers without a trusted normal still trace. Occlusion at every pixel takes the receivers the sun's trace has found this frame, so a normal that only a ray recovers costs one ray instead of two. The filters both signals share skip work that cannot change a value. A tile of the first wavelet step whose 144 inputs are equal and carry no variance returns them without reading its guides, and the history takes its sharp kernel only where its four nearest texels differ.
+Since 0.27.3 a surface turned away from the sun traces no ray to it: such a ray could only meet the surface it starts from. This needs a normal that is known for certain. Cards, which let light through their gaps, and receivers without a trusted normal still trace. Occlusion at every pixel takes the receivers the sun's trace has found this frame, so a normal that only a ray recovers costs one ray instead of two. The filters both signals share skip work that cannot change a value. A tile of the first wavelet step whose inputs are all equal and carry no variance returns them without reading its guides, and the history takes its sharp kernel only where its four nearest texels differ.
 
 The table compares medians on a walk through Naszran Town on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect. Both versions ran twice in alternation, and each version's two frame times lie within 0.03 ms. Each figure is a median of its own, so the passes do not add up to the total.
 
@@ -310,7 +310,7 @@ With single-sample native rendering, Cached tracing can reproject the previous h
 
 A hit on a surface that is also on screen takes its local light from the lighting cells of the same frame. Those cells hold the exact direct light of the visible receivers, traced before the reflection pass. The hit is projected to the screen and reads the 3×3 cells around it with the kernel the composite uses. Only cells on the plane of the hit count, with normals within about 26 degrees. Below 0.375 of the kernel's support the hit traces its own light, as does any hit off screen or behind other geometry. Ambient light and the sun ray are unchanged. The cells need Shadows, Global Illumination and its filter. With resampled lights the hits always trace their own light, because resampled light is noisy at each receiver.
 
-Since 0.26.50 a hit that traces its own light draws one lamp in proportion to its unshadowed irradiance, as a diffuse bounce does, and traces one ray to it, weighted by the reciprocal of the selection probability. It traced a ray to every lamp in range before. The lamp's ray and the sun's share one traversal. The draw keeps the bounce's cut-off, which drops a lamp whose falloff and cosine fall below 0.001 whatever its colour, so reflected light from bright, distant lamps reads darker: on the lamp-lit reflections of the Tivliz benchmark view the mean level fell from 46.4 to 41.8. The direct light's cut-off, scaled by the lamp's brightest channel, restored it, but in the shared draw it also raised that view's indirect light by 55%, and rays to distant lamps took back a third of the saving, so the bounce's cut-off stays. Frame-to-frame change on those reflections fell from 0.84 to 0.63 levels, and in the final image it stayed at 0.29.
+Since 0.26.50 a hit that traces its own light draws one lamp in proportion to its unshadowed irradiance, as a diffuse bounce does, and traces one ray to it, weighted by the reciprocal of the selection probability. It traced a ray to every lamp in range before. The lamp's ray and the sun's share one traversal. The draw keeps the bounce's cut-off, which drops a lamp whose falloff and cosine fall below 0.001 whatever its colour, so reflected light from bright, distant lamps reads darker: on the lamp-lit reflections of the Vratska benchmark view the mean level fell from 46.4 to 41.8. The direct light's cut-off, scaled by the lamp's brightest channel, restored it, but in the shared draw it also raised that view's indirect light by 55%, and rays to distant lamps took back a third of the saving, so the bounce's cut-off stays. Frame-to-frame change on those reflections fell from 0.84 to 0.63 levels, and in the final image it stayed at 0.29.
 
 | Vratska Dockyard unit 6, against 0.26.49 | 0.26.49 | 0.26.50 | Change |
 |---|---|---|---|
@@ -329,11 +329,24 @@ The fixture hierarchy bounds a shaft along its axis and across its widest end. D
 
 ### Variance and wavelet filtering
 
-For a perspective projection, each pixel increment adds a constant vector to the view ray. SVGF projects the receiver normal onto those two increments and the centre ray once. A tap then needs its integer displacement and depth difference. This also avoids subtracting large world coordinates on distant terrain. The first pass classifies each tile on the GPU. Empty or fully converged tiles copy the signal without fetching a halo. Active tiles stage a 12 by 12 region in workgroup memory for each 8 by 8 output tile. The wider passes sample directly because their halos would cost more to load. The kernel size, variance threshold and iteration counts are unchanged.
+For a perspective projection, each pixel increment adds a constant vector to the view ray. SVGF projects the receiver normal onto those two increments and the centre ray once. A tap then needs its integer displacement and depth difference. This also avoids subtracting large world coordinates on distant terrain. The first pass classifies each tile on the GPU. Empty or fully converged tiles copy the signal without fetching a halo. Active tiles stage a 10 by 10 region in workgroup memory for each 8 by 8 output tile. The wider passes sample directly because their halos would cost more to load.
 
 In the moving Treneska forest, tunnel and hillside sweeps the AO filter interval changed from 4.17, 2.57 and 2.70 ms to 3.04, 2.13 and 2.21 ms respectively. At rest the already converged tunnel still took about 1.49 ms.
 
-The AO wavelet passes wider than one pixel read a checkerboard of their 5 by 5 kernel by default (SPARSE AO FILTER): 12 of the 25 taps, each weighted twice. Widths 2 and 8 take the even squares and widths 4 and 16 the odd ones, so the pattern alternates through the four passes and two consecutive passes together cover the full kernel. The one-pixel local pass keeps all its taps.
+The AO wavelet passes wider than one pixel read a checkerboard of their 5 by 5 kernel by default (SPARSE AO FILTER): 12 of the 25 taps, each weighted twice. Widths 2 and 8 take the even squares and widths 4 and 16 the odd ones, so the pattern alternates through the four passes and two consecutive passes together cover the full kernel. The one-pixel local pass takes every texel of a 3 by 3 kernel. It has to blend both parities of either axis, because every wider pass reads at even distances only, and the wider passes cover the rest of the reach its 5 by 5 kernel had.
+
+A wide pass ends at a texel whose remaining noise is below half an 8-bit step. The cached modes ask for four frames of history before they trust that, and full tracing asks for 16. Right after a surface comes into view, a whole neighbourhood can miss a rare hit, and would otherwise be taken for fully open.
+
+Both came with 0.27.5. The table compares medians on the walk through Naszran Town described above. Each version ran twice, and its two frame times lie within 0.05 ms.
+
+| Naszran Town, walking | 0.27.4 | 0.27.5 | Change |
+|---|---:|---:|---:|
+| Occlusion's one-pixel pass | 0.21 ms | 0.10 ms | −55.6% |
+| Occlusion's wider passes | 0.39 ms | 0.33 ms | −16.6% |
+| Sun's wavelet passes | 0.20 ms | 0.14 ms | −26.3% |
+| Frame time | 8.78 ms | 8.56 ms | −2.5% |
+
+The next table is the sparse filter's own, from before that change.
 
 | Tivliz U5, native, FULL, Ultra | Off (ms) | On (ms) | Change |
 | --- | ---: | ---: | ---: |
