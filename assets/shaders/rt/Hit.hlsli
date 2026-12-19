@@ -375,18 +375,21 @@ float3 local(float3 origin, float3 normal, Emitter source)
     return fixture(origin, normal, source);
 }
 
+// Light of a tube pair or lamp with nothing in its way.
+float3 unshadowed(float3 origin, float3 normal, Emitter source)
+{
+    if (source.tubes.w > 0)
+        return tubeIrradiance(origin, normal, source, false);
+    float3 direction;
+    float distance;
+    const float weight = falloff(origin, source, direction, distance);
+    return source.colour.rgb * (weight * saturate(dot(normal, direction)));
+}
+
 // Unshadowed brightness of one emitter at a receiver, for resampling.
 float importance(float3 origin, float3 normal, Emitter source)
 {
-    float3 light;
-    if (source.tubes.w > 0)
-        light = tubeIrradiance(origin, normal, source, false);
-    else
-    {
-        float3 direction;
-        float distance;
-        light = source.colour.rgb * (falloff(origin, source, direction, distance) * saturate(dot(normal, direction)));
-    }
+    const float3 light = unshadowed(origin, normal, source);
     const float power = max(light.r, max(light.g, light.b));
     return power < .001 ? 0 : power;
 }

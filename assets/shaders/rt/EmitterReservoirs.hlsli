@@ -16,16 +16,55 @@
 // visibility learned elsewhere, which one neighbour carries at a third of the cost.
 static const uint s_EmitterNeighbours = 1;
 
+static bool s_EmitterRests = false; // the receiver's history has settled, so it may repeat its last estimate
+
 // A record holds the lamp's place in the level's light tree, which stays
 // put while the level's lights do: the history restarts when they change.
-// Confidence is stored in eighths.
-void storeEmitter(uint2 cell, uint index, float weight, float confidence)
+// Confidence is stored in eighths, below the visible share of the lamp.
+void storeEmitter(uint2 cell, uint index, float weight, float confidence, float share)
 {
-    reservoirRecords[recordSlot(cell, Trace.w, s_EmitterRecord)] = uint4(index, asuint(weight), uint(round(confidence * 8)), Trace.w + 1);
+    const uint packed = uint(round(confidence * 8)) | (uint(round(saturate(share) * 65535)) << 16);
+    reservoirRecords[recordSlot(cell, Trace.w, s_EmitterRecord)] = uint4(index, asuint(weight), packed, Trace.w + 1);
+}
+
+float storedConfidence(uint4 record)
+{
+    return (record.z & 65535u) / 8.;
+}
+
+// The last estimate of this receiver, shaded again where it is now. Its lamp
+// keeps the visibility found a frame ago, so this takes neither rays nor a
+// walk over the lamps.
+bool repeatedEmitter(uint2 cell, float3 position, float3 origin, float3 normal, float depth, out float3 light)
+{
+    light = 0;
+    float2 lattice;
+    int2 q;
+    float3 receiver, surface;
+    if (!previousLattice(position, lattice) || !reusableCell(lattice, 0, 0, position, normal, depth, q, receiver, surface))
+        return false;
+    const uint4 record = reservoirRecords[recordSlot(uint2(q), Trace.w ^ 1, s_EmitterRecord)];
+    if (record.w != Trace.w)
+        return false;
+    const float weight = asfloat(record.y), share = (record.z >> 16) * (1. / 65535);
+    if (weight > 0)
+    {
+        uint address = record.x;
+        Emitter source;
+        if (address >= Options.w || !nextEmitter(address, address + 1, origin, origin, source))
+            return false;
+        light = unshadowed(origin, normal, source) * (weight * share);
+    }
+    storeEmitter(cell, record.x, weight, storedConfidence(record), share);
+    return true;
 }
 
 float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 normal, float depth)
 {
+    // Workgroups take turns, in the frames in which their bounce is traced.
+    float3 last;
+    if (s_EmitterRests && (((cell.x >> 3) + (cell.y >> 3) + Trace.w) & 1) == 0 && repeatedEmitter(cell, position, origin, normal, depth, last))
+        return last;
     const uint seed = hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w ^ 0x68e31da4u);
     uint cursor = 0, chosen = 0, count = 0;
     float total = 0, chosenTarget = 0;
@@ -70,7 +109,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
             if (weight > 0 && !(target > 0))
                 continue;
             // Neighbours share the confidence of one reservoir.
-            const float m = min(record.z / 8., k ? s_ReuseConfidence / s_EmitterNeighbours : s_ReuseConfidence);
+            const float m = min(storedConfidence(record), k ? s_ReuseConfidence / s_EmitterNeighbours : s_ReuseConfidence);
             confidence += m;
             const float mass = target * weight * m;
             if (!(mass > 0))
@@ -86,7 +125,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const float limit = min(confidence, s_ReuseConfidence);
     if (!(chosenTarget > 0))
     {
-        storeEmitter(cell, 0, 0, limit);
+        storeEmitter(cell, 0, 0, limit, 0);
         return 0;
     }
     const float weight = total / (confidence * chosenTarget);
@@ -105,7 +144,8 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const float3 light = fixture(origin, normal, source);
     s_PenumbraPairs = pairs;
     s_MovingAperture = false;
-    storeEmitter(cell, chosen, any(light > 0) ? weight : 0, limit);
+    const float3 whole = unshadowed(origin, normal, source);
+    storeEmitter(cell, chosen, any(light > 0) ? weight : 0, limit, brightness(light) / max(1e-6, brightness(whole)));
     return light * weight;
 }
 

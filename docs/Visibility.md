@@ -575,6 +575,17 @@ Since 0.27.9 occlusion rests in the same way where it shares the sun's filter. A
 | Vratska Dockyard unit 2 | 0.49 ms | 0.35 ms | −28.3% | 6.04 ms | 5.88 ms | −2.7% |
 | Tivliz Asylum unit 5 | 0.35 ms | 0.27 ms | −23.7% | 5.93 ms | 5.82 ms | −1.7% |
 
+0.27.10 applies the idea to the lamps. With ReSTIR DI under full tracing, a cell with at least eight frames of history samples the lamps every other frame, in the frames in which its bounce rests. In between it repeats its last estimate: the stored lamp is shaded again where the cell is now, and keeps the visible share found a frame ago, which the record holds beside its confidence. That takes neither rays nor a walk over the lamps. A shadow that moves reaches such a cell one frame later. The occlusion that shares the sun's filter also leaves out the widest of its four wide wavelet steps.
+
+| Area | Lighting, 0.27.9 | Lighting, 0.27.10 | Change | Wide steps, 0.27.9 | Wide steps, 0.27.10 | Change | Frame, 0.27.9 | Frame, 0.27.10 | Change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Spetriniv Gulag unit 4 | 1.94 ms | 1.71 ms | −11.9% | 0.41 ms | 0.36 ms | −11.9% | 6.52 ms | 6.25 ms | −4.2% |
+| Vratska Dockyard unit 2 | 1.60 ms | 1.42 ms | −11.8% | 0.42 ms | 0.36 ms | −13.7% | 5.89 ms | 5.66 ms | −3.9% |
+| Tivliz Asylum unit 5 | 1.15 ms | 1.09 ms | −4.6% | 0.39 ms | 0.33 ms | −16.4% | 5.82 ms | 5.70 ms | −2.1% |
+| Treneska Border Crossing unit 5 | 1.83 ms | 1.85 ms | +1.1% | 0.45 ms | 0.39 ms | −12.4% | 7.68 ms | 7.65 ms | −0.5% |
+
+The forest has no lamps in reach, so the resting test costs its lighting pass about 0.02 to 0.08 ms there.
+
 One ray at a reflection's hit, toward the lamp or the sun as for a bounce, was measured too. It saved 0.7% of the frame at most, so reflections keep both rays.
 
 ### Regression routes

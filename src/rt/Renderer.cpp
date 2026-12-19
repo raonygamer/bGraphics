@@ -434,8 +434,10 @@ namespace graphics::rt
         dispatch(Stage::JointWavelet, { .Guides = guides, .Signal = &t.Work[1], .Moments = &t.Ages, .Output = &t.Open[0], .Second = &t.History, .Third = &t.Lit[0] });
         finish(Stage::JointWavelet);
         // The wider steps touch separate images, so both signals run between
-        // the same two barriers.
-        for (std::uint32_t step = 1; step < preset.Steps; ++step)
+        // the same two barriers. Occlusion leaves out the preset's widest step:
+        // under full tracing its history already removes the noise that reaches.
+        const auto steps = preset.Steps - 1;
+        for (std::uint32_t step = 1; step < steps; ++step)
         {
             const auto source = (step - 1) % 2, target = step % 2;
             dispatch(Stage::Wavelet, { .Guides = guides, .Signal = &t.Open[source], .Moments = &t.Ages, .Output = &t.Open[target] }, step);
@@ -443,7 +445,7 @@ namespace graphics::rt
                 dispatch(Stage::SunWavelet, { .Guides = guides, .Signal = &t.Lit[source], .Moments = &t.Ages, .Output = &t.Lit[target] }, step);
             finish(Stage::Wavelet, Readers);
         }
-        t.Occlusion = &t.Open[(preset.Steps - 1) % 2];
+        t.Occlusion = &t.Open[(steps - 1) % 2];
         t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;

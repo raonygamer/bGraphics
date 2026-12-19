@@ -482,6 +482,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
 }
 
 #ifndef VOLUME
+static const float s_RestingAge = 8;       // frames of history from which lamps are sampled every other frame
 static const uint s_InheritedTaps = 12;    // previous cells asked for their light
 static const float s_InheritedRadius = 20; // furthest of them, in cells
 static const float s_InheritedAge = 4;     // frames their average counts as
@@ -848,6 +849,9 @@ void main(uint3 id : SV_DispatchThreadID)
 #ifdef BOUNCE_RESERVOIRS
     // Stored path radiance predates a light change within the bounce reach.
     s_BounceStale = queued || bounceSwitched;
+#endif
+#ifdef EMITTER_RESERVOIRS
+    s_EmitterRests = old.w >= s_RestingAge && !motion;
 #endif
     const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, blockerRange, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
