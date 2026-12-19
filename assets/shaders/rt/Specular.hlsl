@@ -135,13 +135,13 @@ uint2 intersection(float3 origin, float3 direction, out float3 normal, out float
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 1 | 8, ray);
     while (query.Proceed())
     {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(streamOf(query.CandidateInstanceID(), query.CandidateGeometryIndex()), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             query.CommitNonOpaqueTriangleHit();
     }
     if (query.CommittedStatus() == COMMITTED_NOTHING)
         return uint2(0, 0);
     const float distance = query.CommittedRayT();
-    const uint unit = query.CommittedInstanceID();
+    const uint unit = streamOf(query.CommittedInstanceID(), query.CommittedGeometryIndex());
     const uint primitive = query.CommittedPrimitiveIndex();
     if (unit < 2)
         return uint2(asuint(distance), (unit << 29) | primitive);

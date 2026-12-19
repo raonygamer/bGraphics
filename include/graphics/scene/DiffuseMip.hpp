@@ -25,9 +25,10 @@ namespace graphics::scene
         /// @param width Original width in texels.
         /// @param height Original height in texels.
         /// @param limit Maximum pixel count for the secondary rays.
+        /// @param palette Colours of an indexed texture, unused by other formats.
         /// @param bytes Reusable encoded level storage.
         /// @return Whether an image could be read or reduced to the desired size.
-        bool Read(const bjit::guest::Machine& machine, std::uint32_t address, unsigned width, unsigned height, unsigned limit, std::vector<std::byte>& bytes);
+        bool Read(const bjit::guest::Machine& machine, std::uint32_t address, unsigned width, unsigned height, unsigned limit, std::span<const std::uint32_t> palette, std::vector<std::byte>& bytes);
 
         /// @param source Complete power-of-two level without a small enough authored mip.
         /// @param width Width of the decoded level.

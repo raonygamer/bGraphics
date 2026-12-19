@@ -6,6 +6,7 @@
 #include <graphics/rt/ModelLibrary.hpp>
 #include <graphics/rt/OpacityAtlas.hpp>
 #include <graphics/scene/Level.hpp>
+#include <span>
 
 namespace graphics::rt
 {
@@ -34,6 +35,19 @@ namespace graphics::rt
         ~RayDevice();
     };
 
+    /// Triangles of one geometry in a bottom-level structure.
+    struct TriangleStream
+    {
+        VkDeviceAddress Positions = 0; ///< First position. Cutouts have the canopy's interleaved vertices, the others bare triples.
+        std::uint32_t Vertices = 0;    ///< Vertex count.
+        VkDeviceAddress Indices = 0;   ///< Triangle list of 32-bit indices, or zero for unindexed triples.
+        std::uint32_t Count = 0;       ///< Number of triangles.
+        bool Masked = false;           ///< Rays test the opacity of every triangle they cross.
+
+        /// @return Build input of the stream.
+        VkAccelerationStructureGeometryKHR Describe() const noexcept;
+    };
+
     /// A build result retained until the last frame referring to it retires.
     class Acceleration
     {
@@ -45,14 +59,10 @@ namespace graphics::rt
         }
 
         /// @param commands Current queue recording.
-        /// @param positions Device address of the world positions.
-        /// @param vertices Vertex count.
-        /// @param masked Test alpha on the interleaved canopy stream.
-        /// @param indices Triangle list of 32-bit indices, or zero for unindexed triples.
-        /// @param count Number of triangles.
+        /// @param streams One or two geometries, which rays tell apart by their index.
         /// @param temporary Scratch storage for this build.
         /// @param changing Prefer fast builds over traversal performance.
-        void BuildTriangles(VkCommandBuffer commands, VkDeviceAddress positions, std::uint32_t vertices, VkDeviceAddress indices, std::uint32_t count, gpu::Buffer& temporary, bool changing, bool masked = false);
+        void BuildTriangles(VkCommandBuffer commands, std::span<const TriangleStream> streams, gpu::Buffer& temporary, bool changing);
         /// @param commands Queue recording with all referenced builds.
         /// @param list Device address of the instance array.
         /// @param count Number of valid instances.
@@ -62,11 +72,12 @@ namespace graphics::rt
         /// Releases the structure before its buffer.
         ~Acceleration();
         /// @param commands Playback command buffer.
-        /// @param geometry One batch of triangles or one array of instances.
-        /// @param count Primitive or instance count.
+        /// @param geometries Batches of triangles or one array of instances.
+        /// @param counts Primitive or instance count of each, up to Geometries.
         /// @param temporary Scratch buffer retained until submission retires.
         /// @param changing Prefer fast construction for geometry rebuilt in each frame slot.
-        void Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, gpu::Buffer& temporary, bool changing = false);
+        void Build(VkCommandBuffer commands, std::span<const VkAccelerationStructureGeometryKHR> geometries, std::span<const std::uint32_t> counts, gpu::Buffer& temporary, bool changing = false);
+        static constexpr std::size_t Geometries = 2;        ///< Most batches in one structure.
         VkAccelerationStructureKHR Handle = VK_NULL_HANDLE; ///< Ray query descriptor.
         VkDeviceAddress Address = 0;                        ///< Instance reference for a bottom-level structure.
     private:
@@ -86,13 +97,21 @@ namespace graphics::rt
         /// @param device Renderer device.
         /// @param commands Scene build recording.
         /// @param leaves Masked triangle batches.
-        /// @param temporary Scratch storage for this submission.
         /// @param layout Cutout layout generation for live batches, zero for an immutable unit.
-        /// @param builds Optional independent recording for host-fed triangles. Atlas transfers stay on the drawing queue.
-        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout = 0, VkCommandBuffer builds = VK_NULL_HANDLE);
+        /// @return The world-space triangles, for a structure of their own or their unit's.
+        TriangleStream Upload(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, std::uint64_t layout = 0);
+
+        /// Builds the live cutouts, which move every frame.
+        /// @param device Renderer device.
+        /// @param commands Scene build recording.
+        /// @param leaves Masked triangle batches.
+        /// @param temporary Scratch storage for this submission.
+        /// @param layout Cutout layout generation.
+        /// @param builds Independent recording for host-fed triangles. Atlas transfers stay on the drawing queue.
+        void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout, VkCommandBuffer builds);
         OpacityAtlas Atlas;     ///< Hardware-filtered cutouts when available.
         gpu::Buffer Data;       ///< Per-face coverage, vertices, indices and opacity planes.
-        Acceleration Triangles; ///< Non-opaque acceleration.
+        Acceleration Triangles; ///< Live cutouts. A unit's own are part of its structure.
     private:
         std::uint64_t uploaded = 0; ///< Coverage layout resident in this slot.
     };
@@ -112,7 +131,7 @@ namespace graphics::rt
         gpu::Buffer Data;                        ///< XYZ positions, triangle indices and per-face reflectance.
         std::uint32_t IndexOffset = 0;           ///< First index in bytes from the start of Data.
         std::uint32_t MaterialOffset = 0;        ///< Word offset of the material table from the first index, zero if omitted.
-        Acceleration Triangles;                  ///< Opaque triangle acceleration.
+        Acceleration Triangles;                  ///< Opaque triangles, then the cutouts as a second geometry.
         Foliage Leaves;                          ///< Material cutouts.
         ModelLibrary Models;                     ///< Shared local geometry of the unit's model dictionary.
     };
@@ -132,7 +151,7 @@ namespace graphics::rt
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
-        using Entries = std::array<VkAccelerationStructureInstanceKHR, 8>; ///< Two units and actors with optional cutouts, transparent panes and the first-person model.
+        using Entries = std::array<VkAccelerationStructureInstanceKHR, 6>; ///< Two units, actors, live cutouts, transparent panes and the first-person model.
 
         /// @param commands Current drawing queue recording.
         /// @param parts Ordered placement snapshot of both units.

@@ -43,12 +43,12 @@ float4 shade(float2 pixel, float stored)
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 1 | 8, ray);
     while (query.Proceed())
     {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(streamOf(query.CandidateInstanceID(), query.CandidateGeometryIndex()), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             query.CommitNonOpaqueTriangleHit();
     }
     const bool hit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     if (Options.x == s_Geometry)
-        return hit ? shadeGeometry(ray, query.CommittedInstanceID(), query.CommittedPrimitiveIndex()) : float4(0.02, 0.02, 0.05, 1);
+        return hit ? shadeGeometry(ray, streamOf(query.CommittedInstanceID(), query.CommittedGeometryIndex()), query.CommittedPrimitiveIndex()) : float4(0.02, 0.02, 0.05, 1);
     if (stored >= DepthTerms.w)
         return 0; // sky
     if (!hit)

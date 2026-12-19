@@ -24,7 +24,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, s_Visibility, ray);
     while (s_Query.Proceed())
     {
-        if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
+        if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
             s_Query.CommitNonOpaqueTriangleHit();
     }
     if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
@@ -34,7 +34,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     }
 
     distance = s_Query.CommittedRayT();
-    const uint unit = s_Query.CommittedInstanceID();
+    const uint unit = streamOf(s_Query.CommittedInstanceID(), s_Query.CommittedGeometryIndex());
     const uint primitive = s_Query.CommittedPrimitiveIndex();
     float3 normal, albedo;
     material(unit, primitive, s_Query.CommittedInstanceContributionToHitGroupIndex(),
@@ -158,7 +158,7 @@ float airVisibility(float3 origin, float3 direction, float radius, float extent,
         if (s_Query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
             continue;
         const float footprint = radius + extent * s_Query.CandidateTriangleRayT();
-        clear *= 1 - coverage(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(),
+        clear *= 1 - coverage(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(),
                               s_Query.CandidateTriangleBarycentrics(), footprint, true);
         if (clear < 1. / 255.)
             s_Query.CommitNonOpaqueTriangleHit();

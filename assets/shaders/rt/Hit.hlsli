@@ -67,7 +67,7 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
         if (s_Query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
             continue;
         const float radius = pixelRadius > 0 ? max(pixelRadius, Sun.w * s_Query.CandidateTriangleRayT()) : 0;
-        const float fraction = coverage(s_Query.CandidateInstanceID(), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics(), radius);
+        const float fraction = coverage(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics(), radius);
         if (fraction >= 1)
             s_Query.CommitNonOpaqueTriangleHit();
         else
@@ -76,10 +76,9 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
     if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
         return clear - 1;
     const float gap = s_Query.CommittedRayT();
-    hit = uint2(s_Query.CommittedInstanceID(), s_Query.CommittedPrimitiveIndex());
-    if (pixelRadius > 0 && gap >= .025 && s_Query.CommittedInstanceID() < 2)
-        return solidShadow(origin, direction, normal, pixelRadius, s_Query.CommittedInstanceID(),
-                           s_Query.CommittedPrimitiveIndex(), s_Query.CommittedTriangleBarycentrics(), gap, clear);
+    hit = uint2(streamOf(s_Query.CommittedInstanceID(), s_Query.CommittedGeometryIndex()), s_Query.CommittedPrimitiveIndex());
+    if (pixelRadius > 0 && gap >= .025 && hit.x < 2)
+        return solidShadow(origin, direction, normal, pixelRadius, hit.x, hit.y, s_Query.CommittedTriangleBarycentrics(), gap, clear);
     return gap;
 }
 

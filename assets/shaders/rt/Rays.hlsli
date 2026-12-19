@@ -69,7 +69,7 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 #endif
     if (s_Query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
         return false;
-    const uint unit = s_Query.CommittedInstanceID();
+    const uint unit = streamOf(s_Query.CommittedInstanceID(), s_Query.CommittedGeometryIndex());
     if (card && (unit == 3 || unit == 4 || unit >= 16))
     {
         uint face = s_Query.CommittedPrimitiveIndex();
@@ -153,7 +153,7 @@ float openShare(float3 position, float3 normal, float depth, uint2 seed, uint fi
 #endif
             if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
                 continue;
-            clear *= 1 - coverage(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), radius, true);
+            clear *= 1 - coverage(streamOf(query.CandidateInstanceID(), query.CandidateGeometryIndex()), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), radius, true);
             if (clear < 1. / 255.)
                 query.CommitNonOpaqueTriangleHit();
         }

@@ -6,6 +6,13 @@ ByteAddressBuffer Masks[3] : register(t12);
 Texture2D<float> Atlases[3] : register(t15);
 [[vk::binding(19)]] SamplerState Linear;
 
+// A unit's structure holds its opaque triangles and then its cards. Number
+// the cards apart from the triangles, by the slot of their masks.
+uint streamOf(uint instance, uint geometry)
+{
+    return instance + 3 * geometry;
+}
+
 float opacityAt(ByteAddressBuffer data, uint address)
 {
     return float((data.Load(address & ~3u) >> (8 * (address & 3))) & 255) / 255.;

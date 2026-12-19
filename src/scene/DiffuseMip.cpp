@@ -20,12 +20,12 @@ namespace graphics::scene
         }
     }
 
-    bool DiffuseMip::Read(const bjit::guest::Machine& machine, std::uint32_t address, unsigned width, unsigned height, unsigned limit, std::vector<std::byte>& bytes)
+    bool DiffuseMip::Read(const bjit::guest::Machine& machine, std::uint32_t address, unsigned width, unsigned height, unsigned limit, std::span<const std::uint32_t> palette, std::vector<std::byte>& bytes)
     {
         using namespace runner::nv2a;
         Pixels.clear();
         const auto format = GetTextureFormatInfo((Format >> 8) & 255);
-        if (!address || !limit || !format || !std::has_single_bit(width) || !std::has_single_bit(height) || width > 2048 || height > 2048 || format->Layout == TextureLayout::Linear || format->Encoding == TexelEncoding::I8)
+        if (!address || !limit || !format || !std::has_single_bit(width) || !std::has_single_bit(height) || width > 2048 || height > 2048 || format->Layout == TextureLayout::Linear || (format->Encoding == TexelEncoding::I8 && palette.empty()))
             return false;
         const unsigned levels = (Format >> 16) & 15;
         for (unsigned mip = 1; mip < levels && width * height > limit; ++mip)
@@ -43,11 +43,11 @@ namespace graphics::scene
         if (width * height <= limit)
         {
             Dimensions = DimensionsOf(width, height);
-            DecodeLevel(*format, bytes, width, height, 1, 0, {}, Pixels);
+            DecodeLevel(*format, bytes, width, height, 1, 0, palette, Pixels);
             return Pixels.size() == width * height;
         }
         std::vector<std::uint32_t> decoded;
-        DecodeLevel(*format, bytes, width, height, 1, 0, {}, decoded);
+        DecodeLevel(*format, bytes, width, height, 1, 0, palette, decoded);
         if (decoded.size() != width * height)
             return false;
         Reduce(decoded, width, height, limit);

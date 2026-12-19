@@ -76,9 +76,9 @@ namespace graphics::rt
             layout = models.Layout;
             // Both structures read one stream. The first-person range starts after every world model.
             if (opaque)
-                triangles.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size(), worldTriangles, bottomScratch, true);
+                triangles.BuildTriangles(builds, std::array{ TriangleStream{ actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size(), worldTriangles } }, bottomScratch, true);
             if (heldTriangles)
-                held.BuildTriangles(builds, actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size() + worldTriangles * 3 * sizeof(std::uint32_t), heldTriangles, heldScratch, true);
+                held.BuildTriangles(builds, std::array{ TriangleStream{ actors.Address, static_cast<std::uint32_t>(models.Positions.size()), actors.Address + positions.size() + worldTriangles * 3 * sizeof(std::uint32_t), heldTriangles } }, heldScratch, true);
         }
         if (updateMasked)
             plants.Build(owner, pass.Commands, models.Plants, plantScratch, models.PlantLayout, builds);
@@ -89,7 +89,7 @@ namespace graphics::rt
             if (!glass)
                 glass.emplace(owner);
             Stream(owner, glass->Vertices, std::as_bytes(std::span(panes)), owner.BuildFamilies(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            glass->Triangles.BuildTriangles(builds, glass->Vertices.Address, std::uint32_t(panes.size()), 0, std::uint32_t(panes.size() / 3), glass->Scratch, true);
+            glass->Triangles.BuildTriangles(builds, std::array{ TriangleStream{ glass->Vertices.Address, std::uint32_t(panes.size()), 0, std::uint32_t(panes.size() / 3) } }, glass->Scratch, true);
             glass->Previous.swap(panes);
         }
         World::Entries entries;

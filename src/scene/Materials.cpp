@@ -139,7 +139,16 @@ namespace graphics::scene
             result->Hash = *hash;
             result->Format = stage.Format;
             const unsigned width = 1u << ((stage.Format >> 20) & 15), height = 1u << ((stage.Format >> 24) & 15);
-            if (!result->Read(*host.Machine, stage.Address, width, height, 4096, colourBytes))
+            const auto format = GetTextureFormatInfo((stage.Format >> 8) & 255);
+            std::vector<std::uint32_t> palette;
+            if (format && format->Encoding == TexelEncoding::I8)
+            {
+                // The register holds an aligned offset, with the log reduction from 256 entries in its low bits.
+                palette.resize(256u >> ((stage.Palette >> 2) & 3));
+                if (!host.Machine->ReadMemory(MemoryWatch::PhysicalWindow + (stage.Palette & ~0x3Fu), std::as_writable_bytes(std::span(palette))))
+                    palette.clear();
+            }
+            if (!result->Read(*host.Machine, stage.Address, width, height, 4096, palette, colourBytes))
                 result->Pixels.clear();
             std::rotate(set.begin(), set.begin() + 1, set.end());
             set.back() = result;

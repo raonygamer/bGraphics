@@ -167,19 +167,19 @@ namespace graphics::rt
             owner.Destroy(owner.Handle, Handle, nullptr);
     }
 
-    void Acceleration::Build(VkCommandBuffer commands, const VkAccelerationStructureGeometryKHR& geometry, std::uint32_t count, gpu::Buffer& temporary, bool changing)
+    void Acceleration::Build(VkCommandBuffer commands, std::span<const VkAccelerationStructureGeometryKHR> geometries, std::span<const std::uint32_t> counts, gpu::Buffer& temporary, bool changing)
     {
-        const bool top = geometry.geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR;
+        const bool top = geometries.front().geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR;
         VkAccelerationStructureBuildGeometryInfoKHR info = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
             .type = top ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
             .flags = static_cast<VkBuildAccelerationStructureFlagsKHR>(changing ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR),
             .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-            .geometryCount = 1,
-            .pGeometries = &geometry,
+            .geometryCount = static_cast<std::uint32_t>(geometries.size()),
+            .pGeometries = geometries.data(),
         };
         VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
-        owner.Measure(owner.Handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &count, &sizes);
+        owner.Measure(owner.Handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, counts.data(), &sizes);
         const auto families = changing && !top ? owner.BuildFamilies() : std::span<const std::uint32_t>{};
         if (storage.Size < sizes.accelerationStructureSize)
         {
@@ -206,9 +206,11 @@ namespace graphics::rt
         }
         info.dstAccelerationStructure = Handle;
         info.scratchData.deviceAddress = (temporary.Address + owner.Alignment - 1) & ~(owner.Alignment - 1);
-        const VkAccelerationStructureBuildRangeInfoKHR range = { .primitiveCount = count };
-        const auto* ranges = &range;
-        owner.Build(commands, 1, &info, &ranges);
+        std::array<VkAccelerationStructureBuildRangeInfoKHR, Geometries> ranges = {};
+        for (std::size_t i = 0; i < geometries.size(); ++i)
+            ranges[i].primitiveCount = counts[i];
+        const auto* list = ranges.data();
+        owner.Build(commands, 1, &info, &list);
         if (!top && !Address)
         {
             const VkAccelerationStructureDeviceAddressInfoKHR address = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, .accelerationStructure = Handle };
@@ -216,25 +218,37 @@ namespace graphics::rt
         }
     }
 
-    void Acceleration::BuildTriangles(VkCommandBuffer commands, VkDeviceAddress positions, std::uint32_t vertices, VkDeviceAddress indices, std::uint32_t count, gpu::Buffer& temporary, bool changing, bool masked)
+    VkAccelerationStructureGeometryKHR TriangleStream::Describe() const noexcept
     {
         // Fractional transmission must count each cutout only once per ray.
-        constexpr VkGeometryFlagsKHR cutout = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+        constexpr VkGeometryFlagsKHR Cutout = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
         VkAccelerationStructureGeometryKHR geometry = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
             .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-            .flags = masked ? cutout : VkGeometryFlagsKHR(VK_GEOMETRY_OPAQUE_BIT_KHR),
+            .flags = Masked ? Cutout : VkGeometryFlagsKHR(VK_GEOMETRY_OPAQUE_BIT_KHR),
         };
         geometry.geometry.triangles = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
             .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
-            .vertexData = { .deviceAddress = positions },
-            .vertexStride = masked ? sizeof(scene::Canopy::Vertex) : 3 * sizeof(float),
-            .maxVertex = vertices - 1,
-            .indexType = indices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR,
-            .indexData = { .deviceAddress = indices },
+            .vertexData = { .deviceAddress = Positions },
+            .vertexStride = Masked ? sizeof(scene::Canopy::Vertex) : 3 * sizeof(float),
+            .maxVertex = Vertices - 1,
+            .indexType = Indices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR,
+            .indexData = { .deviceAddress = Indices },
         };
-        Build(commands, geometry, count, temporary, changing);
+        return geometry;
+    }
+
+    void Acceleration::BuildTriangles(VkCommandBuffer commands, std::span<const TriangleStream> streams, gpu::Buffer& temporary, bool changing)
+    {
+        std::array<VkAccelerationStructureGeometryKHR, Geometries> geometries = {};
+        std::array<std::uint32_t, Geometries> counts = {};
+        for (std::size_t i = 0; i < streams.size(); ++i)
+        {
+            geometries[i] = streams[i].Describe();
+            counts[i] = streams[i].Count;
+        }
+        Build(commands, std::span(geometries).first(streams.size()), std::span(counts).first(streams.size()), temporary, changing);
     }
 
     void Acceleration::BuildScene(VkCommandBuffer commands, VkDeviceAddress list, std::uint32_t count, gpu::Buffer& temporary, bool changing)
@@ -242,11 +256,11 @@ namespace graphics::rt
         Publish(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
         VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR };
         geometry.geometry.instances = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR, .data = { .deviceAddress = list } };
-        Build(commands, geometry, count, temporary, changing);
+        Build(commands, { &geometry, 1 }, { &count, 1 }, temporary, changing);
         Publish(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout, VkCommandBuffer builds)
+    TriangleStream Foliage::Upload(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, std::uint64_t layout)
     {
         using Vertex = scene::Canopy::Vertex;
         static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, Colour) == 12 && offsetof(Vertex, UV) == 16);
@@ -300,8 +314,14 @@ namespace graphics::rt
             std::memcpy(buffer + alphaOffset, leaves.Alpha.data(), leaves.Alpha.size());
             uploaded = layout;
         }
-        if (const auto terrain = leaves.WorldTriangles())
-            Triangles.BuildTriangles(builds ? builds : commands, Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, terrain, temporary, layout != 0, true);
+        return { Data.Address + vertexOffset, std::uint32_t(leaves.Vertices.size()), Data.Address + indexOffset, leaves.WorldTriangles(), true };
+    }
+
+    void Foliage::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Canopy& leaves, gpu::Buffer& temporary, std::uint64_t layout, VkCommandBuffer builds)
+    {
+        const auto stream = Upload(device, commands, leaves, layout);
+        if (stream.Count)
+            Triangles.BuildTriangles(builds, { &stream, 1 }, temporary, true);
     }
 
     void World::Place(VkCommandBuffer commands, const std::shared_ptr<const scene::PropSet>& parts, std::deque<gpu::Buffer>& scratch)
@@ -342,11 +362,7 @@ namespace graphics::rt
         };
         for (unsigned i = 0; i < Units.size(); ++i)
             if (Units[i])
-            {
                 append(i, Units[i]->Triangles.Address, 1);
-                // Mask 4 isolates static cards already covered by a visible raster sample.
-                append(i + 3, Units[i]->Leaves.Triangles.Address, 1 | 4);
-            }
         append(2, actors, 1);
         append(5, grass, 1);
         // Only camera rays on surviving glass pixels may intersect this instance.
@@ -375,9 +391,12 @@ namespace graphics::rt
                 const auto positions = std::as_bytes(std::span(mesh->Positions));
                 unit.MaterialOffset = Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
                 unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
-                unit.Triangles.BuildTriangles(commands, unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, static_cast<std::uint32_t>(mesh->Indices.size() / 3), scratch.emplace_back(), false);
+                std::array<TriangleStream, 2> streams = { { { unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, std::uint32_t(mesh->Indices.size() / 3) } } };
+                // A backdrop's box holds the whole unit. In a structure of its
+                // own every ray would enter it, however short.
                 if (!mesh->Cutouts.Indices.empty())
-                    unit.Leaves.Build(device, commands, mesh->Cutouts, scratch.emplace_back());
+                    streams[1] = unit.Leaves.Upload(device, commands, mesh->Cutouts);
+                unit.Triangles.BuildTriangles(commands, std::span(streams).first(streams[1].Count ? 2 : 1), scratch.emplace_back(), false);
             }
         }
         Entries instances;

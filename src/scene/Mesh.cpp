@@ -513,7 +513,7 @@ namespace graphics::scene
                 const unsigned limit = textured && maps < 255 ? 4096 : 64;
                 DiffuseMip mip = {};
                 mip.Format = texture.Format;
-                if (!mip.Read(machine, data, texture.Width, texture.Height, limit, bytes))
+                if (!mip.Read(machine, data, texture.Width, texture.Height, limit, Palette(texture, address.GetAddress()), bytes))
                     return Neutral;
                 const auto& pixels = mip.Pixels;
                 std::uint32_t rgb = 0;
@@ -561,6 +561,18 @@ namespace graphics::scene
 
             /// @param texture Relocated texture header.
             /// @param address Physical mapping window of the texture.
+            /// @return Colours of an indexed picture until the next call, empty for other formats or unreadable memory.
+            std::span<const std::uint32_t> Palette(const black::UnitTexture& texture, std::uint32_t address)
+            {
+                const auto format = runner::nv2a::GetTextureFormatInfo((texture.Format >> 8) & 255);
+                black::TexturePalette header = {};
+                if (!format || format->Encoding != runner::nv2a::TexelEncoding::I8 || !Read(texture.Palette, header) || !Array(GPointer<std::uint32_t>((header.Data & 0x0FFFFFFFu) | (address & 0xF0000000u)), header.GetCount(), palette))
+                    palette.clear();
+                return palette;
+            }
+
+            /// @param texture Relocated texture header.
+            /// @param address Physical mapping window of the texture.
             /// @return Byte offset of its opacity in the cutouts, or none if it cannot be read.
             std::optional<std::uint32_t> Opacity(const black::UnitTexture& texture, std::uint32_t address)
             {
@@ -579,8 +591,8 @@ namespace graphics::scene
                 if (!Array(data, length, bytes, 16u * 1024 * 1024))
                     return std::nullopt;
                 std::vector<std::uint32_t> pixels;
-                DecodeLevel(*format, bytes, width, height, 1, 0, {}, pixels);
-                if (pixels.size() != width * height)
+                DecodeLevel(*format, bytes, width, height, 1, 0, Palette(texture, address), pixels);
+                if (pixels.size() != width * height || (format->Encoding == TexelEncoding::I8 && palette.empty()))
                     return std::nullopt;
                 const auto offset = std::uint32_t(alpha.size());
                 planes.emplace(address, offset);
@@ -741,6 +753,7 @@ namespace graphics::scene
             std::vector<std::uint32_t> triangles;                     ///< Current material's expanded indices.
             std::vector<Fixture::Point> faces;                        ///< Triangle positions of a candidate luminous lens.
             std::vector<std::byte> bytes;                             ///< Interleaved source stream.
+            std::vector<std::uint32_t> palette;                       ///< Colours of the current indexed picture.
         };
     }
 

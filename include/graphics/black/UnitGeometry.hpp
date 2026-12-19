@@ -14,20 +14,38 @@ namespace black
     using foundry::GPointer;
     using foundry::Padding;
 
+    /// Colours of an indexed texture.
+    /// @note A D3D palette resource, whose high two bits hold the log reduction from 256 entries. The disc files keep the same record.
+    struct TexturePalette
+    {
+        std::uint32_t Common; ///< Resource flags and size.
+        std::uint32_t Data;   ///< Physical mapping of A8R8G8B8 entries.
+
+        /// @return Number of entries.
+        std::uint32_t GetCount() const noexcept
+        {
+            return 256u >> (Common >> 30);
+        }
+    };
+
     /// Xbox texture and BLACK dictionary name after relocation.
     struct UnitTexture
     {
-        std::uint32_t Common;         ///< D3D resource flags.
-        std::uint32_t Data;           ///< Physical mapping.
-        Padding<4> Unknown8;          ///< D3D lock state.
-        std::uint32_t Format;         ///< Packed Xbox texture format.
-        Padding<0x34 - 16> Unknown10; ///< Title metadata.
-        std::uint32_t Encoding;       ///< Unpacked format.
-        std::uint32_t Width;          ///< Base mip width.
-        std::uint32_t Height;         ///< Base mip height.
-        Padding<4> Unknown40;         ///< Texture metadata.
-        std::array<char, 32> Name;    ///< Bounded dictionary entry.
+        std::uint32_t Common;             ///< D3D resource flags.
+        std::uint32_t Data;               ///< Physical mapping.
+        Padding<4> Unknown8;              ///< D3D lock state.
+        std::uint32_t Format;             ///< Packed Xbox texture format.
+        Padding<4> Unknown10;             ///< Size of a linear texture.
+        GPointer<TexturePalette> Palette; ///< Colours of an indexed format.
+        Padding<0x34 - 0x18> Unknown18;   ///< Title metadata.
+        std::uint32_t Encoding;           ///< Unpacked format.
+        std::uint32_t Width;              ///< Base mip width.
+        std::uint32_t Height;             ///< Base mip height.
+        Padding<4> Unknown40;             ///< Texture metadata.
+        std::array<char, 32> Name;        ///< Bounded dictionary entry.
     };
+
+    static_assert(sizeof(UnitTexture) == 0x64 && offsetof(UnitTexture, Palette) == 0x14 && offsetof(UnitTexture, Encoding) == 0x34);
 
     /// Material prefix used to classify streamed surfaces.
     struct UnitMaterial
