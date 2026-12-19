@@ -53,6 +53,13 @@ namespace graphics::scene
             return storage;
         }
 
+        /// @param bytes Packet received by a queue.
+        /// @return Whether it holds a marker and whole lights with their keys.
+        static bool Holds(std::span<const std::byte> bytes) noexcept
+        {
+            return bytes.size() >= sizeof(Marker) && (bytes.size() - sizeof(Marker)) % (sizeof(Emitter) + sizeof(std::uint64_t)) == 0;
+        }
+
         /// @param bytes Immutable packet copied by the queue.
         /// @param lights Reusable destination for the variable-length tail.
         static void Unpack(std::span<const std::byte> bytes, raster::LightSet& lights)
@@ -383,7 +390,7 @@ namespace graphics::scene
             std::memcpy(packet.data(), &view, sizeof(view));
             return packet;
         }
-        if (bytes.size() < sizeof(Marker) || (bytes.size() - sizeof(Marker)) % sizeof(Emitter))
+        if (!Marker::Holds(bytes))
             return bytes;
         Marker marker;
         std::memcpy(&marker, bytes.data(), sizeof(marker));
@@ -615,7 +622,7 @@ namespace graphics::scene
             }
             return;
         }
-        if (data.size() < sizeof(Marker) || (data.size() - sizeof(Marker)) % sizeof(Emitter))
+        if (!Marker::Holds(data))
             return;
         Marker marker = {};
         std::memcpy(&marker, data.data(), sizeof(marker));
