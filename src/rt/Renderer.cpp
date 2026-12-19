@@ -77,6 +77,7 @@ namespace graphics::rt
             surface.reset();
             air.reset();
             targets.reset();
+            joint.reset();
         }
         if (lastSlot == slot % frames.size())
             lastSlot = UINT32_MAX;
@@ -236,6 +237,15 @@ namespace graphics::rt
         const auto& units = frame.Geometry->Units;
         const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift, { units[0] ? units[0]->IndexOffset : 0, units[1] ? units[1]->IndexOffset : 0 }, { jitter ? info.Sample.X : 0.f, jitter ? info.Sample.Y : 0.f } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
+        // Ultra traces both at every pixel outside Cached. One filter then
+        // serves the two. The diagnostic views and a multisampled depth keep
+        // the separate ones.
+        const bool shareFilter = options.Lighting() && options.Shadows && options.DenoiseAO() && options.View == Debug::Off && options.Tracing == Mode::Full && options.Quality == 3 && !options.Passes && options.SparseAO && mask && !pass.DepthSamples.View;
+        if (!shareFilter)
+            joint.reset();
+        else if (!joint || joint->Size.width != full.width || joint->Size.height != full.height)
+            joint = std::make_shared<JointSignals>(device, pass.Commands, full);
+        frame.Joint = joint;
         if (!options.Lighting())
         {
             frame.Lights.reset();
@@ -276,6 +286,16 @@ namespace graphics::rt
         if (!options.Occlusion)
         {
             targets.reset();
+            DrawAir(backend, info, frame, mask);
+            return;
+        }
+        if (joint)
+        {
+            targets.reset();
+            const auto& t = *joint;
+            const auto* guides = &t.Guides[t.Index ^ 1];
+            pass.Draw(programs.Get(Stage::Masked, pass), programs.Layout, frame.Bind(pass, Stage::Masked, { .Guides = guides, .Signal = t.Occlusion, .History = guides, .Mask = mask }));
+            Mark(pass.Commands, Name(Stage::Masked));
             DrawAir(backend, info, frame, mask);
             return;
         }
@@ -368,5 +388,67 @@ namespace graphics::rt
         frame.Combined = illuminatedScene;
         t.Parameters = options;
         t.Samples = pass.Samples;
+    }
+
+    const gpu::Image* Renderer::FilterJointly(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask)
+    {
+        auto& t = *joint;
+        const auto& preset = Presets[options.Quality];
+        const bool follows = t.Last != UINT64_MAX && t.Last + 1 == info.Frame && prior.Depth == camera.Depth;
+        const bool open = follows && t.Revision == data.Revision && t.Parameters.Rays == options.Rays && t.Parameters.AOHistory == options.AOHistory && t.Parameters.Radius == options.Radius && t.Parameters.NeedsActors() == options.NeedsActors();
+        const bool lit = follows && t.LightRevision == data.LightRevision && steady;
+        const auto& previous = follows ? prior : camera;
+        const UInt4 size = { t.Size.width, t.Size.height, 1, 1 };
+        const auto number = static_cast<std::uint32_t>(info.Frame);
+        const float rays = float(options.Rays ? options.Rays : preset.Rays);
+        // The shared passes and the sun's steps read one block, where the
+        // occlusion's radius gives way to the validity of its history.
+        const Effect occlusion = { previous.WorldToView, previous.Projection, size, { options.Radius, options.Strength, rays, 0 }, { number, preset.Reach | SparseKernel, 0, options.AOHistory } };
+        const Effect both = { previous.WorldToView, previous.Projection, size, { open ? 1.f : 0.f, 0, 0, lit ? 1.f : 0.f }, { number, preset.Reach | SparseKernel, 1, options.AOHistory } };
+        frame.Write(std::as_bytes(std::span(&occlusion, 1)), 1);
+        frame.Write(std::as_bytes(std::span(&both, 1)), Submission::SunBlock);
+        const auto dispatch = [&](Stage stage, const Inputs& inputs, std::uint32_t step = 0)
+        {
+            const bool sun = stage == Stage::SunWavelet;
+            const auto set = frame.Bind(pass, stage, inputs, step);
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(sun ? Stage::Wavelet : stage, pass, stage == Stage::SunSamples, sun));
+            vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
+            vkCmdDispatch(pass.Commands, (t.Size.width + 7) / 8, (t.Size.height + 7) / 8, 1);
+        };
+        const auto finish = [&](Stage stage, VkPipelineStageFlags readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT)
+        {
+            Synchronize(pass.Commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, readers);
+            Mark(pass.Commands, Name(stage));
+        };
+        const auto index = t.Index;
+        const auto* guides = &t.Guides[index];
+        const auto* moments = &t.Moments[index];
+        dispatch(Stage::SunSamples, { .Output = &t.Lit[0], .Mask = mask, .Second = guides });
+        finish(Stage::SunSamples);
+        dispatch(Stage::JointOcclusion, { .History = &t.Lit[0], .Output = &t.Samples, .Mask = mask, .Second = guides });
+        finish(Stage::JointOcclusion);
+        dispatch(Stage::JointTemporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Samples, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = &t.Ages });
+        finish(Stage::JointTemporal);
+        dispatch(Stage::JointVariance, { .Guides = guides, .Signal = &t.Work[0], .History = &t.Ages, .Moments = moments, .Output = &t.Work[1] });
+        finish(Stage::JointVariance);
+        dispatch(Stage::JointWavelet, { .Guides = guides, .Signal = &t.Work[1], .Moments = &t.Ages, .Output = &t.Open[0], .Second = &t.History, .Third = &t.Lit[0] });
+        finish(Stage::JointWavelet);
+        // The wider steps touch separate images, so both signals run between
+        // the same two barriers.
+        for (std::uint32_t step = 1; step < preset.Steps; ++step)
+        {
+            const auto source = (step - 1) % 2, target = step % 2;
+            dispatch(Stage::Wavelet, { .Guides = guides, .Signal = &t.Open[source], .Moments = &t.Ages, .Output = &t.Open[target] }, step);
+            if (step < Submission::SunSteps)
+                dispatch(Stage::SunWavelet, { .Guides = guides, .Signal = &t.Lit[source], .Moments = &t.Ages, .Output = &t.Lit[target] }, step);
+            finish(Stage::Wavelet, Readers);
+        }
+        t.Occlusion = &t.Open[(preset.Steps - 1) % 2];
+        t.Index ^= 1;
+        t.Last = info.Frame;
+        t.Revision = data.Revision;
+        t.LightRevision = data.LightRevision;
+        t.Parameters = options;
+        return &t.Lit[(Submission::SunSteps - 1) % 2];
     }
 }

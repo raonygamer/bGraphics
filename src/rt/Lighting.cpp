@@ -307,7 +307,7 @@ namespace graphics::rt
         // the penumbra: a shadow edge on the lattice steps in whole cells.
         // Cached keeps reusing the lattice's sun rays.
         const bool pixelSun = options.Shadows && options.Quality == 3 && options.Tracing != Mode::Cached;
-        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse, pixelSun);
+        prepare(surface, SurfaceSteps[options.Quality], unsigned(options.Shadows) | (unsigned(options.Indirect) << 1) | (unsigned(resample) << 2) | (records << 25), parameters.Ground, options.Indirect ? diffuse : cache, options.Shadows && diffuse, pixelSun && !joint);
         if (probes)
             LightField::PrepareTable(device, pass.Commands, parameters.Ground[3], surface->Probes, surface->ProbeFailure, 1u << 19);
         if (resample && (!probes || surface->Probes.Handle))
@@ -401,7 +401,7 @@ namespace graphics::rt
         // Exact direct light of the visible receivers lights reflection hits
         // on the same surfaces. Resampled light is stochastic per receiver.
         const bool lit = surface && surface->Direct.Handle && !records && !resample;
-        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, surface && surface->Disk ? 1u : 0u, 0 };
+        parameters.Cells = { lit ? 1u : 0u, actors.ForegroundStart, joint || (surface && surface->Disk) ? 1u : 0u, 0 };
         frame.CellGuide = lit ? &surface->Guide[surface->Index] : nullptr;
         frame.CellLight = lit ? &surface->Direct : nullptr;
         parameters.PreviousView = prior.WorldToView;
@@ -456,7 +456,8 @@ namespace graphics::rt
             const auto i = t.Index;
             // A sun traced at every pixel replaces the lattice's own sun ray
             // and its penumbra. The raw view shows the disk's samples unfiltered.
-            const bool sunDisk = trace != Stage::Scattering && t.Disk;
+            const bool shareFilter = trace != Stage::Scattering && joint;
+            const bool sunDisk = trace != Stage::Scattering && (t.Disk || shareFilter);
             const bool raw = options.View == Debug::RawShadows;
             const bool penumbra = trace != Stage::Scattering && options.Shadows && !sunDisk;
             // The occlusion's own sets and constants stay bound for its later
@@ -510,7 +511,9 @@ namespace graphics::rt
                 Keep(pass, "surface-filtered", *signal);
             }
             const gpu::Image* shadow = nullptr;
-            if (sunDisk)
+            if (shareFilter)
+                shadow = FilterJointly(pass, info, frame, camera, prior, options, data, sun.SameSource(t.Sky), mask);
+            else if (sunDisk)
             {
                 // The occlusion's temporal, variance and wavelet filters
                 // integrate the disk. The raw view shows this frame's samples.

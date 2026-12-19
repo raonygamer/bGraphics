@@ -3,8 +3,6 @@
 
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Output : register(u0);
 
-static const float s_Sharpness = 2; // standard deviations of difference a step still averages
-
 static const int s_Row = 10; // texels in a row of the first step's tile: 8 receivers and a neighbour on either side
 static const int s_Tile = s_Row * s_Row;
 
@@ -50,7 +48,10 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
 {
     const int cell = (lane.y + 1) * s_Row + lane.x + 1;
     const bool present = inside(id.xy);
-    const float4 statistics = Moments.Load(int3(min(id.xy, Size.xy - 1), 0));
+    float4 statistics = Moments.Load(int3(min(id.xy, Size.xy - 1), 0));
+    // The filter of two signals keeps the sun's frames first, occlusion's third.
+    if (s_Share)
+        statistics.z = statistics.x;
 #ifdef LOCAL_FILTER
     {
         // Even lanes outside a partial tile vote before any lane returns.
@@ -104,7 +105,6 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
         Output[id.xy] = centre;
         return;
     }
-    static const float s_Kernel[3] = { 3.0 / 8, 1.0 / 4, 1.0 / 16 };
     const Plane plane = planeAt(guide, id.xy);
     const float sharpness = rcp(s_Sharpness * sqrt(smoothedVariance(id.xy, cell, centre.y)) + 0.01);
 #ifdef LOCAL_FILTER

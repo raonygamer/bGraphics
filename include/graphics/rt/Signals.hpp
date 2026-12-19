@@ -55,4 +55,30 @@ namespace graphics::rt
         /// @param measure Capture query counters or temporal decisions.
         Signals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, std::uint32_t divisor, bool filter, bool measure);
     };
+
+    /// Device-local storage of the filter that occlusion and a sun sampled over its disk share, both traced at every
+    /// pixel from the same receivers.
+    struct JointSignals
+    {
+        VkExtent2D Size;                       ///< Render size.
+        std::array<gpu::Image, 2> Guides;      ///< Ping-pong surface normals and depth.
+        std::array<gpu::Image, 2> Moments;     ///< Ping-pong first and second moments, of occlusion and then of the sun.
+        std::array<gpu::Image, 2> Work;        ///< Both values and their variance before the first wavelet step.
+        std::array<gpu::Image, 2> Open;        ///< Occlusion alone in the wavelet steps.
+        std::array<gpu::Image, 2> Lit;         ///< The sun alone in the wavelet steps. The first starts as its samples and their history codes.
+        gpu::Image Samples;                    ///< This frame's samples of both.
+        gpu::Image Ages;                       ///< Frames of the sun, its accumulated value and frames of occlusion.
+        gpu::Image History;                    ///< Occlusion after the first wavelet step, the accumulated sun, and the frames of each.
+        std::uint64_t Last = UINT64_MAX;       ///< Last filtered frame.
+        std::uint64_t Revision = 0;            ///< Unit generation of the occlusion.
+        std::uint64_t LightRevision = 0;       ///< Light generation of the sun.
+        Options Parameters = {};               ///< Parameters of the last result.
+        unsigned Index = 0;                    ///< Next destination.
+        const gpu::Image* Occlusion = nullptr; ///< This frame's filtered occlusion, one of Open.
+
+        /// @param device Device owning the images.
+        /// @param commands Command buffer for initial transitions.
+        /// @param size Render size.
+        JointSignals(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D size);
+    };
 }

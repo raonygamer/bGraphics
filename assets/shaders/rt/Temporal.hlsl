@@ -14,15 +14,6 @@ Texture2D<uint> Stencil : register(t19);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Metrics : register(u5);
 #endif
 
-static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
-static const float s_MomentBlend = 0.2;
-
-// Catmull-Rom weights of the four taps around a fraction, from the one before.
-float4 catmullRom(float f)
-{
-    return float4(f * (-.5 + f * (1 - .5 * f)), 1 + f * f * (-2.5 + 1.5 * f), f * (.5 + f * (2 - 1.5 * f)), f * f * (-.5 + .5 * f));
-}
-
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {

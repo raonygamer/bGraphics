@@ -8,6 +8,7 @@
 namespace graphics::rt
 {
     struct Signals;
+    struct JointSignals;
     struct LightField;
     struct ReflectionField;
 
@@ -67,6 +68,7 @@ namespace graphics::rt
         const gpu::Image* Receivers = nullptr;                ///< This frame's visible surface at every pixel, owned by Surface.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.
+        std::shared_ptr<JointSignals> Joint;                  ///< The same for occlusion and the sun filtered together.
         std::deque<gpu::Buffer> Scratch;                      ///< Temporary acceleration build storage.
 
     private:

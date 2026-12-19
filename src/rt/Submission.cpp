@@ -42,6 +42,7 @@ namespace graphics::rt
         Scratch.clear();
         Geometry.reset();
         Targets.reset();
+        Joint.reset();
         Reflections.reset();
         Radiance.reset();
         Surface.reset();
@@ -81,7 +82,7 @@ namespace graphics::rt
             return write;
         };
         const bool lighting = stage >= Stage::Irradiance;
-        const bool sun = stage == Stage::SunTemporal || stage == Stage::SunVariance || stage == Stage::SunWavelet;
+        const bool sun = (stage >= Stage::SunTemporal && stage <= Stage::SunWavelet) || (stage >= Stage::JointTemporal && stage <= Stage::JointWavelet);
         const VkDescriptorBufferInfo uniforms[] = { { constants.Handle, 0, 256 }, { constants.Handle, stride * (sun ? SunBlock : 1), 256 }, { constants.Handle, stride * (lighting ? LightingBlock : 2 + step), lighting ? LightingBytes : 4u } };
         for (std::uint32_t i = 0; i < 3; ++i)
             bind(i, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo = &uniforms[i];
@@ -121,10 +122,10 @@ namespace graphics::rt
             bind(6, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
-        const bool occlusion = stage == Stage::Occlusion || stage == Stage::OcclusionMasked || stage == Stage::Cached;
+        const bool occlusion = stage == Stage::Occlusion || stage == Stage::OcclusionMasked || stage == Stage::Cached || stage == Stage::JointOcclusion;
         if (occlusion && !inputs.Signal)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
-        if (occlusion && !inputs.Guides)
+        if (occlusion && !inputs.Guides && stage != Stage::JointOcclusion)
         {
             // With filtering off the guide is now an output. Satisfy the
             // unused history bindings without aliasing the storage image.
@@ -144,7 +145,7 @@ namespace graphics::rt
         // Lighting reads its previous surface at 7 and the temporal filter its
         // previous guides. The filter takes the mask in the material's place.
         if (inputs.Mask)
-            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : (stage == Stage::TemporalMasked || stage == Stage::SunTemporal ? 22 : 7), VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
+            bind(stage >= Stage::Irradiance && stage < Stage::Scattering ? 6 : (stage == Stage::TemporalMasked || stage == Stage::SunTemporal || stage == Stage::JointTemporal ? 22 : 7), VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &mask;
         const VkDescriptorImageInfo scene = { .imageView = pass.Colour.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         const bool specular = stage == Stage::ForegroundSpecular || stage == Stage::ForegroundRays || stage == Stage::Specular || stage == Stage::ReflectionResolve || stage == Stage::ReflectionRays || stage == Stage::RoughRays || stage == Stage::RoughCached;
         if (specular)

@@ -346,7 +346,24 @@ Both came with 0.27.5. The table compares medians on the walk through Naszran To
 | Sun's wavelet passes | 0.20 ms | 0.14 ms | −26.3% |
 | Frame time | 8.78 ms | 8.56 ms | −2.5% |
 
-The next table is the sparse filter's own, from before that change.
+### One filter for occlusion and the sun
+
+At Ultra with Full tracing, occlusion and the sun are both traced at every pixel from the same receivers. Until 0.27.5 each then ran a filter of its own, which read the same guides, found the same four texels of the previous frame and weighted the same neighbours. Since 0.27.6 occlusion is traced before the lighting composite, right after the sun, and one temporal pass, one variance pass and one first wavelet step filter the two together. Each signal keeps its own history length, blend, sharp kernel and edge stop, so the result is that of two filters. A receiver that only one of them covers, such as the first-person model or ground past the occlusion's reach, counts for that signal alone.
+
+The wider wavelet steps stay apart. A texel that has settled leaves them early, and occlusion and the sun settle in different places. Filtering them together there cost as much as doing it twice. Estimating the variance of young receivers inside the first wavelet step, instead of in a pass of its own, was slower: 0.36 ms against 0.29 ms, because neighbouring tiles repeat the estimate along their borders.
+
+The shared storage takes 74 MiB at 1280×720, where the two filters took 84 MiB. The separate filters remain for everything else: either effect alone, other qualities, Cached and Level tracing, MSAA, a manual number of wavelet passes, SPARSE AO FILTER off and the debug views.
+
+The table compares medians on the walk through Naszran Town described above. 0.27.6 ran twice, with frame times of 8.27 and 8.31 ms. 0.27.5 ran four times in the same session, between 8.52 and 8.58 ms. The filters' row adds up the medians of their passes.
+
+| Naszran Town, walking | 0.27.5 | 0.27.6 | Change |
+|---|---:|---:|---:|
+| Filters of occlusion and the sun | 1.11 ms | 0.94 ms | −15.0% |
+| Occlusion rays | 0.78 ms | 0.73 ms | −6.8% |
+| Ray tracing | 6.82 ms | 6.59 ms | −3.4% |
+| Frame time | 8.56 ms | 8.29 ms | −3.2% |
+
+The next table is the sparse filter's own, from before these changes.
 
 | Tivliz U5, native, FULL, Ultra | Off (ms) | On (ms) | Change |
 | --- | ---: | ---: | ---: |

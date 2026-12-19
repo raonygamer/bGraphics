@@ -21,12 +21,25 @@ float diffuseVisibility(uint2 pixel)
 Texture2D<float4> Receivers : register(t5);
 #endif
 
+#ifdef JOINT
+// The sun's sample and its code, packed beside the occlusion for the filter
+// both share: below zero for a receiver the signal leaves out.
+Texture2D<float2> Sunlight : register(t6);
+
+float sunSample(uint2 texel)
+{
+    const float2 sun = Sunlight.Load(int3(texel, 0));
+    return sun.y < 0 ? -1 : sun.x + (sun.y > 0 ? s_MovedSample : 0);
+}
+#else
+Texture2D<float2> Filtered : register(t6);
+#endif
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guides : register(u1);
 Texture2D<float4> PreviousGuides : register(t3);
-Texture2D<float2> Filtered : register(t6);
 Texture2D<float4> PreviousMoments : register(t7);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Signal : register(u0);
 
+#ifndef JOINT
 // Only the subpixel residual represents drift on a camera move. Carry the
 // prior filtered value and its moments together, bounding both the cumulative
 // error and the number of successive transfers across the sampling lattice.
@@ -71,6 +84,7 @@ bool settled(uint2 texel, float3 position, float depth, float4 guide, out int2 s
     return other.w > 0 && abs(previous.z - other.w) <= .002 + previous.z * .001 &&
            dot(facing - other.xyz, facing - other.xyz) <= .001;
 }
+#endif
 
 #ifdef STATIC_CACHE
 // Only the preset budget is adaptive. Explicit counts always use all their
@@ -108,6 +122,11 @@ void main(uint3 id : SV_DispatchThreadID)
     float depth;
     if (!occlusionDepth(pixel, depth))
     {
+#ifdef JOINT
+        // The guide stays the sun's, which reaches farther than occlusion.
+        Signal[id.xy] = float2(-1, sunSample(id.xy));
+        return;
+#endif
         Guides[id.xy] = 0;
         Signal[id.xy] = float2(1, -2);
         return;
@@ -135,19 +154,30 @@ void main(uint3 id : SV_DispatchThreadID)
 #else
     // The sun's trace has found the same receivers. It leaves out the
     // first-person model, whose normals no ray recovers either.
+#ifdef JOINT
+    float4 guide = Guides[id.xy];
+    const bool recovered = true;
+#else
     float4 guide = s_Share ? Receivers.Load(int3(id.xy, 0)) : 0;
+    const bool recovered = s_Share;
+#endif
     if (guide.w <= 0)
     {
         float trust;
         float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
-        if (!s_Share && trust < 1 && recoverNormal(position, depth, receiver, patterned(pixel)))
+        if (!recovered && trust < 1 && recoverNormal(position, depth, receiver, patterned(pixel)))
             trust = 1;
         // Match the guide read by the temporal filter without an intervening dispatch.
         guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
+#ifdef JOINT
+        Guides[id.xy] = guide;
+#endif
     }
     const float3 normal = normalize(guide.xyz);
 #endif
+#ifndef JOINT
     Guides[id.xy] = guide;
+#endif
     uint rays = uint(Settings.z);
     const uint first = (Sequence.x % 1024) * rays;
     bool live = false, moving = false, refresh = false;
@@ -160,6 +190,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint phase = hash(id.x / 8 + (id.y / 8) * Size.x);
     refresh = nearModel(origin, 2048) && ((phase + Sequence.x) & 7u) == 0;
 #endif
+#ifdef JOINT
+    Signal[id.xy] = float2(openShare(position, normal, depth, id.xy, first, rays), sunSample(id.xy));
+#else
     float travel;
     int2 source;
     if (!moving && !refresh && settled(id.xy, position, depth, guide, source, travel))
@@ -188,4 +221,5 @@ void main(uint3 id : SV_DispatchThreadID)
     Metrics[id.xy] = float2(queries, Options.x == 7 ? reuse : float(candidates));
 #endif
     Signal[id.xy] = float2(open, moving ? -1 : 0);
+#endif
 }

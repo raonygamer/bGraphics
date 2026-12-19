@@ -79,6 +79,19 @@ namespace graphics::rt
         /// @param mask Foreground and material stencil, if available.
         /// @return Current diffuse history for compatible hemisphere samples.
         const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        /// Traces occlusion and the sun at every pixel and filters them as one signal.
+        ///
+        /// @param pass Active recording and attachments.
+        /// @param info Identifier of the world pass.
+        /// @param frame Slot whose Joint storage receives both.
+        /// @param camera Current jittered view.
+        /// @param prior Previous view for a valid history.
+        /// @param options Occlusion settings.
+        /// @param data Generations of the meshes and lights.
+        /// @param steady Whether the previous frame's sun is this one.
+        /// @param mask Foreground and material stencil.
+        /// @return The sun's filtered visibility.
+        const gpu::Image* FilterJointly(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask);
         /// Adds in-scattered light after the last surface operation.
         /// @param backend Renderer that finished the surface lighting.
         /// @param info Destination world attachments.
@@ -125,5 +138,6 @@ namespace graphics::rt
         std::deque<Submission> frames;                                 ///< Transient references retained until the renderer reuses that slot.
         std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.
         std::shared_ptr<Signals> targets;                              ///< Reused frame history and working images.
+        std::shared_ptr<JointSignals> joint;                           ///< The same where occlusion and the sun share a filter, otherwise null.
     };
 }

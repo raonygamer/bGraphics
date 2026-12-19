@@ -30,6 +30,10 @@ namespace graphics::rt
         SunTemporal,         ///< Separate bindings for the temporal filter of the sun sampled over its disk.
         SunVariance,         ///< Separate bindings for that sun's short-history variance.
         SunWavelet,          ///< Separate bindings for that sun's wavelet iterations.
+        JointOcclusion,      ///< Hemisphere rays from the sun's receivers, packed with its samples.
+        JointTemporal,       ///< Reprojection and moments of occlusion and the sun together.
+        JointVariance,       ///< Short-history variance of both.
+        JointWavelet,        ///< First wavelet pass of both. Each then takes its wider ones alone.
         Irradiance,          ///< Surface visibility or indirect light.
         Mixed,               ///< Direct visibility over independently accumulated indirect light.
         Probes,              ///< Diffuse queries with world-space irradiance samples.
