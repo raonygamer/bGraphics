@@ -17,12 +17,18 @@ namespace graphics::raster
     public:
         using Vector = scene::Camera::Vector; ///< Four shader components.
         std::vector<scene::Emitter> Sources;  ///< Deduplicated sources in observation order.
+        std::vector<std::uint64_t> Keys;      ///< Identity of each source, kept while the light moves or fades.
 
+        /// Empties the sources and their keys.
+        void Clear() noexcept;
         /// @param light Enabled XDK light record.
+        /// @note RenderWare refills the device's light slots for each object, so a record is
+        /// identified by its position: one that moves counts as a new light.
         void Add(const runner::d3d::layout::Light& light);
         /// @param point World position and range.
         /// @param tint Normalized RGB and strength.
-        void Add(const Vector& point, const Vector& tint);
+        /// @param track Identity of the particle track that follows the light.
+        void Add(const Vector& point, const Vector& tint, std::uint32_t track);
         /// Start one recording pass, keeping the tails of recently observed blasts.
         /// @param level Active mission, independent of streamed units.
         /// @param time Simulation time in seconds.
@@ -39,6 +45,15 @@ namespace graphics::raster
         bool AddEffect(Vector origin, std::string_view name, float start, float time, std::uint32_t slot = 0);
 
     private:
+        /// Kind of source, which keeps the identities of different kinds apart.
+        enum class Origin : std::uint8_t
+        {
+            Device = 1, ///< The title's enabled light record, at its position.
+            Particle,   ///< A tracked cluster of additive sprites.
+            Blast,      ///< A fireball's effect.
+            Fire        ///< A flame's effect.
+        };
+
         /// Copy of a fireball independent of its sprite allocation.
         struct Blast
         {
@@ -53,15 +68,28 @@ namespace graphics::raster
         unsigned mission = 0;      ///< Level owning the effect clock.
         float clock = 0;           ///< Simulation time at the start of collection.
 
+        /// @param origin Kind of source.
+        /// @param value Identity within its kind.
+        /// @return Identity among all sources.
+        static std::uint64_t Key(Origin origin, std::uint64_t value) noexcept;
+        /// @param origin Kind of effect.
+        /// @param pivot World pivot, which identifies an effect without a pool slot.
+        /// @param slot Stable pool slot, or zero.
+        /// @param start Scheduled playback time, which tells reuses of a slot apart.
+        /// @return Identity of the effect's light while it plays.
+        static std::uint64_t EffectKey(Origin origin, const Vector& pivot, std::uint32_t slot, float start) noexcept;
         /// @param origin Base of a live flame effect.
         /// @param name Particle template controlling the plume's extent.
         /// @param time Simulation time in seconds, frozen with the game.
-        void AddFire(Vector origin, std::string_view name, float time);
+        /// @param key Identity of the flame.
+        void AddFire(Vector origin, std::string_view name, float time, std::uint64_t key);
         /// @param origin World pivot.
         /// @param scale Template size.
         /// @param age Elapsed simulation seconds.
-        void AddBlast(Vector origin, float scale, float age);
+        /// @param key Identity of the fireball.
+        void AddBlast(Vector origin, float scale, float age, std::uint64_t key);
         /// @param source Candidate emitter in world space.
-        void Insert(scene::Emitter source);
+        /// @param key Identity of the light it describes.
+        void Insert(scene::Emitter source, std::uint64_t key);
     };
 }

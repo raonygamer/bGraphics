@@ -96,6 +96,7 @@ namespace graphics::rt
         void Mark(VkCommandBuffer commands, std::string_view label);
         std::array<std::array<scene::Camera::Vector, 2>, 8> wind = {}; ///< Wind bounds since each tile last refreshed.
         std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
+        std::vector<std::uint64_t> previousKeys;                       ///< Identities of those lights.
         std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.
         std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
         scene::Camera lastCamera = {};                                 ///< Sampled view shared by histories from the preceding frame.

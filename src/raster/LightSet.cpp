@@ -2,6 +2,7 @@
 #include <runner/d3d/D3DLayout.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace graphics::raster
@@ -40,7 +41,28 @@ namespace graphics::raster
         }
     }
 
-    void LightSet::Insert(scene::Emitter source)
+    std::uint64_t LightSet::Key(Origin origin, std::uint64_t value) noexcept
+    {
+        return std::uint64_t(origin) << 56 | (value & ((std::uint64_t(1) << 56) - 1));
+    }
+
+    std::uint64_t LightSet::EffectKey(Origin origin, const Vector& pivot, std::uint32_t slot, float start) noexcept
+    {
+        std::uint64_t value = std::uint64_t(slot) << 32 | std::bit_cast<std::uint32_t>(start);
+        // An instantaneous observation has no slot. Its pivot stays put.
+        if (!slot)
+            for (int i = 0; i < 3; ++i)
+                value = (value ^ std::bit_cast<std::uint32_t>(pivot[i])) * 0x9e3779b97f4a7c15u;
+        return Key(origin, value ^ value >> 56);
+    }
+
+    void LightSet::Clear() noexcept
+    {
+        Sources.clear();
+        Keys.clear();
+    }
+
+    void LightSet::Insert(scene::Emitter source, std::uint64_t key)
     {
         const auto& p = source.Position;
         const auto finite = [](float v)
@@ -51,11 +73,13 @@ namespace graphics::raster
             return;
         if (source.Shape[0] + source.Shape[1] + source.Shape[2] <= 0)
             source.Shape = { 1, 0, 5 / (p[3] * p[3]), 1 };
-        if (!std::ranges::contains(Sources, source))
-            Sources.push_back(source);
+        if (std::ranges::contains(Sources, source))
+            return;
+        Sources.push_back(source);
+        Keys.push_back(key);
     }
 
-    void LightSet::Add(const Vector& p, const Vector& tint)
+    void LightSet::Add(const Vector& p, const Vector& tint, std::uint32_t track)
     {
         // The fire already accounts for the plume. Preserve a brighter, short-lived blast at the same site.
         const auto brightness = std::max({ tint[0], tint[1], tint[2] }) * tint[3];
@@ -84,12 +108,12 @@ namespace graphics::raster
                 return;
         }
         const float radius = brightness >= .8f ? std::min(.6f, p[3] * p[3] * .01f) : 0;
-        Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } });
+        Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } }, Key(Origin::Particle, track));
     }
 
     void LightSet::BeginEffects(unsigned level, float time)
     {
-        Sources.clear();
+        Clear();
         if (mission != level || !(time >= clock) || !std::isfinite(time))
             blasts.clear();
         mission = level;
@@ -106,7 +130,7 @@ namespace graphics::raster
     {
         for (const auto& blast : blasts)
             if (!blast.Visible)
-                AddBlast(blast.Origin, blast.Scale, clock - blast.Start);
+                AddBlast(blast.Origin, blast.Scale, clock - blast.Start, EffectKey(Origin::Blast, blast.Origin, blast.Slot, blast.Start));
     }
 
     bool LightSet::AddEffect(Vector origin, std::string_view name, float start, float time, std::uint32_t slot)
@@ -118,7 +142,7 @@ namespace graphics::raster
             return false;
         if (name.starts_with("FL_W_"))
         {
-            AddFire(origin, name, time);
+            AddFire(origin, name, time, EffectKey(Origin::Fire, origin, slot, start));
             return true;
         }
         if (age >= BlastDuration || !name.starts_with("EX_"))
@@ -150,11 +174,11 @@ namespace graphics::raster
             else if (blasts.size() < 128)
                 blasts.push_back(current);
         }
-        AddBlast(origin, scale, age);
+        AddBlast(origin, scale, age, EffectKey(Origin::Blast, origin, slot, start));
         return true;
     }
 
-    void LightSet::AddBlast(Vector origin, float scale, float age)
+    void LightSet::AddBlast(Vector origin, float scale, float age, std::uint64_t key)
     {
         // Use the same clock that advances the effect. The range stays fixed
         // during decay so the shadow of a stationary object stays put.
@@ -171,10 +195,10 @@ namespace graphics::raster
         burst.Position = origin;
         burst.Colour = { power, power * (.4f + .24f * fade), power * (.1f + .2f * fade), .52f * scale };
         burst.Cone[3] = scene::Emitter::Explosion;
-        Insert(burst);
+        Insert(burst, key);
     }
 
-    void LightSet::AddFire(Vector origin, std::string_view name, float time)
+    void LightSet::AddFire(Vector origin, std::string_view name, float time, std::uint64_t key)
     {
         const auto plume = Distribution(name);
         const float scale = name.starts_with("FL_W_FIR_S") ? .5f : 1.f;
@@ -188,7 +212,7 @@ namespace graphics::raster
         fire.Position = origin;
         fire.Position[3] = FireRange * scale;
         fire.Colour = { FireRed * scale * (1.f + pulse), .70f * scale * (1.f + 1.2f * pulse), .40f * scale * (1.f + 1.4f * pulse), plume.Radius };
-        Insert(fire);
+        Insert(fire, key);
     }
 
     void LightSet::Add(const runner::d3d::layout::Light& light)
@@ -217,6 +241,9 @@ namespace graphics::raster
             for (int i = 0; i < 3; ++i)
                 axis[i] /= length;
         }
-        Insert(source);
+        std::uint64_t place = 0;
+        for (int i = 0; i < 3; ++i)
+            place = (place ^ std::bit_cast<std::uint32_t>(light.Position[i])) * 0x9e3779b97f4a7c15u;
+        Insert(source, Key(Origin::Device, place ^ place >> 56));
     }
 }

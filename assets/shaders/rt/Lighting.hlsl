@@ -63,13 +63,15 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);
 }
 
-// A negative radius denotes a radiance change at a steady flame. Refresh
+// Changes of the live sources, which are lit exactly every frame. A
+// negative radius denotes one that moved or changed its radiance: refresh
 // direct light immediately while keeping the converged indirect estimate.
-// Only a light that appeared, moved or went out makes stored bounce paths
-// stale: a flicker changes the radiance they carry, not where light comes from.
-void changes(float3 start, float3 end, float reach, out bool dirty, out bool reset, out bool bounceDirty, out bool bounceMoved)
+// A positive one denotes a light that appeared or went out. It makes stored
+// bounce paths stale, and shortens the diffuse history to its moving length
+// where the light it bounces changed most.
+void changes(float3 start, float3 end, float reach, out bool dirty, out bool switched, out bool bounceDirty, out bool bounceSwitched)
 {
-    dirty = reset = bounceDirty = bounceMoved = false;
+    dirty = switched = bounceDirty = bounceSwitched = false;
     float3 delta = end - start;
     const float inv = rcp(max(dot(delta, delta), .00001));
     for (uint i = 0; i < Counts.y; ++i)
@@ -82,12 +84,12 @@ void changes(float3 start, float3 end, float reach, out bool dirty, out bool res
         const float localRadius = abs(change.w) + .04;
         const float squared = dot(nearest, nearest);
         bounceDirty = bounceDirty || squared <= broad * broad;
-        bounceMoved = bounceMoved || (change.w > 0 && squared <= broad * broad);
+        bounceSwitched = bounceSwitched || (change.w > 0 && squared <= broad * broad);
         if (squared <= localRadius * localRadius)
         {
             dirty = true;
-            reset = change.w > 0;
-            if (reset)
+            switched = change.w > 0;
+            if (switched)
                 return;
         }
     }
@@ -444,7 +446,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         else
 #endif
 #ifdef EMITTER_RESERVOIRS
-            direct = flames(receiver, normal);
+            direct = liveLights(receiver, normal);
 #else
             direct = nearby(receiver, normal);
 #endif
@@ -674,13 +676,13 @@ void main(uint3 id : SV_DispatchThreadID)
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
     old.w = abs(old.w);
-    bool dirty = false, reset = false, bounceDirty = false, bounceMoved = false;
+    bool dirty = false, switched = false, bounceDirty = false, bounceSwitched = false;
     // A shifted sample always retraces direct visibility and already has
     // a short diffuse history. Only stationary cells can reuse actor shadows.
     const bool cache = Filter.w != 0;
     const bool reusable = cache && stationary && old.w > 0;
     if (reusable || (limit > 1 && old.w > 2))
-        changes(start, position, reach, dirty, reset, bounceDirty, bounceMoved);
+        changes(start, position, reach, dirty, switched, bounceDirty, bounceSwitched);
     bool motion = false;
 #ifdef VOLUME
     if (old.w > 0)
@@ -698,7 +700,7 @@ void main(uint3 id : SV_DispatchThreadID)
     bool refresh = wind;
 #ifndef VOLUME
     const bool bounceChanged = Trace.y && (queued || bounceDirty);
-    dirty = (Trace.x || reset) && dirty;
+    dirty = (Trace.x || switched) && dirty;
 #ifdef RESAMPLE
     if (stationary && sampledLastFrame(id.xy))
         dirty = true;
@@ -707,9 +709,9 @@ void main(uint3 id : SV_DispatchThreadID)
     if (reusable && bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
-        // Only a moved light is queued for the bounce paths. A flickering
-        // flame sends its change again with every frame.
-        Light[id.xy] = float4(old.rgb, queued || bounceMoved ? -old.w : old.w);
+        // Only a light that appeared or went out is queued for the bounce
+        // paths. One that moves or flickers sends its change every frame.
+        Light[id.xy] = float4(old.rgb, queued || bounceSwitched ? -old.w : old.w);
         return;
     }
 #endif
@@ -748,8 +750,9 @@ void main(uint3 id : SV_DispatchThreadID)
     Guide[id.xy] = float4(sky, depth);
     Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
 #else
-    if (reset)
-        old.w = min(old.w, 2);
+    // The light a live source bounces arrives as promptly as in motion.
+    if (switched)
+        old.w = min(old.w, Filter.y);
     float blockerRange;
     float3 direct;
     // The camera-facing normal of unresolved geometry cannot support a sharp
@@ -790,7 +793,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float ageScale;
 #ifdef BOUNCE_RESERVOIRS
     // Stored path radiance predates a light change within the bounce reach.
-    s_BounceStale = queued || bounceMoved || reset;
+    s_BounceStale = queued || bounceSwitched;
 #endif
     const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, blockerRange, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);

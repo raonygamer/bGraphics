@@ -83,7 +83,7 @@ namespace graphics::raster
             if (tint[3] < .015f)
                 return false;
         }
-        lights.Add(position, tint);
+        lights.Add(position, tint, Identity);
         return true;
     }
 
@@ -117,7 +117,7 @@ namespace graphics::raster
             if (!nearest)
             {
                 if (live < tracks.size())
-                    tracks[live++] = { cluster, 0, 1, true };
+                    tracks[live++] = { .Light = cluster, .Missing = 0, .Observations = 1, .Matched = true, .Identity = next++ };
                 continue;
             }
             nearest->Matched = true;

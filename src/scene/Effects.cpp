@@ -37,14 +37,19 @@ namespace graphics::scene
         rt::Options Settings;           ///< User's selection when drawing this frame.
 
         /// @param storage Queue-specific scratch space recycled after submission.
-        /// @param sources Only the time-varying lights. The level owns all fixtures.
-        /// @return Contiguous packet for the next queue.
-        std::span<const std::byte> Pack(std::vector<std::byte>& storage, std::span<const Emitter> sources) const
+        /// @param lights Only the time-varying lights, with their keys, or null. The level owns all fixtures.
+        /// @return Contiguous packet for the next queue: the marker, the sources, then their keys.
+        std::span<const std::byte> Pack(std::vector<std::byte>& storage, const raster::LightSet* lights = nullptr) const
         {
-            storage.resize(sizeof(Marker) + sources.size_bytes());
+            const auto sources = lights ? std::as_bytes(std::span(lights->Sources)) : std::span<const std::byte>();
+            const auto keys = lights ? std::as_bytes(std::span(lights->Keys)) : std::span<const std::byte>();
+            storage.resize(sizeof(Marker) + sources.size() + keys.size());
             std::memcpy(storage.data(), this, sizeof(Marker));
             if (!sources.empty())
-                std::memcpy(storage.data() + sizeof(Marker), sources.data(), sources.size_bytes());
+            {
+                std::memcpy(storage.data() + sizeof(Marker), sources.data(), sources.size());
+                std::memcpy(storage.data() + sizeof(Marker) + sources.size(), keys.data(), keys.size());
+            }
             return storage;
         }
 
@@ -53,9 +58,13 @@ namespace graphics::scene
         static void Unpack(std::span<const std::byte> bytes, raster::LightSet& lights)
         {
             bytes = bytes.subspan(sizeof(Marker));
-            lights.Sources.resize(bytes.size() / sizeof(Emitter));
-            if (!bytes.empty())
-                std::memcpy(lights.Sources.data(), bytes.data(), bytes.size());
+            const auto count = bytes.size() / (sizeof(Emitter) + sizeof(std::uint64_t));
+            lights.Sources.resize(count);
+            lights.Keys.resize(count);
+            if (!count)
+                return;
+            std::memcpy(lights.Sources.data(), bytes.data(), count * sizeof(Emitter));
+            std::memcpy(lights.Keys.data(), bytes.data() + count * sizeof(Emitter), count * sizeof(std::uint64_t));
         }
     };
 
@@ -399,7 +408,7 @@ namespace graphics::scene
         try
         {
             if (!marker.Shading.CollectLights())
-                return marker.Pack(packet, {});
+                return marker.Pack(packet);
             const auto frame = host.Renderer->GetFrameIndex();
             if (resolvedFrame != frame)
             {
@@ -407,7 +416,7 @@ namespace graphics::scene
                 surfaces->Illuminate(resolvedLights);
                 resolvedFrame = frame;
             }
-            return marker.Pack(packet, resolvedLights.Sources);
+            return marker.Pack(packet, &resolvedLights);
         }
         catch (const std::bad_alloc&)
         {
@@ -462,8 +471,8 @@ namespace graphics::scene
         if (shading.TraceWater)
             if (const auto* world = black::World::Get())
                 marker.Settings.Water = { world->Timer.Time * shading.Speed, shading.Waves, shading.Scale, 1 };
-        host.Direct3D->MarkPass(*this, marker.Pack(outgoing, enabled.Sources));
-        enabled.Sources.clear();
+        host.Direct3D->MarkPass(*this, marker.Pack(outgoing, &enabled));
+        enabled.Clear();
     }
 
     void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)

@@ -240,6 +240,7 @@ namespace graphics::rt
         {
             frame.Lights.reset();
             previousLights.clear();
+            previousKeys.clear();
             reflections.reset();
             radiance.reset();
             surface.reset();

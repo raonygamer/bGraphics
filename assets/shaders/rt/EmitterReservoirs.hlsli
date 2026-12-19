@@ -1,12 +1,14 @@
-// ReSTIR DI: spatiotemporal resampling of every local emitter.
-// A fresh reservoir enumerates each emitter in reach once, in proportion to
+// ReSTIR DI: spatiotemporal resampling of the level's placed lamps.
+// A fresh reservoir enumerates each lamp in reach once, in proportion to
 // its unshadowed irradiance. It competes with the receiver's reprojected
 // reservoir and neighbouring reservoirs of the previous frame, each
 // re-evaluated at this receiver. Only the winner is traced. A shadowed
 // winner keeps its confidence without weight, so the reservoirs learn which
-// emitters a receiver sees. The estimate is stochastic and joins the
-// filtered diffuse history instead of the direct image. Flames flicker every
-// frame and stay exact in the direct image, which follows them immediately.
+// lamps a receiver sees. The estimate is stochastic and joins the filtered
+// diffuse history instead of the direct image. Live sources (flames,
+// explosions, muzzle flashes, sparks and the game's own lights) change
+// faster than that history follows. They stay exact in the direct image,
+// which follows them immediately.
 #pragma once
 #include "ReservoirTable.hlsli"
 
@@ -14,17 +16,12 @@
 // visibility learned elsewhere, which one neighbour carries at a third of the cost.
 static const uint s_EmitterNeighbours = 1;
 
-// Emitters are matched by position across frames: the list is rebuilt
-// every frame and live sources may change their place in it.
-uint emitterIdentity(Emitter source)
+// A record holds the lamp's place in the level's light tree, which stays
+// put while the level's lights do: the history restarts when they change.
+// Confidence is stored in eighths.
+void storeEmitter(uint2 cell, uint index, float weight, float confidence)
 {
-    return hash(asuint(source.position.x) ^ hash(asuint(source.position.y) ^ hash(asuint(source.position.z)))) & ~255u;
-}
-
-// Confidence is stored in eighths below the identity.
-void storeEmitter(uint2 cell, uint index, uint identity, float weight, float confidence)
-{
-    reservoirRecords[recordSlot(cell, Trace.w, s_EmitterRecord)] = uint4(index, asuint(weight), identity | uint(round(confidence * 8)), Trace.w + 1);
+    reservoirRecords[recordSlot(cell, Trace.w, s_EmitterRecord)] = uint4(index, asuint(weight), uint(round(confidence * 8)), Trace.w + 1);
 }
 
 float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 normal, float depth)
@@ -33,9 +30,9 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     uint cursor = 0, chosen = 0, count = 0;
     float total = 0, chosenTarget = 0;
     Emitter source;
-    while (nextEmitter(cursor, Counts.x, origin, origin, source))
+    while (nextEmitter(cursor, Options.w, origin, origin, source))
     {
-        const float target = plume(source) ? 0 : importance(origin, normal, source);
+        const float target = importance(origin, normal, source);
         if (target <= 0)
             continue;
         ++count;
@@ -67,10 +64,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
             const float weight = asfloat(record.y);
             float target = 0;
             uint address = record.x;
-            // The list can shrink between frames. The change records that
-            // follow it carry the positions of vanished lights, so an index
-            // past its end would match their identity.
-            if (weight > 0 && address < Counts.x && nextEmitter(address, address + 1, origin, origin, source) && emitterIdentity(source) == (record.z & ~255u) && !plume(source))
+            if (weight > 0 && address < Options.w && nextEmitter(address, address + 1, origin, origin, source))
                 target = importance(origin, normal, source);
             // Shadowed and empty reservoirs count as evidence of darkness. A
             // lit one counts only if its emitter reaches this receiver: else
@@ -78,7 +72,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
             if (weight > 0 && !(target > 0))
                 continue;
             // Neighbours share the confidence of one reservoir.
-            const float m = min((record.z & 255u) / 8., k ? s_ReuseConfidence / s_EmitterNeighbours : s_ReuseConfidence);
+            const float m = min(record.z / 8., k ? s_ReuseConfidence / s_EmitterNeighbours : s_ReuseConfidence);
             confidence += m;
             const float mass = target * weight * m;
             if (!(mass > 0))
@@ -94,7 +88,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const float limit = min(confidence, s_ReuseConfidence);
     if (!(chosenTarget > 0))
     {
-        storeEmitter(cell, 0, 0, 0, limit);
+        storeEmitter(cell, 0, 0, limit);
         return 0;
     }
     const float weight = total / (confidence * chosenTarget);
@@ -111,25 +105,39 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     const uint pairs = s_PenumbraPairs;
     if (!exact)
         s_PenumbraPairs = 1;
-    // Flames never enter the reservoirs.
     const float3 light = fixture(origin, normal, source);
     s_PenumbraPairs = pairs;
     s_MovingAperture = false;
-    storeEmitter(cell, chosen, emitterIdentity(source), any(light > 0) ? weight : 0, limit);
+    storeEmitter(cell, chosen, any(light > 0) ? weight : 0, limit);
     return light * weight;
 }
 
-// The exact direct term left beside the reservoirs.
-float3 flames(float3 origin, float3 normal)
+// The exact direct term of the live sources, which follow the level's
+// light tree. A flame takes its pairs over the plume, any other source one
+// ray to its centre, as a faint fixture does. Every ray shares one traversal.
+float3 liveLights(float3 origin, float3 normal)
 {
     float3 sum = 0;
-    // Flames are live sources, which follow the static tree.
     uint cursor = Options.w;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, origin, origin, source))
     {
-        if (plume(source))
-            sum += source.colour.rgb * flameIrradiance(origin, normal, source);
+        const bool flame = plume(source);
+        float3 ray;
+        float distance;
+        // A flame's pivot can be hidden behind the rim that its plume rises above.
+        const uint count = flame ? max(1u, aperturePairs(falloff(origin, source, ray, distance), source)) * 2 : 1;
+        // A contribution too faint to show takes no ray, as in fixture().
+        const float least = flame ? 0 : .001 / max(source.colour.r, max(source.colour.g, source.colour.b));
+        float light = 0;
+        for (uint i = 0; i < count; ++i)
+        {
+            const float weight = flame ? falloff(origin, source, ray, distance, flameOffset(source, i, count)) : falloff(origin, source, ray, distance);
+            const float share = weight * saturate(dot(normal, ray));
+            if (share > least && visible(origin, ray, max(.003, distance - (flame ? .002 : emitterBias(source)))))
+                light += share;
+        }
+        sum += source.colour.rgb * (light / count);
     }
     return sum;
 }

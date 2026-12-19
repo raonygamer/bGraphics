@@ -44,6 +44,7 @@ namespace graphics::raster
             bool Matched;          ///< Claimed by one observation this frame.
             float Peak = 0;        ///< Energy retained from a bright, expanding burst.
             float Rise = 0;        ///< Seconds since the onset of the burst.
+            std::uint32_t Identity = 0; ///< Key of the light it follows, unique among recent tracks.
 
             /// @param seconds Time elapsed between observations.
             /// @param lights Lights selected for both direct and scattered contributions.
@@ -55,5 +56,6 @@ namespace graphics::raster
         std::array<Track, 128> tracks;     ///< Bounded history including fading lights.
         unsigned count = 0;                ///< Number of pending observations.
         unsigned live = 0;                 ///< Length of the active track prefix.
+        std::uint32_t next = 0;            ///< Identity of the next track, never reused by a reset.
     };
 }

@@ -42,32 +42,42 @@ int main()
     }
     if (lights.Sources.size() != 13 || lights.Sources[1].Position[2] != 12 || lights.Sources[1].Cone[3] != -1 || lights.Sources.back().Position[2] != 1)
         return 3;
-    lights.Add({ 5, 0, 1.5f, 1 }, { 1, 1, 0, 4 });
+    lights.Add({ 5, 0, 1.5f, 1 }, { 1, 1, 0, 4 }, 0);
     if (lights.Sources.back().Colour[0] != 4 || lights.Sources.back().Shape[2] != 5)
         return 4;
+    // A device light keeps its key while its colour changes and takes a new one where it moves.
+    LightSet keyed;
+    light.Position = { 1, 2, 3 };
+    keyed.Add(light);
+    light.Diffuse[0] = .5f;
+    keyed.Add(light);
+    light.Position[0] = 2;
+    keyed.Add(light);
+    if (keyed.Sources.size() != 3 || keyed.Keys.size() != 3 || keyed.Keys[0] != keyed.Keys[1] || keyed.Keys[2] == keyed.Keys[0])
+        return 90;
 
     ParticleTracker tracker;
-    lights.Sources.clear();
+    lights.Clear();
     tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
     tracker.Observe({ 5.25f, 0, 3, 2 }, { 0, 1, 0, 1 });
     tracker.Resolve(.016f, lights);
     if (lights.Sources.size() != 1 || first().Position[0] != 5.125f || first().Colour[0] != .5f || first().Colour[1] != .5f)
         return 5;
-    lights.Sources.clear();
+    lights.Clear();
     tracker.Resolve(.016f, lights);
     if (lights.Sources.size())
         return 6;
     for (int frame = 0; frame < 3; ++frame)
     {
-        lights.Sources.clear();
+        lights.Clear();
         tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
         tracker.Resolve(.016f, lights);
     }
-    lights.Sources.clear();
+    lights.Clear();
     tracker.Resolve(.06f, lights);
     if (lights.Sources.size() != 1 || std::abs(first().Colour[0] - std::exp(-1.f)) > 1.e-5f)
         return 7;
-    lights.Sources.clear();
+    lights.Clear();
     tracker.Resolve(.1f, lights);
     if (lights.Sources.size())
         return 8;
@@ -80,7 +90,7 @@ int main()
     // A single bright observation grows even after the sprite disappears.
     const auto burst = [&](float seconds)
     {
-        lights.Sources.clear();
+        lights.Clear();
         tracker.Resolve(seconds, lights);
         return lights.Sources.size() ? first().Colour[0] : 0.f;
     };
@@ -116,9 +126,27 @@ int main()
         return 21;
     tracker.Reset();
 
+    // A tracked light keeps its key while it moves and fades. A new track takes a new one.
+    lights.Clear();
+    tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
+    tracker.Resolve(.016f, lights);
+    const auto key = lights.Keys.size() == 1 ? lights.Keys.front() : 0;
+    lights.Clear();
+    tracker.Observe({ 5.1f, 0, 3, 2 }, { .5f, 0, 0, 1 });
+    tracker.Resolve(.016f, lights);
+    if (lights.Keys.size() != 1 || lights.Sources.size() != 1 || lights.Keys.front() != key)
+        return 88;
+    tracker.Reset();
+    lights.Clear();
+    tracker.Observe({ 5, 0, 3, 2 }, { 1, 0, 0, 1 });
+    tracker.Resolve(.016f, lights);
+    if (lights.Keys.size() != 1 || lights.Keys.front() == key)
+        return 89;
+    tracker.Reset();
+
     // A world event must survive a full sprite pool and never depend on
     // how many frames the camera saw. Ignore debris and inactive slots.
-    lights.Sources.clear();
+    lights.Clear();
     const LightSet::Vector pivot = { 0, 0, 0, 1 };
     // A culled fireball must follow the same clock as a continuously live
     // one. Simulate a missing pool entry, a pause, reappearance and reuse.
@@ -160,7 +188,7 @@ int main()
         return 43;
     const auto sample = [&](float age)
     {
-        lights.Sources.clear();
+        lights.Clear();
         lights.AddEffect(pivot, "EX_G_GRD", 0, age);
         return lights.Sources.empty() ? graphics::scene::Emitter{} : first();
     };
@@ -175,14 +203,14 @@ int main()
     if (lights.Sources.size() != 1 || first() != expanded)
         return 46;
     tracker.Reset();
-    lights.Sources.clear();
+    lights.Clear();
     lights.AddEffect(pivot, "FL_W_FIR_M02", 0, 0);
     lights.AddEffect(pivot, "EX_G_CAR", 0, .075f);
-    lights.Add(pivot, { 1, .5f, .2f, 4 });
+    lights.Add(pivot, { 1, .5f, .2f, 4 }, 0);
     lights.AddEffect({ 10, 0, 0, 1 }, "EX_G_BARREL", 0, .075f);
     if (lights.Sources.size() != 3 || lights.Sources[1].Cone[3] != graphics::scene::Emitter::Explosion || lights.Sources[2].Position[0] != 10)
         return 47;
-    lights.Sources.clear();
+    lights.Clear();
 
     // Treneska queues the tank flash and fire at the same time, a second apart.
     const std::string_view tank("EX_G_GAS\0xyz", 12);
@@ -192,11 +220,11 @@ int main()
         return 49;
     for (const auto name : { "EX_G_VCLEVO5", "EX_G_CAR03", "EX_G_BMETAL" })
     {
-        lights.Sources.clear();
+        lights.Clear();
         if (!lights.AddEffect(pivot, name, 1, 1.075f) || lights.Sources.size() != 1 || first().Cone[3] != graphics::scene::Emitter::Explosion)
             return 50;
     }
-    lights.Sources.clear();
+    lights.Clear();
 
     using graphics::scene::Fixture;
     using Gradient = Fixture::Gradient;
@@ -271,14 +299,14 @@ int main()
     fixture.Transform({ { { 0, 1, 0, 0 }, { -1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 5, 0, 3, 1 } } });
     if (fixture.Axis[0] != 1 || std::abs(fixture.Position[0] - 1.12f) > .001f || fixture.Position[2] != 3)
         return 20;
-    lights.Sources.clear();
+    lights.Clear();
     lights.AddEffect({ 5, 0, -4, 1 }, "FL_W_FIR_M02", 0, 0);
     const auto flame = first();
-    lights.Add({ 5, 1, -4, 2 }, { 1, .2f, 0, .4f });
-    lights.Add({ 5.1f, .3f, -4, 8 }, { 1, .6f, .3f, 1.2f });
+    lights.Add({ 5, 1, -4, 2 }, { 1, .2f, 0, .4f }, 0);
+    lights.Add({ 5.1f, .3f, -4, 8 }, { 1, .6f, .3f, 1.2f }, 0);
     if (lights.Sources.size() != 1 || first() != flame || first().Colour[3] <= 0)
         return 22;
-    lights.Add({ 5, .4f, -4, 8 }, { 1, .8f, .6f, 3 });
+    lights.Add({ 5, .4f, -4, 8 }, { 1, .8f, .6f, 3 }, 0);
     if (lights.Sources.size() != 2 || first() != flame)
         return 23;
 
@@ -286,10 +314,10 @@ int main()
     for (int frame = 0; frame < 120; ++frame)
     {
         const float seconds = frame / 60.f;
-        lights.Sources.clear();
+        lights.Clear();
         lights.AddEffect({ 5, 0, -4, 1 }, "FL_W_FIR_M02", 0, seconds);
         lights.AddEffect({ 5, 0, -4, 1 }, "FL_W_FIR_M02", 0, seconds);
-        lights.Add({ 5, .4f, -4, 2 }, { 1, .6f, .3f, 1.5f });
+        lights.Add({ 5, .4f, -4, 2 }, { 1, .6f, .3f, 1.5f }, 0);
         if (lights.Sources.size() != 1 || first().Position != flame.Position || first().Colour[3] != flame.Colour[3])
             return 29;
         dim = std::min(dim, first().Colour[0]);
@@ -310,7 +338,7 @@ int main()
     if (std::abs(barrel.Position[1] - .46f) > .005f || barrel.Cone[0] < .5f || barrel.Cone[3] != graphics::scene::Emitter::Fire)
         return 84;
     for (float power : { .1f, .81f, .86f, .95f })
-        lights.Add({ .1f, .48f, .06f, 4.82f }, { 1, .64f, .32f, power });
+        lights.Add({ .1f, .48f, .06f, 4.82f }, { 1, .64f, .32f, power }, 0);
     if (lights.Sources.size() != 1 || first() != barrel)
         return 85;
     lights.AddEffect({ 0, 0, 0, 1 }, "EX_G_BARREL", 10, 10.08f);

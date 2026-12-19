@@ -8,7 +8,7 @@
 #pragma once
 #include "ReservoirTable.hlsli"
 
-static bool s_BounceStale = false;            // a light changed within the bounce reach
+static bool s_BounceStale = false;            // a light appeared or went out within the bounce reach
 static const float s_BounceConfidence = 20;   // confidence limit of a bounce reservoir, in fresh paths
 
 struct PathVertex

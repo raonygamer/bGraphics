@@ -410,31 +410,31 @@ namespace graphics::rt
         {
             parameters.OldMinimum = previous->Minimum;
             parameters.OldMaximum = previous->Maximum;
-            if (previousLights != lights.Sources)
+            if (previousLights != lights.Sources || previousKeys != lights.Keys)
             {
-                const auto collect = [&](const auto& from, const auto& to, bool added)
+                // Live sources are lit exactly every frame. One that moved or
+                // changed its radiance keeps its key: a negative radius refreshes
+                // the receivers in its old and new reach. One that appeared or
+                // went out also makes the stored bounce paths there stale.
+                const auto collect = [&](const auto& from, const auto& fromKeys, const auto& to, const auto& toKeys, bool added)
                 {
-                    for (const auto& source : from)
+                    for (std::size_t i = 0; i < from.size(); ++i)
                     {
+                        const auto& source = from[i];
                         if (std::ranges::contains(to, source))
                             continue;
                         auto sphere = source.Position;
-                        // A flame changing intensity has one footprint and a reusable
-                        // bounce history. A moved or extinguished source has neither.
-                        if (source.Cone[3] == scene::Emitter::Fire && std::ranges::any_of(to, [&](const auto& other)
+                        if (const auto same = std::ranges::find(toKeys, fromKeys[i]); same != toKeys.end())
                         {
-                            return other.Cone[3] == scene::Emitter::Fire && other.Position == sphere;
-                        }))
-                        {
-                            if (!added)
+                            if (!added && to[std::size_t(same - toKeys.begin())].Position == sphere)
                                 continue;
                             sphere[3] = -sphere[3];
                         }
                         changes.push_back(sphere);
                     }
                 };
-                collect(previousLights, lights.Sources, false);
-                collect(lights.Sources, previousLights, true);
+                collect(previousLights, previousKeys, lights.Sources, lights.Keys, false);
+                collect(lights.Sources, lights.Keys, previousLights, previousKeys, true);
             }
         }
         if (!frame.Lights)
@@ -442,6 +442,7 @@ namespace graphics::rt
         parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes);
         parameters.Counts[1] = static_cast<unsigned>(changes.size());
         previousLights = lights.Sources;
+        previousKeys = lights.Keys;
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
         // Only the first dependency must also wait on the previous frame's
         // full-screen reads. Within the frame the signal producers are compute.
