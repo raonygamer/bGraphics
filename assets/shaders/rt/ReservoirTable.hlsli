@@ -31,14 +31,6 @@ float uniformDraw(uint seed)
     return (hash(seed) >> 8) * (1. / 16777216);
 }
 
-// Receiver of a previous lattice cell in world space.
-float3 previousReceiver(int2 cell, float depth)
-{
-    const float2 ndc = samplePixel(uint2(cell)) / Viewport.zw * float2(2, -2) + float2(-1, 1);
-    const float3 view = float3((ndc - OldLens.zw) / OldLens.xy, 1) * depth;
-    return mul((float3x3)OldView, view - OldView[3].xyz);
-}
-
 // Continuous lattice position of this receiver in the previous frame.
 bool previousLattice(float3 position, out float2 lattice)
 {

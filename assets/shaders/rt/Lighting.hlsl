@@ -478,6 +478,53 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     return gain;
 }
 
+#ifndef VOLUME
+static const uint s_InheritedTaps = 12;    // previous cells asked for their light
+static const float s_InheritedRadius = 20; // furthest of them, in cells
+static const float s_InheritedAge = 4;     // frames their average counts as
+
+static bool s_Inherited = false; // the history comes from receivers around this one
+
+// A receiver that motion has just uncovered has no history of its own. Start
+// it from the settled receivers around it on the same surface. A single bounce
+// path for each cell would show as dark blotches until enough others follow.
+float4 inheritedLight(float2 lattice, float3 position, float3 normal, float depth, uint2 target, out float second)
+{
+    second = 0;
+    const float3 place = pastPoint(position), facing = pastDirection(normal);
+    const float2 centre = clamp(lattice, 0, float2(Grid.xy) - 1);
+    const float turn = (hash((target.x + target.y * Grid.x) ^ hash(Trace.w)) >> 8) * (6.2831853 / 16777216);
+    const float spread = .05 + .03 * depth;
+    float4 total = 0;
+    float weight = 0;
+    for (uint i = 0; i < s_InheritedTaps; ++i)
+    {
+        float2 offset;
+        sincos(turn + i * 2.3999632, offset.y, offset.x);
+        const int2 q = int2(floor(centre + offset * (s_InheritedRadius * (i + .5) / s_InheritedTaps) + .5));
+        if (any(q < 0) || any(q >= int2(Grid.xy)))
+            continue;
+        const float4 prior = Previous.Load(int3(q, 0));
+        if (prior.w <= 0 || dot(unpackNormal(prior.xy), facing) < .9)
+            continue;
+        const float3 apart = previousReceiver(q, prior.w) - place;
+        if (abs(dot(facing, apart)) > .012 + .003 * depth)
+            continue;
+        const float4 sample = diffuseHistory(History.Load(int3(q, 0)));
+        const float age = abs(sample.w);
+        const float w = age / (1 + dot(apart, apart) / (spread * spread));
+        total += w * float4(sample.rgb, age);
+        second += w * prior.z;
+        weight += w;
+    }
+    if (weight <= 0)
+        return 0;
+    s_Inherited = true;
+    second /= weight;
+    return float4(total.rgb / weight, min(total.w / weight, s_InheritedAge));
+}
+#endif
+
 float4 reproject(float3 position, float3 ray, float depth, float3 normal, float trust, uint2 target, out bool stationary, out float4 guide)
 {
     stationary = false;
@@ -537,10 +584,14 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
 #endif
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
-    if (any(screen < 0) || any(screen >= Viewport.zw))
-        return 0;
     // Match the pixel centres used by samplePixel, including even strides.
     const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
+    if (any(screen < 0) || any(screen >= Viewport.zw))
+#ifdef VOLUME
+        return 0;
+#else
+        return Trace.y ? inheritedLight(lattice, position, normal, depth, target, guide.z) : 0;
+#endif
     const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
 #ifdef VOLUME
     // A new camera always retraces the current segment. Blend the sky and
@@ -602,7 +653,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
             weight += w;
         }
         if (weight < .05)
-            return 0;
+            return inheritedLight(lattice, position, normal, depth, target, guide.z);
         guide.z = second / weight;
         // The accepted taps lie on this receiver's plane. Their history is
         // as converged as their mean age. Scaling the age by the accepted
@@ -611,7 +662,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     }
     guide = Previous.Load(int3(cell, 0));
     if (abs(guide.w - old.z) > .012 + old.z * .007 || dot(unpackNormal(guide.xy), normal) < .94)
-        return 0;
+        return Trace.y ? inheritedLight(lattice, position, normal, depth, target, guide.z) : 0;
     stationary = all(abs(screen - samplePixel(cell)) < .12);
 #ifdef MIXED
     // The direct term is retained in place only for the same lattice cell.
@@ -775,13 +826,13 @@ void main(uint3 id : SV_DispatchThreadID)
     const bool reliable = trust >= .98 && depth < 80 && !refresh && !queued && !bounceDirty && !dirty && !motion;
     const uint2 key = probeKey(position, normal, depth);
     float4 prior;
-    if (reliable && !stationary && Grid.w && (old.w >= 4 || Counts.y == 0) && probeAt(key, prior))
+    if (reliable && !stationary && Grid.w && ((old.w >= 4 && !s_Inherited) || Counts.y == 0) && probeAt(key, prior))
     {
         // Lighting changes take precedence over a valid world address. Never
         // transfer a converged estimate across moving silhouettes.
         if (!moving(start, position, reach, Low, High) && !moving(start, position, reach, LastLow, LastHigh))
         {
-            if (old.w < 3)
+            if (old.w < 3 || s_Inherited)
             {
                 old = float4(prior.rgb, 3);
                 guide.z = prior.w;

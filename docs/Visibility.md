@@ -144,6 +144,8 @@ When direct shadows and indirect lighting run together, a separate RGBA16F image
 
 The indirect history stores mean RGB, sample count and the second moment of luminance. Each refreshed cell takes one cosine-weighted sample. After reprojection consumes the previous frame, two variance-guided wavelet passes reuse its guide and radiance images as scratch space. The passes sample neighbours one and two cells apart, rejecting differences in surface normal, plane and luminance. Direct light joins the result after filtering. The next frame reads the unfiltered mean, so repeated passes do not spread light farther over time.
 
+A receiver that motion has just uncovered, behind a moving object or at the edge of the screen, has no history. It starts from the settled receivers around it: twelve cells of the previous frame, up to 20 cells away, on the same plane with the same normal, weighted by age and distance. Their average counts as at most four frames, so the receiver's own paths soon replace it. Until a receiver reaches the history that moving cells keep, the first filter pass also reads 16 cells up to 12 away, with more weight for longer histories. Neither step traces a ray. Before both, one bounce path for each cell showed as dark blotches that followed the camera.
+
 ### Camera motion at Vratska Dockyard
 
 The active gameplay unit selects a fixed sun or moon direction where the [lighting study](lighting/README.md) supplies an estimate. Preloading a neighbouring unit leaves that direction unchanged. When gameplay crosses the boundary, the renderer updates the light even if both meshes remain resident. The surface and air passes invalidate history when the direction or radiance changes.

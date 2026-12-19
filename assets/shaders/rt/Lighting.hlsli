@@ -55,6 +55,14 @@ float2 samplePixel(uint2 cell)
     return min(float2(cell * Grid.z + Grid.z / 2) + .5, Viewport.zw - .5);
 }
 
+// Receiver of a previous lattice cell in world space.
+float3 previousReceiver(int2 cell, float depth)
+{
+    const float2 ndc = samplePixel(uint2(cell)) / Viewport.zw * float2(2, -2) + float2(-1, 1);
+    const float3 view = float3((ndc - OldLens.zw) / OldLens.xy, 1) * depth;
+    return mul((float3x3)OldView, view - OldView[3].xyz);
+}
+
 float2 fold(float2 v)
 {
     return (1 - abs(v.yx)) * select(v.xy >= 0, 1., -1.);
