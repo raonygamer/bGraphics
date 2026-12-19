@@ -403,7 +403,7 @@ namespace graphics::rt
         const float rays = float(options.Rays ? options.Rays : preset.Rays);
         // The shared passes and the sun's steps read one block, where the
         // occlusion's radius gives way to the validity of its history.
-        const Effect occlusion = { previous.WorldToView, previous.Projection, size, { options.Radius, options.Strength, rays, 0 }, { number, preset.Reach | SparseKernel, 0, options.AOHistory } };
+        const Effect occlusion = { previous.WorldToView, previous.Projection, size, { options.Radius, options.Strength, rays, open ? 1.f : 0.f }, { number, preset.Reach | SparseKernel, 0, options.AOHistory } };
         const Effect both = { previous.WorldToView, previous.Projection, size, { open ? 1.f : 0.f, 0, 0, lit ? 1.f : 0.f }, { number, preset.Reach | SparseKernel, 1, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&occlusion, 1)), 1);
         frame.Write(std::as_bytes(std::span(&both, 1)), Submission::SunBlock);
@@ -425,7 +425,7 @@ namespace graphics::rt
         const auto* moments = &t.Moments[index];
         dispatch(Stage::SunSamples, { .Output = &t.Lit[0], .Mask = mask, .Second = guides });
         finish(Stage::SunSamples);
-        dispatch(Stage::JointOcclusion, { .History = &t.Lit[0], .Output = &t.Samples, .Mask = mask, .Second = guides });
+        dispatch(Stage::JointOcclusion, { .Guides = &t.Guides[index ^ 1], .History = &t.Lit[0], .Moments = &t.History, .Output = &t.Samples, .Mask = mask, .Second = guides });
         finish(Stage::JointOcclusion);
         dispatch(Stage::JointTemporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Samples, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = &t.Ages });
         finish(Stage::JointTemporal);

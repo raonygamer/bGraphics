@@ -40,7 +40,8 @@ void main(uint3 id : SV_DispatchThreadID)
     s_Held = (Stencil.Load(int3(texelPixel(id.xy), 0)) & 0x20u) != 0;
     const bool moved = value.y >= s_MovedSample;
     value.y -= moved ? s_MovedSample : 0;
-    value = select(present, value, 1);
+    const bool rested = value.x >= s_RestedSample;
+    value = select(and(present, bool2(!rested, true)), value, 1);
 
     float2 history = 0, frames = 0, found = 0;
     float4 moments = 0;
@@ -84,7 +85,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const float2 scale = 1 / max(found, 0.01);
     history *= scale;
     moments *= scale.xxyy;
-    frames = select(kept, min(frames * scale + 1, s_HistoryLimit), 1);
+    // Occlusion that was not traced keeps its history as it is.
+    const float2 traced = float2(rested && kept.x ? 0 : 1, 1);
+    frames = select(kept, min(frames * scale + traced, s_HistoryLimit), 1);
     // The sun's edges are sharp and take the sharp kernel.
     if (found.y > .999 && highest > lowest)
     {
@@ -98,9 +101,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const float2 least = max(float2(0, moved ? s_MovingShare : 0), 1 / frames);
     const float2 signalShare = select(kept, max(s_SignalBlend, least), 1);
     const float2 momentShare = select(kept, max(s_MomentBlend, least), 1);
-    moments = lerp(moments, float4(value.x, value.x * value.x, value.y, value.y * value.y), momentShare.xxyy);
+    moments = lerp(moments, float4(value.x, value.x * value.x, value.y, value.y * value.y), (momentShare * traced).xxyy);
     const float2 remaining = signalShare / (2 - signalShare);
-    const float2 mean = select(present, lerp(history, value, signalShare), 1);
+    const float2 mean = select(present, lerp(history, value, signalShare * traced), 1);
     const float2 variance = select(present, max(0, moments.yw - moments.xz * moments.xz) * remaining, float2(0, s_Absent));
     frames = select(present, frames, 0);
     Integrated[id.xy] = float4(mean.x, variance.x, mean.y, variance.y);

@@ -566,6 +566,17 @@ Same setup, two runs of each build:
 | Vratska Dockyard unit 2 | 1.78 ms | 1.60 ms | −9.7% | 0.30 ms | 0.25 ms | −18.7% | 6.30 ms | 6.03 ms | −4.3% |
 | Tivliz Asylum unit 5 | 1.30 ms | 1.15 ms | −11.8% | 0.23 ms | 0.17 ms | −25.4% | 6.15 ms | 5.95 ms | −3.3% |
 
+Since 0.27.9 occlusion rests in the same way where it shares the sun's filter. A receiver with at least 16 frames of history traces its ray every other frame, in alternating workgroups. In between the temporal pass carries its value, moments and age over unchanged. Before it skips a ray, the trace puts the previous texel through the temporal filter's own test, so a receiver that loses its history always has a fresh sample. Occlusion that changes settles in twice the frames. The settled picture is about 0.7% darker than without it. Keeping the first wavelet step out of the history in resting frames, or stepping the ray sequence only in traced ones, did not change that.
+
+| Area | Occlusion rays, 0.27.8 | Occlusion rays, 0.27.9 | Change | Frame, 0.27.8 | Frame, 0.27.9 | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Treneska Border Crossing unit 5 | 0.98 ms | 0.71 ms | −27.8% | 7.94 ms | 7.69 ms | −3.1% |
+| Spetriniv Gulag unit 4 | 0.62 ms | 0.44 ms | −29.1% | 6.72 ms | 6.53 ms | −2.9% |
+| Vratska Dockyard unit 2 | 0.49 ms | 0.35 ms | −28.3% | 6.04 ms | 5.88 ms | −2.7% |
+| Tivliz Asylum unit 5 | 0.35 ms | 0.27 ms | −23.7% | 5.93 ms | 5.82 ms | −1.7% |
+
+One ray at a reflection's hit, toward the lamp or the sun as for a bounce, was measured too. It saved 0.7% of the frame at most, so reflections keep both rays.
+
 ### Regression routes
 
 The [regression test](Regression.md) covers fixed camera paths without a person watching. These routes cover what it does not.

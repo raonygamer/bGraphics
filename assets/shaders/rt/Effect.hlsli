@@ -100,6 +100,9 @@ float4 diffuseHistory(float4 signal)
 // Added to a sun sample whose caster moved, where one image holds occlusion and the sun.
 static const float s_MovedSample = 2;
 
+// An occlusion sample that was not traced this frame, since its history has settled.
+static const float s_RestedSample = 2;
+
 bool inside(int2 texel)
 {
     return all(texel >= 0) && all(texel < int2(Size.xy));

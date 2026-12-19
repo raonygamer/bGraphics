@@ -36,10 +36,33 @@ Texture2D<float2> Filtered : register(t6);
 #endif
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guides : register(u1);
 Texture2D<float4> PreviousGuides : register(t3);
+#ifdef JOINT
+Texture2D<float4> PreviousHistory : register(t7); // occlusion, the sun, and the frames of each
+#else
 Texture2D<float4> PreviousMoments : register(t7);
+#endif
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Signal : register(u0);
 
-#ifndef JOINT
+#ifdef JOINT
+static const float s_RestFrames = 16; // frames of history from which a receiver may skip its rays
+
+// A receiver with a long history traces every other frame. Whole workgroups
+// alternate, so that no lane waits for another's rays. The previous texel has
+// to pass the temporal filter's own test, which then finds that history too.
+bool rests(uint2 texel, float3 position, float3 normal)
+{
+    if (Settings.w == 0 || (((texel.x >> 3) + (texel.y >> 3) + Sequence.x) & 1) == 0)
+        return false;
+    const float3 before = mul(float4(pastPoint(position), 1), PreviousWorldToView).xyz;
+    if (before.z <= 0)
+        return false;
+    const int2 q = int2(round(previousTexel(before)));
+    if (!inside(q) || PreviousHistory.Load(int3(q, 0)).z < s_RestFrames)
+        return false;
+    const float4 other = PreviousGuides.Load(int3(q, 0));
+    return other.w > 0 && abs(other.w - before.z) <= .02 + before.z * .02 && dot(normalize(other.xyz), normalize(pastDirection(normal))) >= .85;
+}
+#else
 // Only the subpixel residual represents drift on a camera move. Carry the
 // prior filtered value and its moments together, bounding both the cumulative
 // error and the number of successive transfers across the sampling lattice.
@@ -191,7 +214,8 @@ void main(uint3 id : SV_DispatchThreadID)
     refresh = nearModel(origin, 2048) && ((phase + Sequence.x) & 7u) == 0;
 #endif
 #ifdef JOINT
-    Signal[id.xy] = float2(openShare(position, normal, depth, id.xy, first, rays), sunSample(id.xy));
+    const float open = rests(id.xy, position, normal) ? s_RestedSample : openShare(position, normal, depth, id.xy, first, rays);
+    Signal[id.xy] = float2(open, sunSample(id.xy));
 #else
     float travel;
     int2 source;
