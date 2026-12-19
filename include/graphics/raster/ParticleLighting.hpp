@@ -1,6 +1,5 @@
 #pragma once
 
-#include <chrono>
 #include <graphics/raster/ParticleTracker.hpp>
 #include <runner/nv2a/TextureCache.hpp>
 
@@ -24,8 +23,7 @@ namespace graphics::raster
         void Resolve(LightSet& lights);
 
     private:
-        using Vector = LightSet::Vector;         ///< Four components.
-        using Clock = std::chrono::steady_clock; ///< Real-time response for transient lights.
+        using Vector = LightSet::Vector; ///< Four components.
 
         /// One original texture revision, independent of HD replacements.
         struct Image
@@ -47,8 +45,8 @@ namespace graphics::raster
         std::vector<std::byte> compressed;       ///< Reused top-level blocks.
         std::vector<std::uint32_t> decoded;      ///< Reused BGRA texels.
         ParticleTracker tracker;                 ///< Time-dependent lights.
-        Clock::time_point last = {};             ///< Last filter update.
         std::uint64_t previous = UINT64_MAX;     ///< Last submitted frame.
         float time = 0;                          ///< Last observed level time.
+        float resolved = 0;                      ///< Level time of the last filter update.
     };
 }

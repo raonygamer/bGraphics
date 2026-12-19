@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace graphics::raster
 {
@@ -33,7 +34,7 @@ namespace graphics::raster
         if (seconds < time || (previous != frame && previous + 1 != frame))
         {
             tracker.Reset();
-            last = {};
+            resolved = seconds;
         }
         time = seconds;
         previous = frame;
@@ -161,9 +162,7 @@ namespace graphics::raster
 
     void ParticleLighting::Resolve(LightSet& lights)
     {
-        const auto now = Clock::now();
-        const float seconds = last == Clock::time_point{} ? 1.f / 60 : std::chrono::duration<float>(now - last).count();
-        last = now;
-        tracker.Resolve(seconds, lights);
+        // The sprites move and fade with the world, so their light does too.
+        tracker.Resolve(time - std::exchange(resolved, time), lights);
     }
 }

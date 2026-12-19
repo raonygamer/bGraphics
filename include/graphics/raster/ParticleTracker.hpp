@@ -13,7 +13,7 @@ namespace graphics::raster
         /// @param position Centre and radius in metres.
         /// @param tint Colour and intensity of this observation.
         void Observe(Vector position, Vector tint) noexcept;
-        /// @param seconds Real time since the last camera.
+        /// @param seconds World time since the last camera.
         /// @param lights Selected light volumes for this view.
         void Resolve(float seconds, LightSet& lights);
         /// Discard live and pending observations at a camera discontinuity.
