@@ -302,12 +302,16 @@ namespace graphics::rt
         const auto& previous = valid ? prior : camera;
         const Effect constants = { previous.WorldToView, previous.Projection, { t.Size.width, t.Size.height, preset.Divisor, pass.DepthSamples.View ? static_cast<std::uint32_t>(pass.Samples) : 1u }, { options.Radius, options.Strength, float(preset.Rays), valid ? 1.f : 0.f }, { static_cast<std::uint32_t>(info.Frame), preset.Reach | (options.SparseAO ? SparseKernel : 0u), options.Tracing == Mode::Static || cached, options.AOHistory } };
         frame.Write(std::as_bytes(std::span(&constants, 1)), 1);
+        const auto trace = cached ? Stage::Cached : (mask ? Stage::OcclusionMasked : Stage::Occlusion);
+        // The cache takes over hemisphere rays of the bounce. Tracing at every
+        // pixel takes over the receivers of the sun's own trace.
+        const auto* shared = cached ? (share ? bounce : nullptr) : (half ? nullptr : frame.Receivers);
         const auto dispatch = [&](Stage stage, Inputs inputs, std::uint32_t step = 0)
         {
             const auto size = (stage == Stage::Refine || stage == Stage::RefineMasked) ? full : t.Size;
             const auto set = frame.Bind(pass, stage, inputs, step);
             const auto program = stage == Stage::Wavelet && !step ? Stage::LocalWavelet : stage;
-            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(program, pass, inputs.Third != nullptr, share && stage == Stage::Cached));
+            vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(program, pass, inputs.Third != nullptr, stage == trace && shared));
             vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
             vkCmdDispatch(pass.Commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
             const bool refined = stage == Stage::Refine || stage == Stage::RefineMasked;
@@ -318,13 +322,12 @@ namespace graphics::rt
         const auto index = t.Index;
         auto* guides = &t.Guides[index];
         auto* moments = &t.Moments[index];
-        const auto trace = cached ? Stage::Cached : (mask ? Stage::OcclusionMasked : Stage::Occlusion);
         const auto* priorGuides = filter ? &t.Guides[index ^ 1] : nullptr;
         const auto* statistics = filter ? &t.Moments[index ^ 1] : nullptr;
         const auto* last = preset.Steps == 1 ? &t.History : &t.Work[preset.Steps % 2];
         const auto* metrics = options.Heatmap() ? &t.Metrics : nullptr;
         const bool temporal = options.View == Debug::Rejection;
-        dispatch(trace, { .Guides = priorGuides, .Signal = share ? bounce : nullptr, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
+        dispatch(trace, { .Guides = priorGuides, .Signal = shared, .History = filter ? last : nullptr, .Moments = statistics, .Output = &t.Noisy, .Mask = mask, .Second = guides, .Third = temporal ? nullptr : metrics });
         Keep(pass, "occlusion-guide", *guides);
         Keep(pass, "occlusion-raw", t.Noisy);
         auto* input = &t.Noisy;

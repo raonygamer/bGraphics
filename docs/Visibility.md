@@ -276,6 +276,18 @@ The first table compares the rods view in Veblensk City Streets unit 1 at full s
 | Still, full softness | 9.49 ms | 9.43 ms | −0.6% |
 | Reloading, full softness | 10.86 ms | 10.92 ms | +0.6% |
 
+Since 0.27.3 a surface turned away from the sun traces no ray to it: such a ray could only meet the surface it starts from. This needs a normal that is known for certain. Cards, which let light through their gaps, and receivers without a trusted normal still trace. Occlusion at every pixel takes the receivers the sun's trace has found this frame, so a normal that only a ray recovers costs one ray instead of two. The filters both signals share skip work that cannot change a value. A tile of the first wavelet step whose 144 inputs are equal and carry no variance returns them without reading its guides, and the history takes its sharp kernel only where its four nearest texels differ.
+
+The table compares medians on a walk through Naszran Town on an RX 7600 under Linux, with FSR 3 Quality at 1920×1080 output, Ultra, Full tracing and every RT effect. Both versions ran twice in alternation, and each version's two frame times lie within 0.03 ms. Each figure is a median of its own, so the passes do not add up to the total.
+
+| Naszran Town, walking | 0.27.2 | 0.27.3 | Change |
+|---|---:|---:|---:|
+| Sun rays | 0.90 ms | 0.48 ms | −46.0% |
+| Occlusion rays | 1.00 ms | 0.87 ms | −13.2% |
+| Sun's wavelet steps | 0.31 ms | 0.20 ms | −37.7% |
+| Ray tracing | 8.20 ms | 7.67 ms | −6.5% |
+| Frame time | 10.02 ms | 9.44 ms | −5.8% |
+
 0.26.49 removed the Sun Softness setting and the point sun with it. The sun and moon keep their real angular radius of 0.00465 radians, the former 100%. The shadow maps' filter keeps its former default radius of two texels.
 
 In the two fixed tunnel views this reduced median RT time from 7.68 to 7.44 ms and 8.88 to 8.49 ms. The moving tunnel sweep stayed near 12.5 ms. An earlier test reprojected direct light with an additional history image and four matching taps. It slowed the hillside sweep from 9.11 to 9.58 ms without improving the forest, so that path was dropped.

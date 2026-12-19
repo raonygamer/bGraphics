@@ -528,6 +528,7 @@ namespace graphics::rt
                 const auto* guides = &s.Guides[index];
                 const auto* moments = &s.Moments[index];
                 dispatch(Stage::SunSamples, { .Output = &s.Noisy, .Mask = mask, .Second = guides });
+                frame.Receivers = guides;
                 Keep(pass, "sun-samples", s.Noisy);
                 shadow = &s.Noisy;
                 if (!raw)

@@ -64,12 +64,27 @@ void main(uint3 id : SV_DispatchThreadID, uint3 lane : SV_GroupThreadID)
             return;
         }
         const int2 base = int2(id.xy - lane.xy) - 2;
+        const int2 last = int2(Size.xy) - 1;
+        // Averaging equal values without variance returns them. A tile wholly
+        // in the sun or in shadow needs neither its guides nor the kernel.
+        const float2 first = Signal.Load(int3(min(base + 2, last), 0));
+        bool varied = first.y != 0;
         for (uint i = lane.y * 8 + lane.x; i < 144; i += 64)
         {
-            const int2 q = clamp(base + int2(i % 12, i / 12), 0, int2(Size.xy) - 1);
-            TileSignal[i] = Signal.Load(int3(q, 0));
-            TileGuides[i] = Guides.Load(int3(q, 0));
+            TileSignal[i] = Signal.Load(int3(clamp(base + int2(i % 12, i / 12), 0, last), 0));
+            varied = varied || any(TileSignal[i] != first);
         }
+        if (varied)
+            InterlockedOr(Active, 2);
+        GroupMemoryBarrierWithGroupSync();
+        if (Active == 1)
+        {
+            if (present)
+                Output[id.xy] = first;
+            return;
+        }
+        for (uint i = lane.y * 8 + lane.x; i < 144; i += 64)
+            TileGuides[i] = Guides.Load(int3(clamp(base + int2(i % 12, i / 12), 0, last), 0));
         GroupMemoryBarrierWithGroupSync();
     }
 #endif

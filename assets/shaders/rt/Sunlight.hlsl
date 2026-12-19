@@ -52,12 +52,16 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 normal = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
     const float3 position = cameraPosition() + worldDirection(viewRay(pixel)) * depth;
     // At a subpixel rail the neighbouring depth can belong to the room.
-    if (trust < 1)
-        recoverNormal(position, depth, normal, patterned(pixel));
+    if (trust < 1 && recoverNormal(position, depth, normal, patterned(pixel)))
+        trust = 1;
     const float3 origin = position + normal * min(.08, .009 + depth * .0008);
     // Each pixel turns its own copy of one low-discrepancy sequence, so
     // its history covers the disk and neighbours carry independent errors.
-    const float range = blocker(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon);
+    // A surface turned away from the sun shadows itself: its ray could only
+    // meet the surface it starts from. A card lets light through its gaps, and
+    // an untrusted normal may face anywhere.
+    const bool turned = trust >= 1 && !patterned(pixel) && dot(normal, Sun.xyz) < -.05;
+    const float range = turned ? 1 : blocker(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon);
     // A caster that moved since the last frame leaves or casts a shadow the
     // history does not know. So does the world under a held model that
     // turns with the camera. A disk ray leaves the sun's axis by Sun.w per

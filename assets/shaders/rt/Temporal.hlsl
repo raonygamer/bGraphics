@@ -125,7 +125,8 @@ void main(uint3 id : SV_DispatchThreadID)
     // resampled every frame, which compounds into a blur. A signal with
     // sharp edges takes a Catmull-Rom kernel over the surrounding texels
     // when all four nearest belong to this surface, kept within their range.
-    if ((Sequence.y & 0x200u) && found > .999)
+    // Equal neighbours leave it none to add.
+    if ((Sequence.y & 0x200u) && found > .999 && highest > lowest)
     {
         const float4 across = catmullRom(part.x), down = catmullRom(part.y);
         float sharp = 0;

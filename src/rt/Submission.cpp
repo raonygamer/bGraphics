@@ -45,7 +45,7 @@ namespace graphics::rt
         Reflections.reset();
         Radiance.reset();
         Surface.reset();
-        CellGuide = CellLight = nullptr;
+        CellGuide = CellLight = Receivers = nullptr;
         Air.reset();
     }
 
@@ -122,7 +122,7 @@ namespace graphics::rt
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
         const bool occlusion = stage == Stage::Occlusion || stage == Stage::OcclusionMasked || stage == Stage::Cached;
-        if (stage == Stage::Cached && !inputs.Signal)
+        if (occlusion && !inputs.Signal)
             bind(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         if (occlusion && !inputs.Guides)
         {

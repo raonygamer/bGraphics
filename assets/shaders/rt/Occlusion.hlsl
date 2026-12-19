@@ -16,6 +16,9 @@ float diffuseVisibility(uint2 pixel)
     const float age = Bounce.Load(int3(pixel >> 1, 0)).w;
     return abs(age) >= s_BounceScale ? float(age > 0) : -1;
 }
+#else
+// The sun's guide of this frame, bound when s_Share is set.
+Texture2D<float4> Receivers : register(t5);
 #endif
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guides : register(u1);
@@ -114,9 +117,10 @@ void main(uint3 id : SV_DispatchThreadID)
         s_Visibility = 1 | 8;
         s_Held = true;
     }
+    const float3 position = worldPosition(pixel, depth);
+#ifdef STATIC_CACHE
     float trust;
     float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
-    const float3 position = worldPosition(pixel, depth);
     bool recovered = false;
     [branch]
     if (trust < 1)
@@ -127,8 +131,23 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     // Match the guide read by the temporal filter without an intervening dispatch.
     const float4 guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
-    Guides[id.xy] = guide;
     const float3 normal = s_Share ? receiver : normalize(guide.xyz);
+#else
+    // The sun's trace has found the same receivers. It leaves out the
+    // first-person model, whose normals no ray recovers either.
+    float4 guide = s_Share ? Receivers.Load(int3(id.xy, 0)) : 0;
+    if (guide.w <= 0)
+    {
+        float trust;
+        float3 receiver = receiverNormal(pixel, 0, viewRay(pixel) * depth, trust);
+        if (!s_Share && trust < 1 && recoverNormal(position, depth, receiver, patterned(pixel)))
+            trust = 1;
+        // Match the guide read by the temporal filter without an intervening dispatch.
+        guide = f16tof32(f32tof16(float4(receiver * max(trust, s_LeastTrust), depth)));
+    }
+    const float3 normal = normalize(guide.xyz);
+#endif
+    Guides[id.xy] = guide;
     uint rays = uint(Settings.z);
     const uint first = (Sequence.x % 1024) * rays;
     bool live = false, moving = false, refresh = false;
