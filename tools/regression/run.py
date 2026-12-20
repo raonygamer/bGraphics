@@ -38,10 +38,18 @@ BLACK = 16    # Brightness, of 255, no pixel reaches while a stage has yet to fa
 
 def package(build):
     """Return the package folder of an installed version or a path."""
-    for folder in (RUNNER / "run/mods" / f"{UUID}@{build}", pathlib.Path(build)):
+    for folder in (RUNNER / "run/mods" / f"bgraphics@{build}", pathlib.Path(build)):
         if (folder / "mod.json").is_file():
             return folder.resolve()
     sys.exit(f"{build}: no such version or package")
+
+
+def runtime():
+    """Return the package folder of the newest bundled bFoundry, the one bRunner loads."""
+    folders = [manifest.parent for manifest in (RUNNER / "run/mods/bundled").glob("bfoundry@*/mod.json")]
+    if not folders:
+        sys.exit("no bundled bFoundry: build bRunner first")
+    return max(folders, key=lambda folder: [int(number) for number in folder.name.partition("@")[2].split(".")])
 
 
 def running():
@@ -51,7 +59,7 @@ def running():
 
 def keep(packages, builds, recorder):
     """Copy what the runs load, so that a build finishing meanwhile cannot change it between them."""
-    shutil.copytree(RUNNER / "run/mods/bundled/bfoundry", packages / "bfoundry")
+    shutil.copytree(runtime(), packages / "bfoundry")
     shutil.copytree(recorder, packages / "recorder")
     return [pathlib.Path(shutil.copytree(build, packages / str(index))) for index, build in enumerate(builds)]
 
