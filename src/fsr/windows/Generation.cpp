@@ -72,7 +72,9 @@ namespace graphics::fsr::windows
         }
         const auto& h = *signals;
         VkFormat format = VK_FORMAT_UNDEFINED;
-        if (!frame.HDR10)
+        // This fallback receives the ungraded scene. Let the provider use the
+        // composed back buffer when a comparison would classify grading as HUD.
+        if (!frame.HDR10 && !frame.GammaRamp && !frame.ColourRows)
             format = h.PictureFormat;
         if (effect && hudless != format)
         {
