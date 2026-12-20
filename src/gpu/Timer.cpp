@@ -33,8 +33,12 @@ namespace graphics::gpu
             foundry::Logger::Warn("rt: gpu timing unavailable, queue family {} has no timestamps", family);
             return;
         }
+        const auto compute = pass.GetQueueFamilies()[1];
+        const auto valid = compute < count ? families[compute].timestampValidBits : 0;
+        asyncMask = valid >= 64 ? UINT64_MAX : (std::uint64_t(1) << valid) - 1;
+        asyncSlots.resize(pass.SlotCount);
         mask = bits >= 64 ? UINT64_MAX : (std::uint64_t(1) << bits) - 1;
-        const VkQueryPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = Capacity * pass.SlotCount };
+        const VkQueryPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = (Capacity + 2) * pass.SlotCount };
         Check(vkCreateQueryPool(owner, &info, nullptr, &pool), "vkCreateQueryPool");
         results.resize(2 * Capacity);
         start = Now();
@@ -61,6 +65,33 @@ namespace graphics::gpu
         current = pass.Slot;
         vkCmdResetQueryPool(pass.Commands, pool, current * Capacity, Capacity);
         Mark(pass.Commands, {});
+        ++cpuFrames;
+        cpuStart = Now();
+    }
+
+    void Timer::MarkCPU(std::string_view label)
+    {
+        if (current == UINT32_MAX)
+            return;
+        const auto now = Now();
+        auto total = std::ranges::find(cpu, label, &Total::Label);
+        if (total == cpu.end())
+            total = cpu.insert(cpu.end(), { label });
+        total->Nanoseconds += double(now - cpuStart);
+        cpuStart = now;
+    }
+
+    void Timer::AsyncBuild(VkCommandBuffer commands, bool begin)
+    {
+        if (current == UINT32_MAX || !asyncMask)
+            return;
+        // The drawing queue can reset its range concurrently. Reset these
+        // two timestamps on the queue that owns the independent builds.
+        const auto first = Capacity * std::uint32_t(points.size()) + 2 * current;
+        if (begin)
+            vkCmdResetQueryPool(commands, pool, first, 2);
+        vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first + !begin);
+        asyncSlots[current] = !begin;
     }
 
     void Timer::Mark(VkCommandBuffer commands, std::string_view label)
@@ -78,6 +109,17 @@ namespace graphics::gpu
     {
         auto& written = points[slot];
         const auto count = std::uint32_t(written.size());
+        if (asyncSlots[slot])
+        {
+            asyncSlots[slot] = false;
+            const auto first = Capacity * std::uint32_t(points.size()) + 2 * slot;
+            std::uint64_t ticks[2]{};
+            if (vkGetQueryPoolResults(owner, pool, first, 2, sizeof(ticks), ticks, sizeof(ticks[0]), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+            {
+                buildTime += double((ticks[1] - ticks[0]) & asyncMask) * period;
+                ++buildFrames;
+            }
+        }
         if (count < 2)
         {
             written.clear();
@@ -116,7 +158,15 @@ namespace graphics::gpu
         auto line = std::format("rt: gpu {}..{} ms, {} frames, median {:.3f} ms, p95 {:.3f} ms", start / 1000000, end / 1000000, count, frames[count / 2] * 1e-6, frames[std::min(count - 1, count * 95 / 100)] * 1e-6);
         for (const auto& total : totals)
             line += std::format(", {} {:.3f}", total.Label, total.Nanoseconds * 1e-6 / double(count));
+        if (buildFrames)
+            line += std::format(", ParallelBLAS {:.3f} ({} builds)", buildTime * 1e-6 / buildFrames, buildFrames);
+        for (const auto& total : cpu)
+            line += std::format(", CPU.{} {:.3f}", total.Label, total.Nanoseconds * 1e-6 / cpuFrames);
         foundry::Logger::Info("{}", line);
+        cpuFrames = 0;
+        cpu.clear();
+        buildFrames = 0;
+        buildTime = 0;
         frames.clear();
         totals.clear();
         start = end;

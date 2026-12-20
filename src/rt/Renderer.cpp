@@ -164,6 +164,8 @@ namespace graphics::rt
         else
             frame.Geometry = world;
         Mark(pass.Commands, "World");
+        if (timing)
+            timer->MarkCPU("World");
         if (!world->Scene.Handle)
             return;
         const auto mask = options.NeedsActors() ? pass.ReadStencil(info.Depth) : VK_NULL_HANDLE;
@@ -175,20 +177,27 @@ namespace graphics::rt
         {
             auto original = camera;
             original.Projection = lens;
+            Mark(pass.Commands, "Stencil");
             poses.CopyActors(info.Frame, instances, panes);
+            if (timing)
+                timer->MarkCPU("Collect");
             if (!mask || !options.Reflects())
                 panes.clear();
             actors.Assemble(instances, original, cached ? options.Radius : 0, data.Casters);
             instances.clear();
+            if (timing)
+                timer->MarkCPU("Assemble");
             world->Place(pass.Commands, data.Casters, frame.Scratch);
+            Mark(pass.Commands, "Props");
             if (!actors.Indices.empty() || !actors.Plants.Indices.empty() || !panes.empty() || !world->Placements.empty())
             {
                 if (!frame.Models)
                     frame.Models = std::make_unique<LiveScene>(device);
-                frame.Models->Build(pass, world, actors, panes);
+                frame.Models->Build(pass, world, actors, panes, timing ? timer.get() : nullptr);
                 frame.Combined = frame.Models->GetScene();
             }
-            Mark(pass.Commands, "Actors");
+            if (timing)
+                timer->MarkCPU("RecordBVH");
         }
         else
         {

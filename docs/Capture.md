@@ -25,3 +25,9 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 Only the passes that ran write a file. Packed formats such as `A2B10G10R10_UNORM_PACK32` have one unsigned channel per texel, and `B8G8R8A8_UNORM` keeps its blue-first order.
 
 The copies are recorded at the point where each pass finishes. A worker writes them after the frame returns from the device. The captured frame is slower, so leave it out of timings.
+
+## Timing a mission
+
+Enable **GPU TIMING** in the ray tracing settings to log per-pass milliseconds at half-second intervals. Read the median and p95 as the sum of measured intervals on the graphics queue for each frame. The individual passes are means. BLAS covers moving geometry built on that queue. TLAS covers the combined scene and can include a dependency wait.
+
+ParallelBLAS is the mean duration of independent build batches on the compute queue. It can overlap drawing, so adding it to graphics time would count some work twice. CPU.World, CPU.Collect, CPU.Assemble and CPU.RecordBVH measure the rendering thread preparing the scene and recording commands. They can overlap GPU work too. Leave timing off for normal play.

@@ -37,7 +37,7 @@ namespace graphics::rt
     {
     }
 
-    void LiveScene::Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes)
+    void LiveScene::Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes, gpu::Timer* timer)
     {
         const bool changed = glass ? glass->Previous != panes : !panes.empty();
         if (!changed && pose == world->Pose && revision == models.Revision && plantRevision == models.PlantRevision && level.lock() == world)
@@ -52,6 +52,8 @@ namespace graphics::rt
         // Only the top-level build must wait for these and the static level.
         const auto independent = updateOpaque || updateMasked || updateGlass ? pass.BeginAsync(VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR) : VK_NULL_HANDLE;
         const auto builds = independent ? independent : pass.Commands;
+        if (timer && independent)
+            timer->AsyncBuild(independent, true);
         if (updateOpaque)
         {
             const auto positions = std::as_bytes(std::span(models.Positions));
@@ -92,10 +94,18 @@ namespace graphics::rt
             glass->Triangles.BuildTriangles(builds, std::array{ TriangleStream{ glass->Vertices.Address, std::uint32_t(panes.size()), 0, std::uint32_t(panes.size() / 3) } }, glass->Scratch, true);
             glass->Previous.swap(panes);
         }
+        if (timer)
+        {
+            if (independent)
+                timer->AsyncBuild(independent, false);
+            timer->Mark(pass.Commands, independent ? "" : "BLAS");
+        }
         World::Entries entries;
         const auto count = world->Instances(entries, opaque ? triangles.Address : 0, masked ? plants.Triangles.Address : 0, glass ? glass->Triangles.Address : 0, heldTriangles ? held.Address : 0);
         Stream(owner, instances, std::as_bytes(std::span(entries).first(count)), {}, 0, std::as_bytes(std::span(world->Placements)));
         scene.BuildScene(pass.Commands, instances.Address, count + static_cast<std::uint32_t>(world->Placements.size()), topScratch, true);
+        if (timer)
+            timer->Mark(pass.Commands, "TLAS");
         pose = world->Pose;
         revision = models.Revision;
         plantRevision = models.PlantRevision;

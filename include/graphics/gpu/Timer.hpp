@@ -39,6 +39,12 @@ namespace graphics::gpu
         /// @param label Static name of the interval, empty to start an interval without reporting one.
         void Mark(VkCommandBuffer commands, std::string_view label);
 
+        /// @param commands Independent queue recording the moving geometry.
+        /// @param begin Start or finish the bottom-level builds.
+        void AsyncBuild(VkCommandBuffer commands, bool begin);
+        /// @param label CPU work completed since Begin or the preceding CPU mark.
+        void MarkCPU(std::string_view label);
+
     private:
         /// Interval recorded in one slot.
         struct Point
@@ -59,8 +65,15 @@ namespace graphics::gpu
         /// Writes one report line and starts the next period.
         void Report();
 
+        std::uint64_t asyncMask = 0;            ///< Valid bits for the independent queue.
+        std::vector<bool> asyncSlots;           ///< Slots with independent build timestamps.
+        std::vector<Total> cpu;                 ///< CPU preparation times in the current period.
+        std::int64_t cpuStart = 0;              ///< Beginning of the current CPU interval.
+        std::uint32_t cpuFrames = 0;            ///< Number of CPU samples since the last report.
+        double buildTime = 0;                   ///< Parallel BLAS time, excluded from the drawing span.
+        std::uint32_t buildFrames = 0;          ///< Slots that used the independent queue.
         VkDevice owner;                         ///< Pool owner.
-        VkQueryPool pool = VK_NULL_HANDLE;      ///< Capacity queries per slot.
+        VkQueryPool pool = VK_NULL_HANDLE;      ///< Drawing and independent queries per slot.
         double period = 1;                      ///< Nanoseconds per timestamp tick.
         std::uint64_t mask = 0;                 ///< Valid timestamp bits.
         std::uint32_t current = UINT32_MAX;     ///< Slot being recorded.

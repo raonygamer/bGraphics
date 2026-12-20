@@ -1,5 +1,6 @@
 #pragma once
 
+#include <graphics/gpu/Timer.hpp>
 #include <graphics/rt/Acceleration.hpp>
 #include <graphics/scene/Actors.hpp>
 
@@ -17,7 +18,8 @@ namespace graphics::rt
         /// @param world Level acceleration shared with the static path.
         /// @param models Current world-space triangle list.
         /// @param panes Submitted glass geometry, exchanged when a slot needs rebuilding.
-        void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes);
+        /// @param timer Optional timestamps for the graphics and independent build queues.
+        void Build(gpu::Pass& pass, const std::shared_ptr<World>& world, const scene::Actors& models, scene::PaneVertices& panes, gpu::Timer* timer);
         /// @return Vertex triples for resolving the hit normal, or null without glass.
         VkBuffer GetPanes() const noexcept;
         /// @return The same position and index data used by the actor acceleration build.
