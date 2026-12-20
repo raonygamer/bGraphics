@@ -125,6 +125,7 @@ namespace graphics::fsr
         Pair job;                                             ///< Bounded to one outstanding pair.
         bool busy = false;                                    ///< Worker has a pair.
         bool stopping = false;                                ///< Worker exit requested.
+        bool review = false;                                  ///< Surface advisory pending for the next source acquisition, protected by mutex.
         VkResult acquisition = VK_SUCCESS;                    ///< Playback thread acquisition status.
         VkResult status = VK_SUCCESS;                         ///< Asynchronous WSI result, read only after Drain.
         OutputRate outputRate;                                ///< Output including generated frames on this swapchain.

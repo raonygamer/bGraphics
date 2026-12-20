@@ -95,11 +95,23 @@ namespace graphics::fsr
     {
         auto& self = *Current;
         std::unique_lock lock(self.mutex);
+        // Forward an asynchronous presentation advisory on a source acquisition.
+        // The optional extra image must never consume the renderer's notification.
+        const auto acquire = [&](std::uint64_t wait)
+        {
+            const auto result = vkAcquireNextImageKHR(device, chain, wait, semaphore, fence, index);
+            if (timeout == UINT64_MAX && self.review && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR))
+            {
+                self.review = false;
+                return VK_SUBOPTIMAL_KHR;
+            }
+            return result;
+        };
         if (timeout == UINT64_MAX && self.busy)
         {
             // The worker may still need to present an image before one is
             // available. Try once without blocking, then let it finish the pair.
-            const auto result = vkAcquireNextImageKHR(device, chain, 0, semaphore, fence, index);
+            const auto result = acquire(0);
             if (result != VK_NOT_READY && result != VK_TIMEOUT)
                 return result;
             self.changed.wait(lock, [&self]
@@ -107,7 +119,7 @@ namespace graphics::fsr
                 return !self.busy;
             });
         }
-        return vkAcquireNextImageKHR(device, chain, timeout, semaphore, fence, index);
+        return acquire(timeout);
     }
 
     void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
@@ -180,7 +192,9 @@ namespace graphics::fsr
         const auto result = vkQueuePresentKHR(present, &info);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
             ++presents;
-        if (result != VK_SUCCESS && status >= VK_SUCCESS)
+        if (result == VK_SUBOPTIMAL_KHR)
+            review = true;
+        else if (result != VK_SUCCESS && status >= VK_SUCCESS)
             status = result;
     }
 
@@ -252,6 +266,7 @@ namespace graphics::fsr
         outputRate.Reset();
         sources = 0;
         presents = 0;
+        review = false;
         status = VK_SUCCESS;
         recorded = UINT64_MAX;
         history.reset();
