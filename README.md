@@ -121,7 +121,7 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
-Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 8fbe4d5](https://github.com/raonygamer/bRunner/commit/8fbe4d5) or newer for the late world draw list. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 36f9dc2](https://github.com/raonygamer/bRunner/commit/36f9dc2) or newer for the presentation colour transform. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
 ```sh
 git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan
