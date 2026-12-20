@@ -113,14 +113,21 @@ namespace graphics::visibility
         }
     }
 
-    Visibility::Visibility(const foundry::ModContext& context) :
-        hooks(context.Hooks)
+    Visibility::Visibility(const foundry::ModContext& context)
     {
         constexpr CodeSite Other[] = { Squared, Props, Mesh, Character, Fade, Cover, Lists };
         const foundry::game::CodeSearch code(*context.Runner.Machine);
         supported = Present(code, "draw distances", Distances) && Present(code, "draw limits", Limits) && Present(code, "visibility", Other);
         constexpr CodeSite Revealing[] = { Walks[0].Site, Walks[1].Site, Walks[2].Site, Characters };
-        revealable = Present(code, "character culling", Revealing);
+        const bool revealable = Present(code, "character culling", Revealing);
+        // Finalize hook sites before the first title block can be translated.
+        if (supported)
+        {
+            InstallDetail(context.Hooks);
+            InstallDistance(context.Hooks);
+        }
+        if (revealable)
+            InstallReveal(context.Hooks);
     }
 
     bool Visibility::IsSupported() const noexcept
@@ -128,28 +135,20 @@ namespace graphics::visibility
         return supported;
     }
 
-    void Visibility::SetDistance(unsigned multiplier, bool fullDetail)
+    void Visibility::SetDistance(unsigned multiplier, bool fullDetail) noexcept
     {
         if (!supported)
             return;
-        if (!detailInstalled && (fullDetail || multiplier > 1))
-            InstallDetail();
         detail.store(fullDetail ? 0.f : 1.f / float(multiplier), std::memory_order_relaxed);
-        if (!installed && multiplier > 1)
-            Install();
         reach.store(multiplier, std::memory_order_relaxed);
     }
 
-    void Visibility::SetReflectionReach(float metres)
+    void Visibility::SetReflectionReach(float metres) noexcept
     {
-        if (!revealable)
-            return;
-        if (!revealInstalled && metres > 0)
-            InstallReveal();
         reveal.store(metres, std::memory_order_relaxed);
     }
 
-    void Visibility::InstallReveal()
+    void Visibility::InstallReveal(foundry::HookGroup& hooks)
     {
         for (const auto& walk : Walks)
             hooks.HookInstruction(walk.Site.Address, [this, node = walk.Node](InstructionContext& cpu)
@@ -175,26 +174,26 @@ namespace graphics::visibility
                 if (squared < limit * limit)
                     outcome = 1;
             });
-        revealInstalled = true;
     }
 
-    void Visibility::InstallDetail()
+    void Visibility::InstallDetail(foundry::HookGroup& hooks)
     {
-        const auto select = [this](const CodeSite& site, unsigned lane)
+        const auto select = [this, &hooks](const CodeSite& site, unsigned lane)
         {
             hooks.HookInstruction(site.Address, [this, lane](InstructionContext& cpu)
             {
-                cpu.GetXMM(lane).F32[0] *= detail.load(std::memory_order_relaxed);
+                const auto factor = detail.load(std::memory_order_relaxed);
+                if (factor != 1.f)
+                    cpu.GetXMM(lane).F32[0] *= factor;
             });
         };
         select(Mesh, 0);
         select(Character, 1);
-        detailInstalled = true;
     }
 
-    void Visibility::Install()
+    void Visibility::InstallDistance(foundry::HookGroup& hooks)
     {
-        const auto scale = [this](const CodeSite& site, unsigned lane, bool squared, bool limit)
+        const auto scale = [this, &hooks](const CodeSite& site, unsigned lane, bool squared, bool limit)
         {
             hooks.HookInstruction(site.Address, [this, lane, squared, limit](InstructionContext& cpu)
             {
@@ -230,7 +229,6 @@ namespace graphics::visibility
             if (reach.load(std::memory_order_relaxed) > 1)
                 ExtendLists();
         });
-        installed = true;
     }
 
     void Visibility::ExtendLists()
