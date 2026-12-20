@@ -134,6 +134,17 @@ bash tools/format.sh --check
 doxygen Doxyfile
 ```
 
+### Android AArch64
+
+With the SDK and NDK configured as described in [bRunner's Android instructions](https://github.com/raonygamer/bRunner#android), use the sibling bRunner checkout to build one APK containing bFoundry and bGraphics. Run these commands from bGraphics.
+
+```sh
+cmake -S ../bRunner --preset android-a64-release -DBRUNNER_ANDROID_MOD_SOURCES="$PWD"
+cmake --build ../bRunner/out/build/android-a64-release --target bRunnerApk -j2
+```
+
+To build the Android unit tests, configure with `-DBGRAPHICS_BUILD_TESTS=ON` and build the `bGraphicsTests` target. Run the test programs on the target alongside their shared libraries, with `assets/lighting` and `assets/meshes` relative to the working directory.
+
 The [Real-ESRGAN fork](https://github.com/raonygamer/Real-ESRGAN-ncnn-vulkan) adds a switch for tile progress on stderr. bGraphics switches it off because the Texture Upscaler page already reports generation progress. Model loading and inference errors remain visible.
 
 The Windows preset is `windows-release`. Use the matching bRunner toolchain and Vulkan SDK. CMake downloads the pinned bc7enc source and checks the upstream weight archive by SHA-256. `BGRAPHICS_MODELS_URL` also accepts a local copy of that archive. The [build recipe](cmake/Inference.cmake) packages five models and the associated licenses. The build produces a platform-specific archive in the preset build directory and a loose mod in the bFoundry mods output directory.

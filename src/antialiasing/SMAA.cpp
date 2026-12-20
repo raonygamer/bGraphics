@@ -86,9 +86,9 @@ namespace graphics::antialiasing
         renderer.AddObserver(*this);
     }
 
-    std::shared_ptr<SMAA::Package> SMAA::Load() const
+    std::unique_ptr<SMAA::Package> SMAA::Load() const
     {
-        auto package = std::make_shared<Package>();
+        auto package = std::make_unique<Package>();
         const auto table = assets / "tables" / "smaa";
         package->Coverage = Read<std::uint8_t>(table / "Area.bin", 160 * 560 * 2);
         package->Endpoints = Read<std::uint8_t>(table / "Search.bin", 64 * 16);
@@ -166,11 +166,15 @@ namespace graphics::antialiasing
                 foundry::Logger::Warn("smaa: assets unavailable");
                 return;
             }
-            pending.store(std::move(data));
+            std::scoped_lock lock(packageMutex);
+            pending = std::move(data);
         }
         requested.store(next, std::memory_order_release);
         if (!enabled)
-            pending.store(nullptr);
+        {
+            std::scoped_lock lock(packageMutex);
+            pending.reset();
+        }
     }
 
     void SMAA::FrameBegin(Backend& backend, const FrameInfo&)
@@ -191,7 +195,11 @@ namespace graphics::antialiasing
         }
         else if (layer == Layer::Off)
         {
-            const auto package = pending.exchange(nullptr);
+            std::unique_ptr<Package> package;
+            {
+                std::scoped_lock lock(packageMutex);
+                package = std::move(pending);
+            }
             if (!package)
                 return;
             Upload(backend, *package);

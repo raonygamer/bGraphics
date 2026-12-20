@@ -60,16 +60,16 @@ namespace graphics::raster
                 vkDestroyDescriptorPool(Opacity.Owner, Pool, nullptr);
         }
 
-        /// @param device Renderer allocation domain.
-        /// @param layout Material descriptor.
+        /// @param allocator Renderer allocation domain.
+        /// @param materialLayout Material descriptor.
         /// @param mesh Snapshot from the title.
-        void Upload(const gpu::Device& device, VkDescriptorSetLayout layout, const std::shared_ptr<const scene::Mesh>& mesh)
+        void Upload(const gpu::Device& allocator, VkDescriptorSetLayout materialLayout, const std::shared_ptr<const scene::Mesh>& mesh)
         {
             Source = mesh;
             const auto upload = [&](gpu::Buffer& buffer, const auto& values, VkBufferUsageFlags usage)
             {
                 const auto bytes = std::as_bytes(std::span(values));
-                buffer.Create(device, bytes.size(), usage, true);
+                buffer.Create(allocator, bytes.size(), usage, true);
                 std::memcpy(buffer.Mapping, bytes.data(), bytes.size());
             };
             upload(Positions, mesh->Positions, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -82,12 +82,12 @@ namespace graphics::raster
             upload(Opacity, canopy.Alpha, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             constexpr VkDescriptorPoolSize Capacity = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
             const VkDescriptorPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &Capacity };
-            gpu::Check(vkCreateDescriptorPool(device.Handle, &pool, nullptr, &Pool), "coverage pool");
-            const VkDescriptorSetAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = Pool, .descriptorSetCount = 1, .pSetLayouts = &layout };
-            gpu::Check(vkAllocateDescriptorSets(device.Handle, &allocate, &Set), "coverage set");
+            gpu::Check(vkCreateDescriptorPool(allocator.Handle, &pool, nullptr, &Pool), "coverage pool");
+            const VkDescriptorSetAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = Pool, .descriptorSetCount = 1, .pSetLayouts = &materialLayout };
+            gpu::Check(vkAllocateDescriptorSets(allocator.Handle, &allocate, &Set), "coverage set");
             const VkDescriptorBufferInfo info = { Opacity.Handle, 0, VK_WHOLE_SIZE };
             const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = Set, .dstBinding = 8, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &info };
-            vkUpdateDescriptorSets(device.Handle, 1, &write, 0, nullptr);
+            vkUpdateDescriptorSets(allocator.Handle, 1, &write, 0, nullptr);
         }
     };
 

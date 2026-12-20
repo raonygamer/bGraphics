@@ -8,7 +8,7 @@ namespace graphics::scene
 {
     namespace
     {
-        using Point = Silhouette::Point;
+        using Point = Silhouette::Point; ///< Vertex of the cutout mesh.
 
         /// Start of a mesh file.
         struct Header

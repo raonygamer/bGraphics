@@ -8,6 +8,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 /// bFoundry delivers the resources and directories of the selected package.
 namespace foundry
@@ -51,7 +52,7 @@ namespace graphics::antialiasing
 
         struct Package;
         /// @return Validated program and table data, or empty if a resource is unavailable.
-        std::shared_ptr<Package> Load() const;
+        std::unique_ptr<Package> Load() const;
         /// @param backend Playback backend that owns the live resources.
         /// @param package Prepared table and program data, consumed once.
         void Upload(runner::render::Backend& backend, const Package& package);
@@ -81,7 +82,8 @@ namespace graphics::antialiasing
         runner::render::TargetHandle weights;          ///< Neighbour influence.
         runner::render::Extent extent;                 ///< Dimensions shared by the intermediate targets.
         std::filesystem::path assets;                  ///< Package root for explicit activation.
-        std::atomic<std::shared_ptr<Package>> pending; ///< Data in transit to the playback thread.
+        std::mutex packageMutex;                       ///< Held only while transferring a newly enabled filter.
+        std::unique_ptr<Package> pending;              ///< Data in transit to the playback thread.
         bool available = false;                        ///< Registered for ordered playback.
         std::atomic<Layer> requested = { Layer::Off }; ///< Updated by settings on the title thread.
         Layer layer = Layer::Off;                      ///< Playback-thread snapshot.

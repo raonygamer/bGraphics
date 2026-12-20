@@ -162,6 +162,7 @@ namespace graphics::rt
         /// @param grass Address of wind-displaced cutouts or zero.
         /// @param actors Address of this frame's opaque models or zero.
         /// @param glass Address of the live pane triangles or zero.
+        /// @param held Address of the first-person model or zero.
         /// @return Number of instances written.
         std::uint32_t Instances(Entries& instances, VkDeviceAddress actors, VkDeviceAddress grass = 0, VkDeviceAddress glass = 0, VkDeviceAddress held = 0) const;
         std::uint64_t Revision = 0;                                 ///< Unit membership used for this build.
