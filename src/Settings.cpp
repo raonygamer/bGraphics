@@ -288,10 +288,8 @@ namespace graphics
         raster->Add(page.MakeRow(Blur), 52);
         auto textureMenu = page.MakeLink(foundry::GetRuntime().GetTexts().HasKey("bgraphics/texture_upscaler") ? "bgraphics/texture_upscaler" : "TEXTURE UPSCALER", UseHD, State);
         auto advanced = page.MakeLink("ADVANCED", State, RayTracing);
-        warning = page.WarnOnce(*advanced.GetLinked(), "generation_warning_seen", "GENERATE uses Real-ESRGAN to enlarge textures from your game disc. "
-                                                                                  "It saves higher-resolution copies on disk and leaves the originals intact.\n\n"
-                                                                                  "This can take hours, use most of your GPU and slow the game. "
-                                                                                  "Choose IMPORT PRESET to skip this work.");
+        warning = page.WarnOnce(*advanced.GetLinked(), "generation_warning_seen", "Real-ESRGAN saves upscaled textures in a local cache.\n\n"
+                                                                                  "Generation can take hours and slow the game. Use IMPORT PRESET to load an existing cache.");
         presets.Attach(*textureMenu.GetLinked(), RayTracing, std::move(advanced));
         graphics->Add(std::move(textureMenu), 60);
         for (const auto row : { Lightmaps, Lightshafts })

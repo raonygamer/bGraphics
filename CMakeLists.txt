@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.27.12 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.13 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -112,7 +112,7 @@ if(NOT MSVC)
     target_link_options(bGraphics PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
 endif()
 foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2-9efd-1cf263771839
-    NAME bGraphics AUTHOR rydev DESCRIPTION "FidelityFX Super Resolution, ray-traced lighting and shadows, ambient occlusion, MSAA, SMAA, draw distance, lightmaps, filtering, reload blur and Real-ESRGAN textures."
+    NAME bGraphics AUTHOR rydev DESCRIPTION "Adds Vulkan ray tracing, FSR, anti-aliasing and texture upscaling."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 add_custom_command(TARGET bGraphics POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"
