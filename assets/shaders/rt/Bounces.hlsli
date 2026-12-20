@@ -4,11 +4,15 @@
 // reservoir and with neighbouring reservoirs of the previous frame. Reused
 // vertices are reconnected to this receiver with the solid angle Jacobian
 // and evaluated for its normal and the air between them. A reused winner is
-// traced again, since visibility never crosses receivers.
+// traced again, since visibility never crosses receivers. A path lit by a
+// live light follows that light's radiance from frame to frame, and the
+// paths around a receiver tell how far its diffuse history has to follow.
 #pragma once
 #include "ReservoirTable.hlsli"
 
-static bool s_BounceStale = false;            // a light appeared or went out within the bounce reach
+static bool s_BounceStale = false;            // a light appeared within the bounce reach
+static float3 s_BounceBefore = 0;             // light of the stored paths in the previous frame
+static float3 s_BounceAfter = 0;              // light of the same paths now
 static const float s_BounceConfidence = 20;   // confidence limit of a bounce reservoir, in fresh paths
 static const float s_RestConfidence = 4;      // confidence from which a receiver may skip a fresh path
 
@@ -17,15 +21,38 @@ struct PathVertex
     float3 position; // bounce hit, or direction for the sky
     float3 normal;   // facing the receiver that found it, zero for the sky
     float3 radiance; // leaving the hit, before extinction in the air
+    uint light;      // live light that the hit was lit by, counted from one, or zero
+    float share;     // part of the radiance that comes from that light
+    float3 past;     // radiance in the previous frame
 };
 
+// The live lights of the previous frame follow the changes: each has its
+// radiance now over its radiance then, and its place now, counted from one.
+// One that went out has neither.
+void followLight(inout PathVertex vertex)
+{
+    vertex.past = vertex.radiance;
+    if (!vertex.light)
+        return;
+    const float4 heir = vertex.light <= Cells.w ? asfloat(emitters.Load4(Counts.x * 64 + Counts.y * 32 + (vertex.light - 1) * 16)) : 0;
+    const float rest = 1 - vertex.share, lit = vertex.share * brightness(heir.rgb);
+    // The same limit as a fresh path has, so that a light that flares up
+    // cannot turn a path into a spark.
+    vertex.radiance = min(vertex.radiance * (rest + vertex.share * heir.rgb), 4);
+    vertex.light = lit > 0 ? uint(heir.w) : 0;
+    vertex.share = lit > 0 ? lit / (rest + lit) : 0;
+}
+
+// A record holds the frame it belongs to in 16 bits. One that old was never
+// written since, and its receiver has no surface to reuse it from.
 void storeBounce(uint2 cell, PathVertex vertex, float weight, float confidence)
 {
     const uint slot = recordSlot(cell, Trace.w, 0);
     const uint2 normal = uint2(round(saturate(packNormal(vertex.normal) * .5 + .5) * 65534));
     reservoirRecords[slot] = uint4(asuint(vertex.position), any(vertex.normal != 0) ? normal.x | (normal.y << 16) : ~0u);
     reservoirRecords[slot + 1] = uint4(f32tof16(vertex.radiance.r) | (f32tof16(vertex.radiance.g) << 16),
-                                       f32tof16(vertex.radiance.b) | (f32tof16(confidence) << 16), asuint(weight), Trace.w + 1);
+                                       f32tof16(vertex.radiance.b) | (uint(round(confidence)) << 16) | (vertex.light << 24), asuint(weight),
+                                       ((Trace.w + 1) & 65535u) | (uint(round(saturate(vertex.share) * 65535)) << 16));
 }
 
 // The record must have been written in the previous frame.
@@ -37,20 +64,22 @@ bool loadBounce(int2 cell, out PathVertex vertex, out float weight, out float co
     vertex.position = asfloat(a.xyz);
     vertex.normal = a.w == ~0u ? 0 : unpackNormal(float2(a.w & 65535u, a.w >> 16) / 32767 - 1);
     vertex.radiance = float3(f16tof32(b.x), f16tof32(b.x >> 16), f16tof32(b.y));
-    confidence = f16tof32(b.y >> 16);
+    vertex.light = b.y >> 24;
+    vertex.share = (b.w >> 16) * (1. / 65535);
+    confidence = (b.y >> 16) & 255u;
     weight = asfloat(b.z);
-    return b.w == Trace.w && weight >= 0 && confidence > 0 && all(isfinite(vertex.radiance));
+    followLight(vertex);
+    return (b.w & 65535u) == (Trace.w & 65535u) && weight >= 0 && confidence > 0 && all(isfinite(vertex.radiance));
 }
 
-// Integrand over the receiver's hemisphere in solid angle. The cosine
-// density of a fresh bounce cancels it to the radiance of the traced path.
-float3 bounceIntegrand(PathVertex vertex, float3 origin, float3 normal, out float3 direction, out float distance)
+// Part of the vertex's radiance that the receiver takes up, per solid angle.
+float transport(PathVertex vertex, float3 origin, float3 normal, out float3 direction, out float distance)
 {
     if (all(vertex.normal == 0))
     {
         direction = vertex.position;
         distance = s_Horizon;
-        return vertex.radiance * (saturate(dot(normal, direction)) / 3.14159265);
+        return saturate(dot(normal, direction)) / 3.14159265;
     }
     const float3 offset = vertex.position - origin;
     distance = length(offset);
@@ -58,7 +87,14 @@ float3 bounceIntegrand(PathVertex vertex, float3 origin, float3 normal, out floa
     // The diffuse surface emits only on the side it was found from.
     if (dot(vertex.normal, direction) >= 0)
         return 0;
-    return vertex.radiance * (saturate(dot(normal, direction)) / 3.14159265 * exp(-Air.y * distance));
+    return saturate(dot(normal, direction)) / 3.14159265 * exp(-Air.y * distance);
+}
+
+// Integrand over the receiver's hemisphere in solid angle. The cosine
+// density of a fresh bounce cancels it to the radiance of the traced path.
+float3 bounceIntegrand(PathVertex vertex, float3 origin, float3 normal, out float3 direction, out float distance)
+{
+    return vertex.radiance * transport(vertex, origin, normal, direction, distance);
 }
 
 static const float s_ReconnectionNear = .1;   // closest reusable path vertex, in metres
@@ -110,6 +146,7 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
     int2 q;
     PathVertex vertex;
     const bool history = !s_BounceStale && previousLattice(position, lattice);
+    float3 before = 0, after = 0;
     // The reservoir of the reprojected receiver. It samples this receiver's
     // surface within a cell, so its Jacobian differs from one only by the
     // sampling jitter. A weight carried across frames would compound that
@@ -119,8 +156,11 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
     if (history && reusableCell(lattice, 0, seed, position, normal, depth, q, receiver, surface) && loadBounce(q, vertex, weight, count) &&
         reconnection(vertex, origin, origin) > 0)
     {
-        past = brightness(bounceIntegrand(vertex, origin, normal, way, span));
+        const float taken = transport(vertex, origin, normal, way, span);
+        past = brightness(vertex.radiance * taken);
         trusted = min(count, s_BounceConfidence);
+        before = vertex.past * (taken * weight * trusted);
+        after = vertex.radiance * (taken * weight * trusted);
     }
     PathVertex chosen = vertex;
     float chosenTarget = past;
@@ -135,8 +175,8 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
     {
         const float3 direction = cosineDirection(normal, diffuseSample(cell, Trace.w));
         float3 facing;
-        const float3 gain = bounce(origin, direction, seed, distance, facing);
         PathVertex fresh;
+        const float3 gain = bounce(origin, direction, seed, distance, facing, fresh.light, fresh.share);
         const bool sky = all(facing == 0);
         fresh.position = sky ? direction : origin + direction * distance;
         fresh.normal = facing;
@@ -180,12 +220,15 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
                 continue;
             // Count only a path this receiver could have drawn. One behind
             // its surface says nothing about the light here.
-            const float target = brightness(bounceIntegrand(vertex, origin, normal, way, span));
+            const float taken = transport(vertex, origin, normal, way, span);
+            const float target = brightness(vertex.radiance * taken);
             const float mass = target * weight * jacobian;
-            if (!(mass > 0))
-                continue;
             // Neighbours share the confidence of one reservoir.
             const float m = min(count, s_BounceConfidence / s_ReuseNeighbours);
+            before += vertex.past * (taken * weight * jacobian * m);
+            after += vertex.radiance * (taken * weight * jacobian * m);
+            if (!(mass > 0))
+                continue;
             votes += m;
             sum += mass * m;
             if (uniformDraw(seed ^ (0x27d4eb2fu + k)) * sum < mass * m)
@@ -196,6 +239,8 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
             }
         }
     }
+    s_BounceBefore = before / votes;
+    s_BounceAfter = after / votes;
     // Only the shaded path is traced: a temporal winner that a neighbour
     // displaces is never tested.
     if (!(shadedTarget > 0) || (reused && !reconnects(shaded, origin, normal)))

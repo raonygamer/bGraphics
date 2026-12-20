@@ -33,6 +33,9 @@ namespace graphics::raster
             /// @param other Current observation.
             /// @param factor Fraction to incorporate.
             void Blend(const Emitter& other, float factor) noexcept;
+            /// @param energy Intensity to rank the emitter by.
+            /// @return Light it gives its surroundings, in arbitrary units: the radiance times the area it reaches.
+            float Output(float energy) const noexcept;
         };
 
         /// History retained for a single moving emitter.
@@ -50,6 +53,8 @@ namespace graphics::raster
             /// @param lights Lights selected for both direct and scattered contributions.
             /// @return False once the light has faded out.
             bool Advance(float seconds, LightSet& lights);
+            /// @return Light the track still gives, comparable to a cluster's.
+            float Output() const noexcept;
         };
 
         std::array<Emitter, 128> clusters; ///< Observations since the previous world pass.

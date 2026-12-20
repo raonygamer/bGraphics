@@ -7,10 +7,10 @@
 
 namespace graphics::gpu
 {
-    unsigned LightBuffer::Update(const Device& device, const scene::Geometry* level, std::span<const scene::Emitter> sources, std::span<const scene::Camera::Vector> changes)
+    unsigned LightBuffer::Update(const Device& device, const scene::Geometry* level, std::span<const scene::Emitter> sources, std::span<const scene::LightChange> changes, std::span<const scene::Camera::Vector> heirs)
     {
         const auto tree = level ? std::span<const scene::Emitter>(level->Lights) : std::span<const scene::Emitter>();
-        const auto bytes = tree.size_bytes() + sources.size_bytes() + changes.size_bytes();
+        const auto bytes = tree.size_bytes() + sources.size_bytes() + changes.size_bytes() + heirs.size_bytes();
         const auto limit = device.Properties.limits.maxStorageBufferRange;
         if (bytes > limit)
             throw std::length_error("Scene lighting exceeds storage buffer range");
@@ -32,6 +32,8 @@ namespace graphics::gpu
             std::memcpy(target + tree.size_bytes(), sources.data(), sources.size_bytes());
         if (!changes.empty())
             std::memcpy(target + tree.size_bytes() + sources.size_bytes(), changes.data(), changes.size_bytes());
+        if (!heirs.empty())
+            std::memcpy(target + tree.size_bytes() + sources.size_bytes() + changes.size_bytes(), heirs.data(), heirs.size_bytes());
         return static_cast<unsigned>(tree.size() + sources.size());
     }
 }

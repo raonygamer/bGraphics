@@ -23,7 +23,7 @@ cbuffer Illumination : register(b2)
     uint4 Counts;
     float4 Ambient; // RGB diffuse irradiance divided by pi
     uint4 Tables; // word offsets from each unit's index stream and live model data
-    uint4 Cells; // x: reflection hits may read this frame's direct light cells; y: first first-person triangle; z: the sun is sampled over its disk at every pixel
+    uint4 Cells; // x: reflection hits may read this frame's direct light cells; y: first first-person triangle; z: the sun is sampled over its disk at every pixel; w: live lights of the previous frame
     float4 Water; // wave phase, amplitude, period and presence of the traced water
 };
 

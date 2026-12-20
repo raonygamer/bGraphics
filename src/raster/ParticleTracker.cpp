@@ -27,6 +27,11 @@ namespace graphics::raster
         }
     }
 
+    float ParticleTracker::Emitter::Output(float energy) const noexcept
+    {
+        return std::max({ Tint[0], Tint[1], Tint[2] }) * energy * Position[3] * Position[3];
+    }
+
     void ParticleTracker::Observe(Vector position, Vector tint) noexcept
     {
         if (!(tint[3] >= .015f))
@@ -41,12 +46,29 @@ namespace graphics::raster
             return;
         }
         if (count < clusters.size())
+        {
             clusters[count++] = source;
+            return;
+        }
+        // The title submits an explosion's embers before its fireball. The
+        // order of the draws must not decide which of them light the scene.
+        const auto output = [](const Emitter& cluster)
+        {
+            return cluster.Output(cluster.Weight);
+        };
+        auto& weakest = *std::ranges::min_element(clusters, {}, output);
+        if (output(source) > output(weakest))
+            weakest = source;
     }
 
     void ParticleTracker::Reset() noexcept
     {
         count = live = 0;
+    }
+
+    float ParticleTracker::Track::Output() const noexcept
+    {
+        return Light.Output(std::max(Peak, Light.Tint[3]));
     }
 
     bool ParticleTracker::Track::Advance(float seconds, LightSet& lights)
@@ -116,8 +138,16 @@ namespace graphics::raster
             }
             if (!nearest)
             {
+                // Dozens of embers can hold every track while a fireball
+                // grows. Only a clearly stronger light takes a place, so
+                // that equal ones don't trade it back and forth.
+                constexpr float Margin = 2;
+                auto* place = live < tracks.size() ? &tracks[live] : &*std::ranges::min_element(tracks, {}, &Track::Output);
                 if (live < tracks.size())
-                    tracks[live++] = { .Light = cluster, .Missing = 0, .Observations = 1, .Matched = true, .Identity = next++ };
+                    ++live;
+                else if (cluster.Output(cluster.Tint[3]) <= Margin * place->Output())
+                    continue;
+                *place = { .Light = cluster, .Missing = 0, .Observations = 1, .Matched = true, .Identity = next++ };
                 continue;
             }
             nearest->Matched = true;

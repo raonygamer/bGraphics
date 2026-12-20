@@ -101,6 +101,7 @@ float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, fl
     float3 light = Ambient.rgb;
     float3 lamp, axis = 0;
     float limit = 0;
+    uint live;
     // A hit the cells do not cover draws one lamp, as a bounce does.
     if (cellLight(hit, normal, lamp))
     {
@@ -108,7 +109,7 @@ float3 illuminate(float3 hit, float3 normal, float3 albedo, float3 direction, fl
         lamp = 0;
     }
     else
-        lamp = sampledLights(start, normal, s_Seed, axis, limit);
+        lamp = sampledLights(start, normal, s_Seed, axis, limit, live);
     // The lamp and the sun share one traversal.
     const float3 sun = Tint.rgb * (saturate(dot(normal, Sun.xyz)) * Tint.w);
     [loop]

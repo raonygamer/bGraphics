@@ -179,6 +179,60 @@ int main()
     tracked.EndEffects();
     if (!tracked.Sources.empty())
         return 61;
+
+    // The puffs of a fireball outlive its light. They must not return as
+    // new lights, while embers and burning debris keep their own.
+    const auto puff = [&](float age, LightSet::Vector point)
+    {
+        tracked.BeginEffects(5, 10);
+        tracked.AddEffect(pivot, "EX_G_CAR", 10, 10, 7);
+        tracked.EndEffects();
+        tracked.BeginEffects(5, 10 + age);
+        tracked.EndEffects();
+        const auto before = tracked.Sources.size();
+        tracked.Add(point, { 1, .7f, .4f, 2 }, 0);
+        return tracked.Sources.size() - before;
+    };
+    if (puff(1.6f, { .2f, 6, 0, 13 }) || puff(1.6f, { .6f, 9, 0, 14 }) || puff(1.2f, { .6f, 9, 0, 14 }) || puff(2.4f, { 0, 2, 0, 8 }))
+        return 91;
+    if (puff(1.6f, { .2f, 6, 0, 1.5f }) != 1 || puff(1.6f, { 5, 2, 0, 6 }) != 1 || puff(1.6f, { 0, 12, 0, 13 }) != 1 || puff(2.6f, { .2f, 6, 0, 13 }) != 1)
+        return 92;
+
+    // A full table of embers must leave room for a fireball, in any order,
+    // and equal embers must not take places from each other.
+    for (const bool late : { false, true })
+    {
+        ParticleTracker crowd;
+        for (int frame = 0; frame < 8; ++frame)
+        {
+            lights.Clear();
+            const auto fireball = [&]
+            {
+                if (frame >= 4)
+                    crowd.Observe({ 0, 40, 0, 13 }, { 1, .7f, .4f, 1 });
+            };
+            if (!late)
+                fireball();
+            for (int i = 0; i < 160; ++i)
+                crowd.Observe({ float(i % 16) * 4, 0, float(i / 16) * 4, 1 }, { .3f, .2f, .1f, .3f });
+            if (late)
+                fireball();
+            crowd.Resolve(.016f, lights);
+            const auto fireballs = std::ranges::count_if(lights.Sources, [](const graphics::scene::Emitter& source)
+            {
+                return source.Position[1] == 40;
+            });
+            if (lights.Sources.size() != 128 || fireballs != (frame >= 4))
+                return 93;
+            if (frame < 4 && std::ranges::any_of(lights.Keys, [&](std::uint64_t key)
+            {
+                return (key & 0xffffffff) >= 128;
+            }))
+                return 94;
+        }
+    }
+    lights.Clear();
+
     lights.AddEffect(pivot, "EX_G_GRD", 0, -.01f);
     lights.AddEffect(pivot, "EX_G_GRD", 0, 1.5f);
     lights.AddEffect(pivot, "EX_G_GRD", 0, NAN);

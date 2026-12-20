@@ -17,9 +17,13 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
 #endif
 
-float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing)
+// Live is the live light that lit the hit, counted from one, or zero, and
+// share its part of the result.
+float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing, out uint live, out float share)
 {
     facing = 0;
+    live = 0;
+    share = 0;
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
     s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, s_Visibility, ray);
     while (s_Query.Proceed())
@@ -47,8 +51,9 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     const float3 hit = origin + direction * distance + .012 * normal;
     float3 lamp = 0, axis = 0;
     float limit = 0;
+    uint drawn = 0;
     if (distance < Filter.z)
-        lamp = sampledLights(hit, normal, seed, axis, limit) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
+        lamp = sampledLights(hit, normal, seed, axis, limit, drawn) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
     const float cosine = saturate(dot(normal, Sun.xyz));
     const float3 sun = Tint.w > 0 ? Tint.rgb * (cosine * Tint.w) : 0;
     // One ray tests the lamp or the sun, drawn by unshadowed brightness. The
@@ -61,38 +66,54 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
         const bool solar = (hash(seed ^ 0x3c6ef372u) >> 8) * (1. / 16777216) * power < sunPower;
         const float3 light = (solar ? sun : lamp) * (power / max(1e-6, solar ? sunPower : lampPower));
         if (visible(hit, solar ? Sun.xyz : axis, solar ? s_Horizon : max(.003, limit)))
+        {
             incident += light;
+            // A record has eight bits for the place.
+            if (!solar && drawn < 256)
+            {
+                live = drawn;
+                share = drawn ? brightness(light) / brightness(incident) : 0;
+            }
+        }
     }
     return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);
 }
 
-// Changes of the live sources, which are lit exactly every frame. A
-// negative radius denotes one that moved or changed its radiance: refresh
-// direct light immediately while keeping the converged indirect estimate.
-// A positive one denotes a light that appeared or went out. It makes stored
-// bounce paths stale, and shortens the diffuse history to its moving length
-// where the light it bounces changed most.
-void changes(float3 start, float3 end, float reach, out bool dirty, out bool switched, out bool bounceDirty, out bool bounceSwitched)
+static const uint s_LightFaded = 1; // a burst that flares or fades, or a light that went out
+static const uint s_LightAppeared = 2;
+
+// Changes of the live sources, which are lit exactly every frame, so direct
+// light is refreshed at once. One that only moved or flickered leaves the
+// converged indirect estimate alone. A burst that fades and a light that
+// appears or goes out shorten the diffuse history to its moving length where
+// the light they bounce changes most. Stored bounce paths follow the lights
+// they know: only one that appears makes them stale.
+void changes(float3 start, float3 end, float reach, out bool dirty, out bool switched, out bool bounceDirty, out bool bounceSwitched, out bool bounceStale)
 {
-    dirty = switched = bounceDirty = bounceSwitched = false;
+    dirty = switched = bounceDirty = bounceSwitched = bounceStale = false;
     float3 delta = end - start;
     const float inv = rcp(max(dot(delta, delta), .00001));
     for (uint i = 0; i < Counts.y; ++i)
     {
-        const float4 change = asfloat(emitters.Load4(Counts.x * 64 + i * 16));
+        const uint address = Counts.x * 64 + i * 32;
+        const float4 change = asfloat(emitters.Load4(address));
+        const uint kind = emitters.Load(address + 16);
         const float3 centre = change.xyz;
         const float3 offset = centre - start;
         const float3 nearest = offset - delta * saturate(dot(offset, delta) * inv);
-        const float broad = abs(change.w) + reach;
-        const float localRadius = abs(change.w) + .04;
+        const float broad = change.w + reach;
+        const float localRadius = change.w + .04;
         const float squared = dot(nearest, nearest);
-        bounceDirty = bounceDirty || squared <= broad * broad;
-        bounceSwitched = bounceSwitched || (change.w > 0 && squared <= broad * broad);
+        if (squared > broad * broad)
+            continue;
+        bounceDirty = true;
+        bounceSwitched = bounceSwitched || kind >= s_LightFaded;
+        bounceStale = bounceStale || kind == s_LightAppeared;
         if (squared <= localRadius * localRadius)
         {
             dirty = true;
-            switched = change.w > 0;
-            if (switched)
+            switched = switched || kind >= s_LightFaded;
+            if (switched && bounceStale)
                 return;
         }
     }
@@ -465,8 +486,10 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
         gain = resampledBounce(cell, position, start, normal, depth, distance);
 #else
         float3 facing;
+        uint live;
+        float share;
         gain = bounce(start, cosineDirection(normal, diffuseSample(cell, Trace.w)),
-                      hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w), distance, facing);
+                      hash(cell.x + cell.y * Grid.x) ^ hash(Trace.w), distance, facing, live, share);
 #endif
         if (s_Share && depth <= 35)
             ageScale = distance <= asfloat(Options.z) ? -s_BounceScale : s_BounceScale;
@@ -476,7 +499,14 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     // Resampled local light is stochastic. It shares the diffuse history and
     // its filter, with room above the bounce limit for receivers near a source.
     if (traceBounce)
-        gain += min(resampledEmitters(cell, position, origin, normal, depth), 16);
+    {
+        const float3 lamps = min(resampledEmitters(cell, position, origin, normal, depth), 16);
+        gain += lamps;
+#ifdef BOUNCE_RESERVOIRS
+        s_BounceBefore += lamps;
+        s_BounceAfter += lamps;
+#endif
+    }
 #endif
     return gain;
 }
@@ -731,13 +761,13 @@ void main(uint3 id : SV_DispatchThreadID)
     // already gone by the next visit to this tile.
     const bool queued = old.w < 0;
     old.w = abs(old.w);
-    bool dirty = false, switched = false, bounceDirty = false, bounceSwitched = false;
+    bool dirty = false, switched = false, bounceDirty = false, bounceSwitched = false, bounceStale = false;
     // A shifted sample always retraces direct visibility and already has
     // a short diffuse history. Only stationary cells can reuse actor shadows.
     const bool cache = Filter.w != 0;
     const bool reusable = cache && stationary && old.w > 0;
     if (reusable || (limit > 1 && old.w > 2))
-        changes(start, position, reach, dirty, switched, bounceDirty, bounceSwitched);
+        changes(start, position, reach, dirty, switched, bounceDirty, bounceSwitched, bounceStale);
     bool motion = false;
 #ifdef VOLUME
     if (old.w > 0)
@@ -764,7 +794,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (reusable && bounceChanged && !refresh && stationary && !motion && !dirty && old.w >= limit)
     {
         Guide[id.xy] = float4(guide.xyz, depth);
-        // Only a light that appeared or went out is queued for the bounce
+        // Only a light that appeared, fades or went out is queued for the bounce
         // paths. One that moves or flickers sends its change every frame.
         Light[id.xy] = float4(old.rgb, queued || bounceSwitched ? -old.w : old.w);
         return;
@@ -847,14 +877,26 @@ void main(uint3 id : SV_DispatchThreadID)
 #endif
     float ageScale;
 #ifdef BOUNCE_RESERVOIRS
-    // Stored path radiance predates a light change within the bounce reach.
-    s_BounceStale = queued || bounceSwitched;
+    // Stored paths know nothing of a light that appears within the bounce reach.
+    s_BounceStale = queued || bounceStale;
 #endif
 #ifdef EMITTER_RESERVOIRS
     s_EmitterRests = old.w >= s_RestingAge && !motion;
 #endif
     const float3 sample = irradiance(id.xy, position, normal, depth, traceDirect, traceSun, traceBounce, stationary, blockerRange, direct, ageScale) * lerp(.25, 1, trust);
     direct *= lerp(.25, 1, trust);
+#ifdef BOUNCE_RESERVOIRS
+    // The stored paths know how much the live lights changed since the last
+    // frame. The average of earlier frames changes with them, or it would
+    // trail every burst by its own length. The lamps beside them stay put.
+    if (any(s_BounceBefore != s_BounceAfter))
+    {
+        const float3 follow = clamp(s_BounceAfter / max(s_BounceBefore, 1e-6), .5, 2);
+        const float dimmed = brightness(old.rgb * follow) / max(brightness(old.rgb), 1e-6);
+        old.rgb *= follow;
+        guide.z *= dimmed * dimmed;
+    }
+#endif
     if (Trace.y && !Filter.x)
     {
         // Without SVGF the composite consumes this result directly.

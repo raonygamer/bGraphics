@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.27.10 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.11 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -15,6 +15,7 @@ add_library(graphics STATIC
     src/fsr/Sampling.cpp
     src/raster/Lighting.cpp
     src/raster/LightSet.cpp
+    src/rt/LightFollower.cpp
     src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
     src/scene/GeometryQueue.cpp
@@ -142,6 +143,9 @@ if(BGRAPHICS_BUILD_TESTS)
     add_executable(bGraphicsLocalLightTests tests/LocalLightTest.cpp)
     target_link_libraries(bGraphicsLocalLightTests PRIVATE graphics)
     add_test(NAME graphics-local-lights COMMAND bGraphicsLocalLightTests)
+    add_executable(bGraphicsLightFollowerTests tests/LightFollowerTest.cpp)
+    target_link_libraries(bGraphicsLightFollowerTests PRIVATE graphics)
+    add_test(NAME graphics-light-follower COMMAND bGraphicsLightFollowerTests)
     add_executable(bGraphicsCoverTests tests/CoverTest.cpp)
     target_link_libraries(bGraphicsCoverTests PRIVATE graphics)
     add_test(NAME graphics-covers COMMAND bGraphicsCoverTests)
@@ -155,5 +159,5 @@ if(BGRAPHICS_BUILD_TESTS)
     target_compile_definitions(bGraphicsSilhouetteTests PRIVATE MESH_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/assets/meshes")
     target_link_libraries(bGraphicsSilhouetteTests PRIVATE graphics)
     add_test(NAME graphics-silhouettes COMMAND bGraphicsSilhouetteTests)
-    add_dependencies(bGraphicsTests bGraphicsSilhouetteTests bGraphicsCoverTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
+    add_dependencies(bGraphicsTests bGraphicsSilhouetteTests bGraphicsCoverTests bGraphicsLampTests bGraphicsLightProfileTests bGraphicsGeometryQueueTests bGraphicsLocalLightTests bGraphicsLightFollowerTests bGraphicsCameraTests bGraphicsSamplingTests bGraphicsActorTests)
 endif()

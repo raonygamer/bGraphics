@@ -18,8 +18,9 @@ namespace graphics::raster
         using Vector = scene::Camera::Vector; ///< Four shader components.
         std::vector<scene::Emitter> Sources;  ///< Deduplicated sources in observation order.
         std::vector<std::uint64_t> Keys;      ///< Identity of each source, kept while the light moves or fades.
+        std::vector<Vector> Plumes;           ///< Pivot and template size of each fireball whose sprites still burn.
 
-        /// Empties the sources and their keys.
+        /// Empties the sources, their keys and the plumes.
         void Clear() noexcept;
         /// @param light Enabled XDK light record.
         /// @note RenderWare refills the device's light slots for each object, so a record is
@@ -88,6 +89,9 @@ namespace graphics::raster
         /// @param age Elapsed simulation seconds.
         /// @param key Identity of the fireball.
         void AddBlast(Vector origin, float scale, float age, std::uint64_t key);
+        /// @param point World position and range of a sprite's light.
+        /// @return Whether the sprite is a puff of a fireball that already lights the scene, or has finished to.
+        bool IsPuff(const Vector& point) const noexcept;
         /// @param source Candidate emitter in world space.
         /// @param key Identity of the light it describes.
         void Insert(scene::Emitter source, std::uint64_t key);

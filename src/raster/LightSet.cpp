@@ -10,6 +10,7 @@ namespace graphics::raster
     namespace
     {
         constexpr float BlastDuration = 1.5f; ///< Same envelope for visible and retired sprites.
+        constexpr float PlumeDuration = 2.5f; ///< Seconds until the last additive puff of a fireball has burnt out.
         constexpr float FireRange = 8.f;      ///< Metres for a full-size fire.
         constexpr float FireRed = 1.16f;      ///< Peak colour channel at mean intensity.
 
@@ -60,6 +61,7 @@ namespace graphics::raster
     {
         Sources.clear();
         Keys.clear();
+        Plumes.clear();
     }
 
     void LightSet::Insert(scene::Emitter source, std::uint64_t key)
@@ -79,8 +81,26 @@ namespace graphics::raster
         Keys.push_back(key);
     }
 
+    bool LightSet::IsPuff(const Vector& point) const noexcept
+    {
+        // The truck's fireball in Treneska, template size 1.25, rises to 9 m
+        // within 1.5 m of its axis. Its puffs light 8 to 15 m. Embers and the
+        // flames on flying debris reach less or burn farther out.
+        constexpr float Radius = 1.6f, Height = 7.5f, Range = 3.25f;
+        return point[3] >= Range && std::ranges::any_of(Plumes, [&point](const Vector& plume)
+        {
+            const float scale = plume[3], radius = Radius * scale;
+            const float x = point[0] - plume[0], y = point[1] - plume[1], z = point[2] - plume[2];
+            return x * x + z * z < radius * radius && y > -radius && y < Height * scale;
+        });
+    }
+
     void LightSet::Add(const Vector& p, const Vector& tint, std::uint32_t track)
     {
+        // The blast's light goes out before its puffs do. They would come
+        // back as new lights, and only where the camera sees them.
+        if (IsPuff(p))
+            return;
         // The fire already accounts for the plume. Preserve a brighter, short-lived blast at the same site.
         const auto brightness = std::max({ tint[0], tint[1], tint[2] }) * tint[3];
         for (const auto& flame : Sources)
@@ -120,7 +140,7 @@ namespace graphics::raster
         clock = time;
         std::erase_if(blasts, [time](const Blast& blast)
         {
-            return time - blast.Start >= BlastDuration;
+            return time - blast.Start >= PlumeDuration;
         });
         for (auto& blast : blasts)
             blast.Visible = false;
@@ -129,8 +149,12 @@ namespace graphics::raster
     void LightSet::EndEffects()
     {
         for (const auto& blast : blasts)
-            if (!blast.Visible)
-                AddBlast(blast.Origin, blast.Scale, clock - blast.Start, EffectKey(Origin::Blast, blast.Origin, blast.Slot, blast.Start));
+        {
+            const float age = clock - blast.Start;
+            if (!blast.Visible && age < BlastDuration)
+                AddBlast(blast.Origin, blast.Scale, age, EffectKey(Origin::Blast, blast.Origin, blast.Slot, blast.Start));
+            Plumes.push_back({ blast.Origin[0], blast.Origin[1], blast.Origin[2], blast.Scale });
+        }
     }
 
     bool LightSet::AddEffect(Vector origin, std::string_view name, float start, float time, std::uint32_t slot)

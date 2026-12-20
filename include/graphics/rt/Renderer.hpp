@@ -3,6 +3,7 @@
 #include <graphics/gpu/Capture.hpp>
 #include <graphics/gpu/Timer.hpp>
 #include <graphics/raster/LightSet.hpp>
+#include <graphics/rt/LightFollower.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/rt/Submission.hpp>
 #include <graphics/scene/Camera.hpp>
@@ -108,9 +109,7 @@ namespace graphics::rt
         /// @param label Work recorded since the preceding mark.
         void Mark(VkCommandBuffer commands, std::string_view label);
         std::array<std::array<scene::Camera::Vector, 2>, 8> wind = {}; ///< Wind bounds since each tile last refreshed.
-        std::vector<scene::Emitter> previousLights;                    ///< Live lights at the last lighting dispatch.
-        std::vector<std::uint64_t> previousKeys;                       ///< Identities of those lights.
-        std::vector<scene::Camera::Vector> changes;                    ///< Influence spheres of changed sources.
+        LightFollower lightFollower;                                   ///< Live lights at the last lighting dispatch.
         std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
         scene::Camera lastCamera = {};                                 ///< Sampled view shared by histories from the preceding frame.
         scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling, zero outside jitter-aware tracing.

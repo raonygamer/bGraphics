@@ -36,42 +36,62 @@ namespace graphics::scene
         bool ActorsReady;               ///< Includes the last depth-writing character draws.
         rt::Options Settings;           ///< User's selection when drawing this frame.
 
+        /// Elements behind the marker, in the order they are stored.
+        struct Extent
+        {
+            std::uint32_t Lights; ///< Sources, then as many keys.
+            std::uint32_t Plumes; ///< Fireballs whose sprites still burn.
+
+            /// @return Bytes of a whole packet.
+            std::size_t Bytes() const noexcept
+            {
+                return sizeof(Marker) + sizeof(Extent) + std::size_t(Lights) * (sizeof(Emitter) + sizeof(std::uint64_t)) + std::size_t(Plumes) * sizeof(raster::LightSet::Vector);
+            }
+        };
+
         /// @param storage Queue-specific scratch space recycled after submission.
         /// @param lights Only the time-varying lights, with their keys, or null. The level owns all fixtures.
-        /// @return Contiguous packet for the next queue: the marker, the sources, then their keys.
+        /// @return Contiguous packet for the next queue: the marker, the extent, the sources, their keys, then the plumes.
         std::span<const std::byte> Pack(std::vector<std::byte>& storage, const raster::LightSet* lights = nullptr) const
         {
-            const auto sources = lights ? std::as_bytes(std::span(lights->Sources)) : std::span<const std::byte>();
-            const auto keys = lights ? std::as_bytes(std::span(lights->Keys)) : std::span<const std::byte>();
-            storage.resize(sizeof(Marker) + sources.size() + keys.size());
+            const Extent extent = lights ? Extent{ std::uint32_t(lights->Sources.size()), std::uint32_t(lights->Plumes.size()) } : Extent{};
+            storage.resize(extent.Bytes());
             std::memcpy(storage.data(), this, sizeof(Marker));
-            if (!sources.empty())
-            {
-                std::memcpy(storage.data() + sizeof(Marker), sources.data(), sources.size());
-                std::memcpy(storage.data() + sizeof(Marker) + sources.size(), keys.data(), keys.size());
-            }
+            std::memcpy(storage.data() + sizeof(Marker), &extent, sizeof(extent));
+            if (!lights)
+                return storage;
+            auto* tail = storage.data() + sizeof(Marker) + sizeof(Extent);
+            for (const auto part : { std::as_bytes(std::span(lights->Sources)), std::as_bytes(std::span(lights->Keys)), std::as_bytes(std::span(lights->Plumes)) })
+                tail = std::ranges::copy(part, tail).out;
             return storage;
         }
 
         /// @param bytes Packet received by a queue.
-        /// @return Whether it holds a marker and whole lights with their keys.
+        /// @return Whether it holds a marker and as many whole elements as it announces.
         static bool Holds(std::span<const std::byte> bytes) noexcept
         {
-            return bytes.size() >= sizeof(Marker) && (bytes.size() - sizeof(Marker)) % (sizeof(Emitter) + sizeof(std::uint64_t)) == 0;
+            if (bytes.size() < sizeof(Marker) + sizeof(Extent))
+                return false;
+            Extent extent;
+            std::memcpy(&extent, bytes.data() + sizeof(Marker), sizeof(extent));
+            return bytes.size() == extent.Bytes();
         }
 
         /// @param bytes Immutable packet copied by the queue.
         /// @param lights Reusable destination for the variable-length tail.
         static void Unpack(std::span<const std::byte> bytes, raster::LightSet& lights)
         {
-            bytes = bytes.subspan(sizeof(Marker));
-            const auto count = bytes.size() / (sizeof(Emitter) + sizeof(std::uint64_t));
-            lights.Sources.resize(count);
-            lights.Keys.resize(count);
-            if (!count)
-                return;
-            std::memcpy(lights.Sources.data(), bytes.data(), count * sizeof(Emitter));
-            std::memcpy(lights.Keys.data(), bytes.data() + count * sizeof(Emitter), count * sizeof(std::uint64_t));
+            Extent extent;
+            std::memcpy(&extent, bytes.data() + sizeof(Marker), sizeof(extent));
+            lights.Sources.resize(extent.Lights);
+            lights.Keys.resize(extent.Lights);
+            lights.Plumes.resize(extent.Plumes);
+            bytes = bytes.subspan(sizeof(Marker) + sizeof(Extent));
+            for (const auto part : { std::as_writable_bytes(std::span(lights.Sources)), std::as_writable_bytes(std::span(lights.Keys)), std::as_writable_bytes(std::span(lights.Plumes)) })
+            {
+                std::ranges::copy(bytes.first(part.size()), part.begin());
+                bytes = bytes.subspan(part.size());
+            }
         }
     };
 

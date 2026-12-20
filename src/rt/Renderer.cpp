@@ -249,8 +249,7 @@ namespace graphics::rt
         if (!options.Lighting())
         {
             frame.Lights.reset();
-            previousLights.clear();
-            previousKeys.clear();
+            lightFollower.Reset();
             reflections.reset();
             radiance.reset();
             surface.reset();

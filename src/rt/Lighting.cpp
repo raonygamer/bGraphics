@@ -40,7 +40,7 @@ namespace graphics::rt
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
             Vector Ambient;                     ///< Diffuse irradiance from the environment.
             UInt4 Tables;                       ///< Two unit material tables and live model data.
-            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y), the sun is sampled over its disk at every pixel (z).
+            UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y), the sun is sampled over its disk at every pixel (z), live lights of the previous frame (w).
             Vector Water;                       ///< Wave phase, amplitude, period and presence of the traced water.
         };
 
@@ -247,7 +247,6 @@ namespace graphics::rt
         const bool cache = options.Tracing != Mode::Full;
         const bool diffuse = options.DenoiseGI();
         parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };
-        changes.clear();
         for (unsigned i = 0; i < 2; ++i)
         {
             if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
@@ -410,39 +409,15 @@ namespace graphics::rt
         {
             parameters.OldMinimum = previous->Minimum;
             parameters.OldMaximum = previous->Maximum;
-            if (previousLights != lights.Sources || previousKeys != lights.Keys)
-            {
-                // Live sources are lit exactly every frame. One that moved or
-                // changed its radiance keeps its key: a negative radius refreshes
-                // the receivers in its old and new reach. One that appeared or
-                // went out also makes the stored bounce paths there stale.
-                const auto collect = [&](const auto& from, const auto& fromKeys, const auto& to, const auto& toKeys, bool added)
-                {
-                    for (std::size_t i = 0; i < from.size(); ++i)
-                    {
-                        const auto& source = from[i];
-                        if (std::ranges::contains(to, source))
-                            continue;
-                        auto sphere = source.Position;
-                        if (const auto same = std::ranges::find(toKeys, fromKeys[i]); same != toKeys.end())
-                        {
-                            if (!added && to[std::size_t(same - toKeys.begin())].Position == sphere)
-                                continue;
-                            sphere[3] = -sphere[3];
-                        }
-                        changes.push_back(sphere);
-                    }
-                };
-                collect(previousLights, previousKeys, lights.Sources, lights.Keys, false);
-                collect(lights.Sources, lights.Keys, previousLights, previousKeys, true);
-            }
         }
+        lightFollower.Follow(lights, previous != nullptr);
+        const auto changes = lightFollower.GetChanges();
+        const auto heirs = lightFollower.GetHeirs();
         if (!frame.Lights)
             frame.Lights = std::make_unique<gpu::LightBuffer>();
-        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes);
+        parameters.Counts[0] = frame.Lights->Update(device, &data, lights.Sources, changes, heirs);
         parameters.Counts[1] = static_cast<unsigned>(changes.size());
-        previousLights = lights.Sources;
-        previousKeys = lights.Keys;
+        parameters.Cells[3] = static_cast<unsigned>(heirs.size());
         frame.Write(std::as_bytes(std::span(&parameters, 1)), Submission::LightingBlock);
         // Only the first dependency must also wait on the previous frame's
         // full-screen reads. Within the frame the signal producers are compute.

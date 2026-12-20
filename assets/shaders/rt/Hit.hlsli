@@ -408,12 +408,15 @@ float3 nearby(float3 origin, float3 normal)
 // lists. Draw one emitter by its unshadowed irradiance and return the
 // irradiance of all of them, to be shadowed by the one ray to the emitter
 // drawn: the reciprocal selection probability weights that ray's result.
-float3 sampledLights(float3 hit, float3 normal, uint seed, out float3 selected, out float limit)
+// Live is the drawn emitter's place among the live sources, counted from
+// one, or zero for a lamp of the level.
+float3 sampledLights(float3 hit, float3 normal, uint seed, out float3 selected, out float limit, out uint live)
 {
     float total = 0;
     float3 tint = 0;
     selected = 0;
     limit = 0;
+    live = 0;
     uint cursor = 0;
     Emitter source;
     while (nextEmitter(cursor, Counts.x, hit, hit, source))
@@ -444,6 +447,7 @@ float3 sampledLights(float3 hit, float3 normal, uint seed, out float3 selected, 
         if (u * total < power)
         {
             tint = source.colour.rgb * (strength / power);
+            live = cursor > Options.w ? cursor - Options.w : 0;
             selected = axis;
             limit = distance;
             if (source.tubes.w <= 0)

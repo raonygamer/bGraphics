@@ -496,9 +496,25 @@ The gain grows with the number of lights that reach a receiver: P7 faces the ful
 
 ### Live light changes
 
-Flames, explosions, muzzle flashes, sparks and the game's own lights come from the frame's live state, and most change every frame. Each keeps an identity while it moves or fades: the particle track that follows it, an effect's pool slot and start time, or the address of the game's light record. A particle track fades with the world's clock, as the sprites it follows do. Until 0.27.3 it faded in real time, so it went on fading while the world was paused, and two builds recorded with equal world steps showed different lights. A live light that moves or changes its radiance refreshes direct light within its reach. Only one that appears or goes out makes the stored bounce paths within its reach stale, and shortens the diffuse history there to its moving length, 12 frames by default.
+Flames, explosions, muzzle flashes, sparks and the game's own lights come from the frame's live state, and most change every frame. Each keeps an identity while it moves or fades: the particle track that follows it, an effect's pool slot and start time, or the address of the game's light record. A particle track fades with the world's clock, as the sprites it follows do. Until 0.27.3 it faded in real time, so it went on fading while the world was paused, and two builds recorded with equal world steps showed different lights. A live light that moves or changes its radiance refreshes direct light within its reach. Only one that appears makes the stored bounce paths within its reach stale. It shortens the diffuse history there to its moving length, 12 frames by default, as do an explosion while it burns and a light that goes out.
 
 Before 0.26.51 every change counted as a new light and cut the history to two frames. Firing at a dark wall while moving then showed about one GI sample per cell each frame, and the wall boiled. Live lights also joined the ReSTIR DI reservoirs, so their direct light sat in that history. Lighting them exactly costs one ray per lighting cell for each live light in reach, and only while it is lit. At the Tivliz Asylum unit 6 benchmark view the median traced time while firing and reloading stayed the same: 6.81 ms with 0.26.50 and 6.78 ms with 0.26.52, −0.3%. 0.26.51 skipped the lighting passes on most frames: two checks still expected the old size of the frame's light list, without the keys. 0.26.52 fixes them.
+
+Since 0.27.11 the bounce light follows the live lights. From 0.26.51 to 0.27.10 a stored path kept the radiance it was found with while its light faded, so an explosion's bounce light went on rising after the blast and then faded slowly. Turning the camera uncovers receivers without history, which start from the true light. The same explosion therefore looked brighter or darker depending on how the camera moved. A path now records which live light lit its hit and how much of its radiance comes from that light. Each frame it is scaled by that light's radiance now over its radiance then. The paths around a receiver also give the change of their sum, and the diffuse history is scaled by it, between ½ and 2 a frame. This needs no further rays and no larger records.
+
+The table shows the bounce light after a car explosion added to Tivliz Asylum, as a share of its true peak. The true light is the same step of the world held for 48 frames.
+
+| Ticks after the blast | 6 | 15 | 30 | 45 | 60 |
+|---|---:|---:|---:|---:|---:|
+| True light | 91.0% | 30.8% | 8.8% | 4.7% | 3.8% |
+| 0.27.10, camera still | 14.4% | 35.1% | 39.5% | 28.9% | 19.4% |
+| 0.27.10, camera turning | 14.4% | 35.1% | 35.8% | 18.0% | 12.4% |
+| 0.27.11, camera still | 25.9% | 18.3% | 8.1% | 4.9% | 4.0% |
+| 0.27.11, camera turning | 26.0% | 18.3% | 8.3% | 5.5% | 4.5% |
+
+At most it was 6.1 times too bright, and is now 1.08 times. Veblensk Bridge went from 2.1 to 1.05 times. The first tenth of a second stays too dark, since the history still blends the flash in over 12 frames.
+
+The sprites of an explosion had two faults of their own. The tracker follows up to 128 clusters. Around the truck at Treneska's spawn the embers took every place before the fireball was drawn, so its puffs lit the scene only from views that showed fewer embers. A cluster that gives over twice the light of the weakest track now takes its place. The blast's light also ends after 1.5 seconds, while the puffs burn for about 2.4. They came back as new lights of up to 14 m range. The column of the fireball now belongs to the explosion for 2.5 seconds, and its puffs add no light. Embers and the flames on flying debris keep theirs.
 
 ### ReSTIR GI
 
