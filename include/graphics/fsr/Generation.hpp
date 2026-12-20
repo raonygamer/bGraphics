@@ -95,7 +95,8 @@ namespace graphics::fsr
         void Show(std::uint32_t index, VkSemaphore wait) noexcept;
         /// @param commands Renderer recording.
         /// @param destination Acquired swapchain image.
-        void Transfer(VkCommandBuffer commands, VkImage destination) const noexcept;
+        /// @param frame Source picture whose aspect and placement must match.
+        void Transfer(VkCommandBuffer commands, VkImage destination, const runner::render::PresentInfo& frame) const noexcept;
         Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
         bool delegated = false;                               ///< The alternative currently owns the presentation chain.
         static thread_local Generation* Current;              ///< Native swapchain owner from Open through Close on the playback thread.

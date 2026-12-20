@@ -31,7 +31,11 @@ namespace graphics::fsr
 
     void Generation::Record(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
     {
-        if (!chain || failed || !frame.Shown || frame.HDR10 || !signals || signals->Last != frame.Frame || signals->Output.width != size.width || signals->Output.height != size.height || frame.Size.Width != size.width || frame.Size.Height != size.height)
+        if (!chain || failed || !frame.Shown || frame.HDR10 || !signals || signals->Last != frame.Frame)
+            return;
+        // The HUD and reconstructed scene share the fitted picture. Bars belong
+        // to the swapchain and must not enter the motion or optical flow grids.
+        if (frame.Size.Width < 128 || frame.Size.Height < 128 || signals->Output.width != frame.Size.Width || signals->Output.height != frame.Size.Height)
             return;
         try
         {

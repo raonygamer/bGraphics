@@ -37,11 +37,8 @@ namespace graphics::fsr
         void Sample(std::uint64_t sources, Reader read) noexcept
         {
             using foundry::interface::FrameCounter;
-            if (!FrameCounter::IsShown())
-            {
-                Reset();
-                return;
-            }
+            // Both the compact counter and the independent statistics panel
+            // consume this rate. Sample once per interval even when F2 is off.
             const auto now = Clock::now();
             const auto elapsed = now - started;
             if (started != Clock::time_point{} && elapsed < std::chrono::milliseconds(500))

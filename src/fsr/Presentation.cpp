@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <foundry/Logger.hpp>
 #include <graphics/fsr/Generation.hpp>
+#include <runner/render/vulkan/Picture.hpp>
 
 namespace graphics::fsr
 {
@@ -66,18 +67,25 @@ namespace graphics::fsr
         }
     }
 
-    void Generation::Transfer(VkCommandBuffer commands, VkImage destination) const noexcept
+    void Generation::Transfer(VkCommandBuffer commands, VkImage destination, const runner::render::PresentInfo& frame) const noexcept
     {
         const auto source = history->Output.Handle;
         constexpr VkImageSubresourceRange Range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        constexpr VkImageSubresourceLayers Layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        const VkOffset3D end = { int(size.width), int(size.height), 1 };
-        const VkImageBlit blit = { Layer, { {}, end }, Layer, { {}, end } };
+        const auto blit = runner::render::vulkan::PictureBlit(frame.Size, size, frame.Aspect);
         VkImageMemoryBarrier barriers[] = {
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = source, .subresourceRange = Range },
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = destination, .subresourceRange = Range }
         };
         vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+        if (blit.dstOffsets[1].x != int(size.width) || blit.dstOffsets[1].y != int(size.height))
+        {
+            constexpr VkClearColorValue Black = {};
+            vkCmdClearColorImage(commands, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &Black, 1, &Range);
+            auto cleared = barriers[1];
+            cleared.oldLayout = cleared.newLayout;
+            cleared.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &cleared);
+        }
         vkCmdBlitImage(commands, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
         for (auto& barrier : barriers)
         {
@@ -142,7 +150,7 @@ namespace graphics::fsr
         const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &acquired[slot], .pWaitDstStageMask = &TransferStage };
         acquisition = vkQueueSubmit(draw, 1, &submit, VK_NULL_HANDLE);
         if (acquisition == VK_SUCCESS)
-            Transfer(commands, images[extra]);
+            Transfer(commands, images[extra], frame);
     }
 
     VkResult Generation::Present(VkQueue queue, const VkPresentInfoKHR* info) noexcept
