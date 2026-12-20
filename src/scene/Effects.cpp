@@ -277,7 +277,7 @@ namespace graphics::scene
                 Capture(true);
         });
 #ifdef _WIN32
-        provider = std::make_unique<fsr::Provider>(directory.parent_path() / "fidelityfx");
+        provider = std::make_unique<fsr::Provider>(context.Directory / "lib/windows/amd64/fidelityfx");
 #endif
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
         surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster", library);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.27.11 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.12 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -116,7 +116,7 @@ foundry_add_mod(bGraphics ID bgraphics LIBRARY bGraphics UUID 6a1afe38-933e-4aa2
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 add_custom_command(TARGET bGraphics POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bgraphics@${PROJECT_VERSION}.bmod"
-        --format=zip mod.json "$<TARGET_FILE_NAME:bGraphics>" LICENSE assets
+        --format=zip mod.json lib LICENSE assets
     WORKING_DIRECTORY "${package}" VERBATIM)
 
 option(BGRAPHICS_BUILD_TESTS "Build bGraphics tests" ${PROJECT_IS_TOP_LEVEL})
