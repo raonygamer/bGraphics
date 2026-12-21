@@ -9,7 +9,7 @@
       0.12696
     ],
     "colour": null,
-    "strength": 0.25,
+    "strength": 0.29,
     "moon": false,
     "angles": [
       262,
@@ -18,8 +18,8 @@
   },
   "medium": {
     "density": 1,
-    "scattering": 0.016,
-    "absorption": 0.003,
+    "scattering": 0.01728,
+    "absorption": 0.00172,
     "anisotropy": 0.28
   },
   "bloom": {

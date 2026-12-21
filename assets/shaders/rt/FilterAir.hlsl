@@ -35,7 +35,10 @@ float4 loadSky(uint index)
 void accumulateSky(inout float3 total, inout float support, float4 sample, float depth, float z, uint offset)
 {
     const float difference = depth - z;
-    const float2 scale = .05 + z * float2(.15, .06);
+    // Visibility is independent of integrated path length. Give a pair
+    // of rays the same weight whichever ends first, so a few distant
+    // samples through a moving canopy cannot dominate the whole filter.
+    const float2 scale = .05 + max(z, depth) * float2(.32, .14);
     const float2 distance = difference / scale;
     const float2 kernel = float2(s_Hemisphere[offset], offset <= 5 ? s_Sun[min(offset, 5u)] : 0);
     const float2 weight = kernel / (1 + distance * distance);
