@@ -28,18 +28,30 @@ void main(int2 pixel : SV_DispatchThreadID)
     if (any(pixel >= int2(DisplaySize())))
         return;
 
+    // Keep the SDK reset and rectangle rules, with one copy of the
+    // interpolation kernel for both ordinary pixels and partial flashes.
+    if (FrameIndexSinceLastReset() == 0)
+    {
+        StoreFrameinterpolationOutput(pixel, float4(LoadCurrentBackbuffer(pixel), 0));
+        return;
+    }
     const float weight = FlashWeight(pixel);
-    if (weight > 0 && FrameIndexSinceLastReset() != 0)
+    if (weight == 0 && !IsInRect(pixel, InterpolationRectBase(), InterpolationRectSize()))
+    {
+        StoreFrameinterpolationOutput(pixel, float4(LoadCurrentBackbuffer(pixel), 0));
+        return;
+    }
+    float3 colour = 0;
+    float holes = 0;
+    if (weight < 1)
+        computeInterpolatedColor(pixel, colour, holes);
+    if (weight > 0)
     {
         // A light pulse has no optical correspondence. Blend
         // the two exposures directly before HUD composition.
         const float3 midpoint = (LoadPreviousBackbuffer(pixel) + LoadCurrentBackbuffer(pixel)) * 0.5;
-        float3 colour = midpoint;
-        float holes = 0;
-        if (weight < 1)
-            computeInterpolatedColor(pixel, colour, holes);
-        StoreFrameinterpolationOutput(pixel, float4(lerp(colour, midpoint, weight), holes * (1 - weight)));
-        return;
+        colour = weight < 1 ? lerp(colour, midpoint, weight) : midpoint;
+        holes *= 1 - weight;
     }
-    computeFrameinterpolation(pixel);
+    StoreFrameinterpolationOutput(pixel, float4(colour, holes));
 }

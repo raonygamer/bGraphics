@@ -42,6 +42,8 @@ static uint s_Visibility = 1;
 bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
 {
     const float3 direction = normalize(position - cameraPosition());
+    // All BLAS contain triangles. Both flag sets resolve every hit internally,
+    // so one Proceed completes this query even on a cutout.
     const float span = .002 + .0005 * depth;
     RayDesc ray = { position - span * direction, 0, direction, 2 * span };
 #ifdef METRICS
@@ -51,7 +53,7 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
     // The lighting passes' other traversals set their register peak, and a
     // second copy of this one cost more than the run-time flags.
     s_Query.TraceRayInline(Scene, card ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_CULL_NON_OPAQUE, card ? 5 : 1, ray);
-    while (s_Query.Proceed()) {}
+    s_Query.Proceed();
 #else
     // Constant flags let each traversal drop the handling the other needs.
     // With the card case selected at run time, masked AO needed 16 more
@@ -59,12 +61,12 @@ bool recoverNormal(float3 position, float depth, inout float3 normal, bool card)
     if (card)
     {
         s_Query.TraceRayInline(Scene, RAY_FLAG_FORCE_OPAQUE, 5, ray);
-        while (s_Query.Proceed()) {}
+        s_Query.Proceed();
     }
     else
     {
         s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE, 1, ray);
-        while (s_Query.Proceed()) {}
+        s_Query.Proceed();
     }
 #endif
     if (s_Query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)

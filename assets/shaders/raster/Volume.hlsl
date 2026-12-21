@@ -73,8 +73,10 @@ float4 volume_integrate(float4 position) {
             float t=lerp(start,end,(tap+.5)/4),r2;
             float3 sample=direction*t,delta=sample-center;r2=dot(delta,delta);
             float window=saturate(1-r2/(radius*radius));
+            float cone=LocalCone(light,sample);
+            if(cone==0)continue;
             float attenuation=1/max(.01,light.shape.x+light.shape.y*sqrt(r2)+light.shape.z*r2);
-            energy+=window*window*attenuation*LocalCone(light,sample)*LocalVisibility(sample,center)*exp(-.015*t);
+            energy+=window*window*attenuation*cone*LocalVisibility(sample,center)*exp(-.015*t);
         }
         radiance+=light.colour.rgb*(energy*(end-start)*shadowconfig.z*.2*local_settings.y*local_settings.z);
     }

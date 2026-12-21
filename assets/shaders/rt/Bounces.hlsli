@@ -211,6 +211,7 @@ float3 resampledBounce(uint2 cell, float3 position, float3 origin, float3 normal
     bool neighbour = false;
     if (history)
     {
+        [loop]
         for (uint k = 1; k <= s_ReuseNeighbours; ++k)
         {
             if (!reusableCell(lattice, k, seed, position, normal, depth, q, receiver, surface) || !loadBounce(q, vertex, weight, count))

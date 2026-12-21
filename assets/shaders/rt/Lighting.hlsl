@@ -25,12 +25,7 @@ float3 bounce(float3 origin, float3 direction, uint seed, out float distance, ou
     live = 0;
     share = 0;
     RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
-    s_Query.TraceRayInline(Scene, RAY_FLAG_NONE, s_Visibility, ray);
-    while (s_Query.Proceed())
-    {
-        if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
-            s_Query.CommitNonOpaqueTriangleHit();
-    }
+    traceSurface(ray, RAY_FLAG_NONE);
     if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
     {
         distance = s_Horizon;

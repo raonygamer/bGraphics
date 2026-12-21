@@ -40,13 +40,15 @@ float solidShadow(float3 origin, float3 direction, float3 normal, float radius,
     const float3 y = ViewToWorld[1].xyz;
     const float3 dx = radius * (x - eye * (dot(x, normal) / facing));
     const float3 dy = radius * (y - eye * (dot(y, normal) / facing));
+    // Only opaque triangles survive the cull, so Proceed has no candidates to yield.
     uint misses = 0;
+    [loop]
     for (uint i = 0; i < 4; ++i)
     {
         const float3 offset = (i & 1) ? .25 * dx + .75 * dy : .75 * dx - .25 * dy;
         RayDesc sub = { origin + ((i & 2) ? -offset : offset), .002, direction, s_Horizon };
         s_Query.TraceRayInline(Scene, RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, s_Visibility, sub);
-        while (s_Query.Proceed()) {}
+        s_Query.Proceed();
         misses += s_Query.CommittedStatus() == COMMITTED_NOTHING;
     }
     return misses ? clear * (.2 * misses) - 1 : distance;
@@ -88,9 +90,23 @@ float blocker(float3 origin, float3 direction, float distance, float pixelRadius
     return intersectLight(origin, direction, distance, pixelRadius, normal, pixelRadius > 0, hit);
 }
 
+// Point rays test the cutout once. They need neither fractional coverage
+// nor a blocker distance to decide visibility.
+void traceSurface(RayDesc ray, uint flags)
+{
+    s_Query.TraceRayInline(Scene, flags, s_Visibility, ray);
+    while (s_Query.Proceed())
+    {
+        if (s_Query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && covered(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics()))
+            s_Query.CommitNonOpaqueTriangleHit();
+    }
+}
+
 bool visible(float3 origin, float3 direction, float distance)
 {
-    return blocker(origin, direction, distance) == 0;
+    RayDesc ray = { origin, .002, direction, distance };
+    traceSurface(ray, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH);
+    return s_Query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
 // A fire fills a volume. Its light can escape above the rim of a barrel
@@ -320,7 +336,7 @@ float transmission(float3 origin, float3 normal, float3 direction, float distanc
 
 // Both tubes in closed form, with one visibility ray each. The rays sit on
 // opposite halves of the visible spans to separate the edges they resolve.
-float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows)
+float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows, out float3 whole)
 {
     const float range = tubeRange(origin, source);
     const float peak = max(source.colour.r, max(source.colour.g, source.colour.b));
@@ -337,6 +353,7 @@ float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows
     // reflection hit, takes one ray, from the middle of its stronger tube.
     const bool faint = !s_PenumbraPairs || (strength.x + strength.y) * peak < s_FaintLight;
     float light = 0;
+    float total = 0;
     for (uint k = 0; k < 2; ++k)
     {
         const uint j = faint ? uint(strength.y > strength.x) : k;
@@ -345,23 +362,29 @@ float3 tubeIrradiance(float3 origin, float3 normal, Emitter source, bool shadows
         float3 ray;
         const float distance = tubeRay(segments[j], source, faint ? .5 : .25 + .5 * j, ray);
         const float share = (faint ? strength.x + strength.y : strength[j]) * exp(-Air.y * distance);
-        if (share * peak > .0005 && (!shadows || segments[j].inside || visible(origin, ray, max(.003, distance))))
-            light += share;
+        if (share * peak > .0005)
+        {
+            total += share;
+            if (!shadows || segments[j].inside || visible(origin, ray, max(.003, distance)))
+                light += share;
+        }
         if (faint)
             break;
     }
+    whole = total * source.colour.rgb;
     return light * source.colour.rgb;
 }
 
 // Shadowed light of a tube pair or lamp, never a flame.
-float3 fixture(float3 origin, float3 normal, Emitter source)
+float3 fixture(float3 origin, float3 normal, Emitter source, out float3 whole)
 {
     if (source.tubes.w > 0)
-        return tubeIrradiance(origin, normal, source, true);
+        return tubeIrradiance(origin, normal, source, true, whole);
     float3 direction;
     float distance;
     float weight = falloff(origin, source, direction, distance);
     weight *= saturate(dot(normal, direction));
+    whole = source.colour.rgb * weight;
     if (weight * max(source.colour.r, max(source.colour.g, source.colour.b)) < .001)
         return 0;
     return source.colour.rgb * (weight * transmission(origin, normal, direction, distance, source, aperturePairs(weight, source)));
@@ -372,14 +395,18 @@ float3 local(float3 origin, float3 normal, Emitter source)
     // A flame is never a tube pair.
     if (plume(source))
         return source.colour.rgb * flameIrradiance(origin, normal, source);
-    return fixture(origin, normal, source);
+    float3 whole;
+    return fixture(origin, normal, source, whole);
 }
 
 // Light of a tube pair or lamp with nothing in its way.
 float3 unshadowed(float3 origin, float3 normal, Emitter source)
 {
     if (source.tubes.w > 0)
-        return tubeIrradiance(origin, normal, source, false);
+    {
+        float3 whole;
+        return tubeIrradiance(origin, normal, source, false, whole);
+    }
     float3 direction;
     float distance;
     const float weight = falloff(origin, source, direction, distance);

@@ -89,6 +89,7 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     float2 lattice;
     if (!alone && previousLattice(position, lattice))
     {
+        [loop]
         for (uint k = 0; k <= s_EmitterNeighbours; ++k)
         {
             int2 q;
@@ -141,10 +142,11 @@ float3 resampledEmitters(uint2 cell, float3 position, float3 origin, float3 norm
     s_MovingAperture = true;
     const uint pairs = s_PenumbraPairs;
     s_PenumbraPairs = 1;
-    const float3 light = fixture(origin, normal, source);
+    // Accumulate the unoccluded share from the same tube segments and falloff.
+    float3 whole;
+    const float3 light = fixture(origin, normal, source, whole);
     s_PenumbraPairs = pairs;
     s_MovingAperture = false;
-    const float3 whole = unshadowed(origin, normal, source);
     storeEmitter(cell, chosen, any(light > 0) ? weight : 0, limit, brightness(light) / max(1e-6, brightness(whole)));
     return light * weight;
 }

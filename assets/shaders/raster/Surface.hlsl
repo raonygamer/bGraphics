@@ -133,10 +133,12 @@ float4 Surface(float4 pos : SV_Position) : SV_Target {
             float3 toward=delta/distance;
             float diffuse=saturate(dot(n,toward));
             if(diffuse<=0)continue;
+            float cone=LocalCone(light,p);
+            if(cone==0)continue;
             float visibility=LocalVisibility(p+n*.04,light.position.xyz);
             float falloff=saturate(1-distance2/(radius*radius));
             falloff=falloff*falloff/max(.01,light.shape.x+light.shape.y*distance+light.shape.z*distance2);
-            value+=original.rgb*light.colour.rgb*(local_settings.y*diffuse*falloff*visibility*LocalCone(light,p));
+            value+=original.rgb*light.colour.rgb*(local_settings.y*diffuse*falloff*visibility*cone);
         }
         float3 origin=p+n*.025;
         // The title has already shaded the surface. Apply the light's visibility

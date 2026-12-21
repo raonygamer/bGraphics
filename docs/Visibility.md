@@ -440,6 +440,30 @@ Still captures of Tivliz Units 5 and 7 differed by at most 0.034 of 255 in mean 
 
 From 0.24.8 to 0.24.11, median RT intervals during motion went from 20.04 to 13.91 ms in the forest, 11.71 to 7.91 in the tunnel, 8.66 to 6.52 on the hillside and 8.04 to 6.88 in the sewer. This comparison also includes the foliage upload and volumetric reuse changes. On the forest route the mixed lighting dispatch went from 8.29 to 3.84 ms.
 
+### Visibility queries in 0.27.15
+
+A point ray tests each cutout against its threshold and stops at the first accepted triangle. The sun still integrates partial coverage and finite emitters still use the nearest blocker where required. A single `Proceed` completes the normal and solid-edge queries because their flags either cull non-opaque triangles or force them opaque. This depends on the scene containing only triangles. If procedural geometry is added, revisit these queries.
+
+The direct-light reservoir now takes the shadowed and unshadowed contributions from the same fixture evaluation. Both calculations use the same tube segments, attenuation and faint-light cutoff. A blocked segment counts toward the unshadowed total alone.
+
+The Vulkan pipeline statistics below compare 0.27.14 with 0.27.15. These are static instruction counts. A loop may execute an instruction many times.
+
+| Shader | RX 7600, RADV | Adreno 830 |
+|---|---:|---:|
+| ReservoirMixedMasked | 23,187 → 21,371 | 55,302 → 52,151 |
+| MixedProbesMasked | 16,076 → 15,964 | 23,021 → 22,575 |
+| OcclusionMasked | 2,707 → 2,668 | 4,396 → 4,268 |
+| SunSamplesMasked | 2,127 → 2,126 | 3,452 → 3,363 |
+
+Keep the cutout test inside a live query when checking changes to `Coverage.hlsli`. On Adreno 830, selecting the mask buffer and atlas at each load passed a standalone threshold test but changed 129,318 of 786,432 point-ray results inside traversal. Selecting the pair once per stream preserved every result. The comparison traced 256×192 rays through one, two or eight layers of triangles, covering resident and wind slots with atlas and packed opacity data. Point visibility, sun coverage and fixture lighting each matched 0.27.14 bit for bit on both GPUs.
+
+On the RX 7600 the full RT interval changed by less than the spread of the reference runs in two paired checks. Each check ran 0.27.14, 0.27.15 twice, then 0.27.14 again, at 1920×1080 with FSR 3 Quality. The table averages frame-weighted half-second GPU medians over the camera path, excluding the lead-in and endpoints.
+
+| Scene | First reference | First candidate | Second candidate | Last reference |
+|---|---:|---:|---:|---:|
+| Treneska turn | 8.075 ms | 8.074 ms | 7.962 ms | 7.987 ms |
+| Tivliz turn | 4.813 ms | 4.861 ms | 4.854 ms | 4.874 ms |
+
 ### Dispatches and dependencies
 
 AO now reconstructs its own guide, rounds it to the half precision used by the temporal filter and writes both the guide and visibility in one dispatch. At native 1080p this removes a separate dispatch, one intervening dependency and a 15.8 MiB guide read per frame. The logical read size does not imply that all of those bytes previously came from VRAM.
