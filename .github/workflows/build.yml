@@ -13,15 +13,15 @@ jobs:
   formatting:
     uses: ./.github/workflows/format.yml
   native:
-    uses: raonygamer/bRunner/.github/workflows/native.yml@ea2278a8aabf52fb8b9546e4baa1845fc9632983
+    uses: raonygamer/bRunner/.github/workflows/native.yml@ce752b8e86281a62c8fac67f9b54010e3445ff19
     with:
-      sdk: ea2278a8aabf52fb8b9546e4baa1845fc9632983
+      sdk: ce752b8e86281a62c8fac67f9b54010e3445ff19
 
   package:
     needs: native
-    uses: raonygamer/bRunner/.github/workflows/package.yml@ea2278a8aabf52fb8b9546e4baa1845fc9632983
+    uses: raonygamer/bRunner/.github/workflows/package.yml@ce752b8e86281a62c8fac67f9b54010e3445ff19
     with:
-      sdk: ea2278a8aabf52fb8b9546e4baa1845fc9632983
+      sdk: ce752b8e86281a62c8fac67f9b54010e3445ff19
 
   verify:
     if: always()
@@ -38,8 +38,8 @@ jobs:
     needs: [verify, package]
     permissions:
       contents: write
-    uses: raonygamer/bRunner/.github/workflows/publish.yml@ea2278a8aabf52fb8b9546e4baa1845fc9632983
+    uses: raonygamer/bRunner/.github/workflows/publish.yml@ce752b8e86281a62c8fac67f9b54010e3445ff19
     secrets: inherit
     with:
-      sdk: ea2278a8aabf52fb8b9546e4baa1845fc9632983
+      sdk: ce752b8e86281a62c8fac67f9b54010e3445ff19
       version: ${{ needs.package.outputs.version }}
