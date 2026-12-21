@@ -10,6 +10,32 @@ jobs:
   formatting:
     uses: ./.github/workflows/format.yml
   native:
-    uses: raonygamer/bRunner/.github/workflows/native.yml@feb05975d03eea6f68f5c09f7cf5dde4989737a3
+    uses: raonygamer/bRunner/.github/workflows/native.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
     with:
-      sdk: feb05975d03eea6f68f5c09f7cf5dde4989737a3
+      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+
+  package:
+    needs: native
+    uses: raonygamer/bRunner/.github/workflows/package.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
+    with:
+      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+
+  verify:
+    if: always()
+    needs: [formatting, native, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [verify, package]
+    permissions:
+      contents: write
+    uses: raonygamer/bRunner/.github/workflows/publish.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
+    with:
+      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+      version: ${{ needs.package.outputs.version }}
