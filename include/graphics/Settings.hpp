@@ -28,6 +28,8 @@ namespace graphics
         /// @param source Texture worker owned by this mod.
         /// @param supportsBlur Whether both code sites matched this title.
         Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur);
+        /// Releases the availability rule on the shared render scale row before unloading.
+        ~Settings();
         /// @return Whether the original transient blur should run.
         bool IsBlurEnabled() const;
         /// @param sampler Original filter description for a cached title image.

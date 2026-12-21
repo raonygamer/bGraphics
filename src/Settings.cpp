@@ -14,6 +14,19 @@ namespace graphics
 {
     namespace
     {
+        /// Finds the runtime's scale control again after insertions have reordered the shared rows.
+        ///
+        /// @return The manual scale row, or null if the runtime has no display service.
+        foundry::ui::options::OptionRow* RenderScale()
+        {
+            namespace options = foundry::ui::options;
+            auto* monitor = foundry::GetRuntime().GetOptions().Find(options::pages::Monitor.ID);
+            if (!monitor)
+                return nullptr;
+            const auto row = std::ranges::find(monitor->Rows, "foundry-display/render_resolution", &options::OptionRow::GetLabel);
+            return row == monitor->Rows.end() ? nullptr : &*row;
+        }
+
         /// Ratio read from the GPU thread independently of the menu lifetime.
         std::atomic<std::uint8_t> Filtering = 1;
 
@@ -381,6 +394,17 @@ namespace graphics
         enabled.SetDetails(std::move(tracing));
         graphics->Add(std::move(enabled), 100);
         Apply();
+        if (auto* scale = RenderScale())
+            scale->SetAvailable([this]
+            {
+                return !effects.CanReconstruct() || !page.Value(Upscaler) || !page.Value(UpscaleQuality);
+            });
+    }
+
+    Settings::~Settings()
+    {
+        if (auto* scale = RenderScale())
+            scale->SetAvailable({});
     }
 
     bool Settings::IsBlurEnabled() const
