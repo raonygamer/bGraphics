@@ -1,3 +1,4 @@
+#include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/OutputRate.hpp>
 
@@ -7,6 +8,13 @@
 int main()
 {
     using namespace graphics::fsr;
+    using namespace std::chrono_literals;
+    FramePacer pacer;
+    constexpr FramePacer::Clock::time_point Start = {};
+    if (pacer.Deadline(1, Start, 8ms) != Start + 8ms || pacer.Deadline(2, Start + 16ms, 1ms) != Start + 24ms || pacer.Deadline(3, Start + 32ms, 15ms) != Start + 40ms)
+        return 8;
+    if (pacer.Deadline(5, Start + 70ms, 5ms) != Start + 75ms || pacer.Deadline(6, Start + 80ms, 2ms) != Start + 85ms || pacer.Deadline(7, Start + 200ms, 80ms) != Start + 225ms)
+        return 9;
     constexpr FrameCounts Previous = { 100, 180 };
     static_assert(FrameCounts{ 190, 270 }.OutputSince(Previous) == 0);
     static_assert(FrameCounts{ 145, 270 }.OutputSince(Previous) == 90);

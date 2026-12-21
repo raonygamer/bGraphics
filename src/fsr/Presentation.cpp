@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <foundry/Logger.hpp>
+#include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Generation.hpp>
 #include <runner/render/vulkan/Picture.hpp>
 
@@ -208,6 +209,7 @@ namespace graphics::fsr
 
     void Generation::Run() noexcept
     {
+        FramePacer pacer;
         std::unique_lock lock(mutex);
         while (true)
         {
@@ -224,7 +226,7 @@ namespace graphics::fsr
                 status = vkResetFences(device, 1, &complete);
             if (status == VK_SUCCESS)
             {
-                const auto deadline = History::Clock::now() + job.Delay;
+                const auto deadline = pacer.Deadline(sources, History::Clock::now(), job.Delay);
                 Show(job.Extra, ready[job.Extra]);
                 if (status >= VK_SUCCESS)
                 {

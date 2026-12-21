@@ -73,7 +73,7 @@ namespace graphics::fsr
             std::uint32_t Source = 0;             ///< Real image index.
             VkSemaphore Ready = {};               ///< Renderer submission signal.
             std::uint32_t Extra = UINT32_MAX;     ///< Generated image if acquired.
-            std::chrono::microseconds Delay = {}; ///< Half the interval of the real frames.
+            std::chrono::microseconds Delay = {}; ///< Initial half interval before consecutive GPU samples.
         };
 
         /// @param device Device owning the swapchain.
