@@ -91,7 +91,7 @@ namespace graphics::scene
                 if (std::ranges::equal(active, shapes[i], Same) && !resident[i].Address)
                     continue;
                 props.Release(i);
-                shapes[i].assign_range(active);
+                shapes[i].assign(active.begin(), active.end());
                 resident[i] = {};
                 current.Units[i].reset();
                 if (!shapes[i].empty())

@@ -3,6 +3,9 @@ on:
   push:
     branches: [dev, main]
   pull_request:
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
@@ -10,15 +13,15 @@ jobs:
   formatting:
     uses: ./.github/workflows/format.yml
   native:
-    uses: raonygamer/bRunner/.github/workflows/native.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
+    uses: raonygamer/bRunner/.github/workflows/native.yml@d6b681879c596e6fba846bf202b209298499df56
     with:
-      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+      sdk: d6b681879c596e6fba846bf202b209298499df56
 
   package:
     needs: native
-    uses: raonygamer/bRunner/.github/workflows/package.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
+    uses: raonygamer/bRunner/.github/workflows/package.yml@d6b681879c596e6fba846bf202b209298499df56
     with:
-      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+      sdk: d6b681879c596e6fba846bf202b209298499df56
 
   verify:
     if: always()
@@ -35,7 +38,7 @@ jobs:
     needs: [verify, package]
     permissions:
       contents: write
-    uses: raonygamer/bRunner/.github/workflows/publish.yml@029eb6e6f2b04031b3bc613d618be0427d5e5f12
+    uses: raonygamer/bRunner/.github/workflows/publish.yml@d6b681879c596e6fba846bf202b209298499df56
     with:
-      sdk: 029eb6e6f2b04031b3bc613d618be0427d5e5f12
+      sdk: d6b681879c596e6fba846bf202b209298499df56
       version: ${{ needs.package.outputs.version }}

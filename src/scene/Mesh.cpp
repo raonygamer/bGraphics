@@ -531,7 +531,7 @@ namespace graphics::scene
                     if (mesh.Diffuse.empty())
                         mesh.Diffuse.resize(256);
                     mesh.Diffuse[++maps] = std::uint32_t(mesh.Diffuse.size()) | mip.Dimensions;
-                    mesh.Diffuse.append_range(pixels);
+                    mesh.Diffuse.insert(mesh.Diffuse.end(), pixels.begin(), pixels.end());
                     rgb |= maps << 24;
                 }
                 return rgb;
@@ -670,7 +670,7 @@ namespace graphics::scene
             {
                 constexpr std::uint32_t Grey = 0x616161; // The reflectance rays give any cutout.
                 const auto base = std::uint32_t(mesh.Positions.size());
-                mesh.Positions.append_range(outlinePoints);
+                mesh.Positions.insert(mesh.Positions.end(), outlinePoints.begin(), outlinePoints.end());
                 if (textured)
                     mesh.Coordinates.resize(mesh.Positions.size());
                 mesh.Indices.reserve(mesh.Indices.size() + outlines.size());

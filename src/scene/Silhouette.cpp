@@ -152,7 +152,7 @@ namespace graphics::scene
                     {
                         const std::array face = { add(polygon[0]), add(polygon[j - 1]), add(polygon[j]) };
                         if (face[0] != face[1] && face[1] != face[2] && face[0] != face[2])
-                            patch.Indices.append_range(face);
+                            patch.Indices.insert(patch.Indices.end(), face.begin(), face.end());
                     }
                 }
         return &patches.emplace(shape, std::move(patch)).first->second;

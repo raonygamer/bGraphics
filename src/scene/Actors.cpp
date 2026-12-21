@@ -162,7 +162,7 @@ namespace graphics::scene
         const auto offset = plane == offsets.end() ? std::uint32_t(Plants.Alpha.size()) : plane->second;
         if (plane == offsets.end())
         {
-            Plants.Alpha.append_range(mask.Pixels);
+            Plants.Alpha.insert(Plants.Alpha.end(), mask.Pixels.begin(), mask.Pixels.end());
             offsets.emplace_back(&mask, offset);
         }
         const auto index = Plants.Draws.size();
