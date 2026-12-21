@@ -11,10 +11,18 @@ int main()
     using namespace std::chrono_literals;
     FramePacer pacer;
     constexpr FramePacer::Clock::time_point Start = {};
-    if (pacer.Deadline(1, Start, 8ms) != Start + 8ms || pacer.Deadline(2, Start + 16ms, 1ms) != Start + 24ms || pacer.Deadline(3, Start + 32ms, 15ms) != Start + 40ms)
+    if (pacer.Schedule(1, Start, 8ms).Source != Start + 8ms || pacer.Schedule(2, Start + 16ms, 1ms).Source != Start + 24ms || pacer.Schedule(3, Start + 32ms, 15ms).Source != Start + 40ms)
         return 8;
-    if (pacer.Deadline(5, Start + 70ms, 5ms) != Start + 75ms || pacer.Deadline(6, Start + 80ms, 2ms) != Start + 85ms || pacer.Deadline(7, Start + 200ms, 80ms) != Start + 225ms)
+    if (pacer.Schedule(5, Start + 70ms, 5ms).Source != Start + 75ms || pacer.Schedule(6, Start + 80ms, 2ms).Source != Start + 85ms || pacer.Schedule(7, Start + 200ms, 80ms).Source != Start + 225ms)
         return 9;
+    if (pacer.Schedule(8, Start + 230ms, 1ms).Source != Start + 245ms || pacer.Schedule(9, Start + 244ms, 15ms).Source != Start + 251ms)
+        return 10;
+    pacer.Schedule(10, Start + 274ms, 1ms);
+    if (pacer.Schedule(11, Start + 304ms, 1ms).Source != Start + 319ms)
+        return 11;
+    const auto uncapped = pacer.Schedule(12, Start + 320ms, 1ms);
+    if (uncapped.Generated != Start + 323500us || uncapped.Source != Start + 328ms)
+        return 12;
     constexpr FrameCounts Previous = { 100, 180 };
     static_assert(FrameCounts{ 190, 270 }.OutputSince(Previous) == 0);
     static_assert(FrameCounts{ 145, 270 }.OutputSince(Previous) == 90);

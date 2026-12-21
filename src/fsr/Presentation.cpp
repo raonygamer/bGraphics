@@ -226,11 +226,12 @@ namespace graphics::fsr
                 status = vkResetFences(device, 1, &complete);
             if (status == VK_SUCCESS)
             {
-                const auto deadline = pacer.Deadline(sources, History::Clock::now(), job.Delay);
+                const auto deadlines = pacer.Schedule(sources, History::Clock::now(), job.Delay);
+                std::this_thread::sleep_until(deadlines.Generated);
                 Show(job.Extra, ready[job.Extra]);
                 if (status >= VK_SUCCESS)
                 {
-                    std::this_thread::sleep_until(deadline);
+                    std::this_thread::sleep_until(deadlines.Source);
                     Show(job.Source, job.Ready);
                 }
             }
