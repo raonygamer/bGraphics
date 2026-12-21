@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.0.443 and bFoundry 1.1.310 (mod API 62). Choose **Mods → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
+The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.0.444 and bFoundry 1.1.311 (mod API 62). Choose **Mods → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -121,7 +121,7 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
-Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 36f9dc2](https://github.com/raonygamer/bRunner/commit/36f9dc2) or newer for the presentation colour transform. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 1.0.444](https://github.com/raonygamer/bRunner/releases/tag/v1.0.444) or newer for the presentation colour transform and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
 ```sh
 git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan

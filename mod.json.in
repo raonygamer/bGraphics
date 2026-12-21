@@ -8,7 +8,7 @@
   "author": "@MOD_AUTHOR@",
   "description": "@MOD_DESCRIPTION@",
   "executables": @MOD_EXECUTABLES@,
-  "dependencies": [{ "id": "bfoundry", "version": "^1.1.309" }],
+  "dependencies": [{ "id": "bfoundry", "version": "^1.1.311" }],
   "default_enabled": true,
   "reloadable": false
 }
