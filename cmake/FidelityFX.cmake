@@ -39,7 +39,7 @@ function(temporal_shader name source profile entry)
     set(fsr_modules ${fsr_modules} "${out}" PARENT_SCOPE)
 endfunction()
 foreach(program fsr2_compute_luminance_pyramid fsr2_reconstruct_previous_depth fsr2_depth_clip fsr2_lock
-        fsr3upscaler_prepare_inputs fsr3upscaler_luma_pyramid fsr3upscaler_shading_change_pyramid
+        fsr3upscaler_luma_pyramid fsr3upscaler_shading_change_pyramid
         fsr3upscaler_shading_change fsr3upscaler_prepare_reactivity fsr3upscaler_luma_instability
         fsr2_accumulate fsr3upscaler_accumulate fsr2_rcas fsr3upscaler_rcas)
     set(source "${fsr}/internal/shaders/ffx_${program}_pass.hlsl")
@@ -60,6 +60,10 @@ foreach(program fsr2_compute_luminance_pyramid fsr2_reconstruct_previous_depth f
         endif()
     endforeach()
 endforeach()
+set(inputs "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Inputs.hlsl")
+list(APPEND fsr_headers "${fsr}/internal/shaders/ffx_fsr3upscaler_prepare_inputs_pass.hlsl")
+temporal_shader(fsr3upscaler_prepare_inputs "${inputs}" cs main -I "${fsr}/internal/shaders")
+temporal_shader(fsr3upscaler_prepare_inputs_compact "${inputs}" cs main -I "${fsr}/internal/shaders" -DCOMPACT_BOUNDARY)
 temporal_shader(Skin "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Animate)
 temporal_shader(Grass "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Grass)
 temporal_shader(Rigid "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fsr/Skinned.hlsl" vs Rigid)
