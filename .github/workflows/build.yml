@@ -1,0 +1,15 @@
+name: Build
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  formatting:
+    uses: ./.github/workflows/format.yml
+  native:
+    uses: raonygamer/bRunner/.github/workflows/native.yml@feb05975d03eea6f68f5c09f7cf5dde4989737a3
+    with:
+      sdk: feb05975d03eea6f68f5c09f7cf5dde4989737a3
