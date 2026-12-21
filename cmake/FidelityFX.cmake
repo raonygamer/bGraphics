@@ -82,7 +82,8 @@ temporal_shader(Divergence "${generation}/internal/shaders/ffx_opticalflow_compu
 temporal_shader(Search "${generation}/internal/shaders/ffx_opticalflow_compute_optical_flow_advanced_pass_v5.hlsl" cs CS)
 temporal_shader(Filter "${generation}/internal/shaders/ffx_opticalflow_filter_optical_flow_pass_v5.hlsl" cs CS)
 temporal_shader(Scale "${generation}/internal/shaders/ffx_opticalflow_scale_optical_flow_advanced_pass_v5.hlsl" cs CS)
-temporal_shader(Dilate "${generation}/internal/shaders/ffx_frameinterpolation_reconstruct_and_dilate_pass.hlsl" cs CS)
+# History stores UV motion beside render-resolution depth, even when the output is larger.
+temporal_shader(Dilate "${generation}/internal/shaders/ffx_frameinterpolation_reconstruct_and_dilate_pass.hlsl" cs CS -DFFX_FRAMEINTERPOLATION_OPTION_LOW_RES_MOTION_VECTORS=1)
 temporal_shader(Setup "${generation}/internal/shaders/ffx_frameinterpolation_setup_pass.hlsl" cs CS)
 temporal_shader(Reproject "${generation}/internal/shaders/ffx_frameinterpolation_reconstruct_previous_depth_pass.hlsl" cs CS)
 temporal_shader(Game "${generation}/internal/shaders/ffx_frameinterpolation_game_motion_vector_field_pass.hlsl" cs CS)
