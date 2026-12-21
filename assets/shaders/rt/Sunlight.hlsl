@@ -9,9 +9,6 @@
 [[vk::image_format("rg16f")]] RWTexture2D<float2> Samples : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guide : register(u1);
 
-// The newest sample's least share where a caster moves, as the air keeps its disk.
-static const float s_MovingShare = .5;
-
 // A direction to a point of the solar disk, uniform in its area.
 float3 diskDirection(float2 random)
 {
@@ -67,8 +64,8 @@ void main(uint3 id : SV_DispatchThreadID)
     // turns with the camera. A disk ray leaves the sun's axis by Sun.w per
     // metre, which the reach covers for casters within 20 metres.
     const float reach = .04 + 20 * Sun.w;
-    const bool moved = held || moving(position, position, reach, Low, High, false) || moving(position, position, reach, LastLow, LastHigh, false) ||
-                       (Air.z && moving(position, position, reach, WindLow, WindHigh, false));
-    Samples[id.xy] = float2(range > 0 ? 0 : 1 + range, moved ? s_MovingShare : 0);
+    const bool moved = held || moving(position, position, reach, Low, High, false) || moving(position, position, reach, LastLow, LastHigh, false);
+    const bool wind = Air.z && moving(position, position, reach, WindLow, WindHigh, false);
+    Samples[id.xy] = float2(range > 0 ? 0 : 1 + range, moved ? s_MovingShare : wind ? s_WindShare : 0);
     Guide[id.xy] = f16tof32(f32tof16(float4(normal * max(trust, s_LeastTrust), depth)));
 }

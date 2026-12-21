@@ -97,8 +97,13 @@ float4 diffuseHistory(float4 signal)
     return signal;
 }
 
-// Added to a sun sample whose caster moved, where one image holds occlusion and the sun.
+// The joint filter packs visibility in [0,1] and its motion class into
+// one half. Wind bounds span many stationary receivers under a canopy.
+// Keep more disk samples there than behind a moving actor or weapon.
 static const float s_MovedSample = 2;
+static const float s_WindSample = 4;
+static const float s_MovingShare = .5;
+static const float s_WindShare = .125;
 
 // An occlusion sample that was not traced this frame, since its history has settled.
 static const float s_RestedSample = 2;

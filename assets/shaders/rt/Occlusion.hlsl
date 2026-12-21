@@ -29,7 +29,7 @@ Texture2D<float2> Sunlight : register(t6);
 float sunSample(uint2 texel)
 {
     const float2 sun = Sunlight.Load(int3(texel, 0));
-    return sun.y < 0 ? -1 : sun.x + (sun.y > 0 ? s_MovedSample : 0);
+    return sun.y < 0 ? -1 : sun.x + (sun.y >= s_MovingShare ? s_MovedSample : sun.y > 0 ? s_WindSample : 0);
 }
 #else
 Texture2D<float2> Filtered : register(t6);

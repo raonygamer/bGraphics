@@ -20,7 +20,6 @@ Texture2D<uint> Stencil : register(t19);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Ages : register(u5);
 
 static const float2 s_HistoryLimit = float2(float(Sequence.w), 32); // frames of occlusion and of the sun
-static const float s_MovingShare = .5;                              // the newest sun sample's least share where a caster moves
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -38,8 +37,9 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     s_Held = (Stencil.Load(int3(texelPixel(id.xy), 0)) & 0x20u) != 0;
+    const bool wind = value.y >= s_WindSample;
     const bool moved = value.y >= s_MovedSample;
-    value.y -= moved ? s_MovedSample : 0;
+    value.y -= wind ? s_WindSample : moved ? s_MovedSample : 0;
     const bool rested = value.x >= s_RestedSample;
     value = select(and(present, bool2(!rested, true)), value, 1);
 
@@ -98,7 +98,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 sharp += across[i] * down[j] * History.Load(int3(clamp(corner + int2(i, j) - 1, 0, int2(Size.xy) - 1), 0)).y;
         history.y = clamp(sharp, lowest, highest);
     }
-    const float2 least = max(float2(0, moved ? s_MovingShare : 0), 1 / frames);
+    const float2 least = max(float2(0, wind ? s_WindShare : moved ? s_MovingShare : 0), 1 / frames);
     const float2 signalShare = select(kept, max(s_SignalBlend, least), 1);
     const float2 momentShare = select(kept, max(s_MomentBlend, least), 1);
     moments = lerp(moments, float4(value.x, value.x * value.x, value.y, value.y * value.y), (momentShare * traced).xxyy);

@@ -75,6 +75,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
     const float opacity = 1 - attenuation * attenuation;
 #else
+    float foreground = 0;
     float shadowWeight = 0;
     float incident = 0;
     float incidentWeight = 0;
@@ -112,6 +113,9 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float blade = (depth - z) / (.06 + min(.55, .015 * z));
         const float support = grass ? saturate(normal.y) / (1 + blade * blade) :
                                       rcp(1 + plane * plane + range * range);
+        // A nearer surface masks part of the footprint. Its missing
+        // area says nothing about the illumination behind it.
+        foreground += depth > 0 && depth < z ? kernel.x * kernel.y * saturate(range) : 0;
         const float w = depth > 0 ? kernel.x * kernel.y * support * support : 0;
         sum.rgb += w * sample.rgb;
         // Occlusion of the sun is independent of the receiver's orientation.
@@ -151,9 +155,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     const float3 transmitted = Surface.Load(int3(pixel, 0)).rgb * attenuation;
     return float4(sqrt(transmitted * transmitted + radiance) - transmitted, attenuation);
 #else
-    // A surface on one side of a silhouette may have just half the
-    // reconstruction footprint. Keep its radiance until support runs out.
-    const float3 lighting = sum.rgb / max(weight, .375);
+    // Thin blades and gaps between them may only reach an outer tap.
+    // Use the visible footprint for both diffuse light and its sky fallback.
+    const float minimum = grass ? .055 : max(.055, .375 * (1 - foreground));
+    const float3 lighting = sum.rgb / max(weight, minimum);
     // A pixel's own sun ray needs no support from the lattice.
     const float visibility = Cells.z ? 1 - traced * (Options.x == s_Shadows ? 1 : .68 * Tint.w) :
                                        1 - (shadowWeight - sum.w) / max(shadowWeight, .015);
@@ -164,7 +169,6 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // At a silhouette only the outer kernel can reach a valid tap on
     // the receiving plane. Fill missing support there without widening
     // the filter on continuous surfaces.
-    const float minimum = grass ? .055 : .375;
     const float fill = saturate((minimum - incidentWeight) / max(weight, 1e-8));
     const float irradiance = (incident + fill * wideIncident) / max(minimum, incidentWeight + fill * weight);
     if (Options.x == s_Sunlight)
@@ -177,7 +181,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     const float sun = grass ? .5 * irradiance : irradiance;
     // A cosine-weighted bounce already includes diffuse skylight. Use the
     // sky integral only for missing samples. Air extinction is applied separately.
-    const float coverage = Trace.y ? saturate(weight / .375) : 0;
+    const float coverage = Trace.y ? saturate(weight / minimum) : 0;
     return diffuseGain(Ambient.rgb * (1 - coverage) + lighting + Tint.rgb * sun);
 #endif
 }
