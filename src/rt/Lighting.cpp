@@ -101,7 +101,7 @@ namespace graphics::rt
         unsigned Records = 0;               ///< Reservoir records per receiver and generation: two for a bounce path, one for an emitter.
         gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
-        bool FilterAir = false;             ///< The other guide holds the reconstructed air signal for composition.
+        bool FilterAir = false;             ///< The previous image pair holds the filtered air and its distant source.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
         std::unique_ptr<Signals> Disk;      ///< Samples of the solar disk at every pixel and their filter's storage, when the sun is traced there.
         std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
@@ -464,9 +464,9 @@ namespace graphics::rt
                 Keep(pass, "surface-direct", *direct);
             if (t.FilterAir)
             {
-                // The trace has consumed the previous guide. Leave its new
-                // counterpart and the unfiltered history intact for next frame.
-                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1] });
+                // Reuse both consumed history images for composition. The current
+                // guide and unfiltered light remain intact for reprojection.
+                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1], .Second = &t.Light[i ^ 1] });
                 Keep(pass, "air-filtered", t.Guide[i ^ 1]);
             }
             else if (diffuse && trace != Stage::Scattering)
@@ -665,16 +665,17 @@ namespace graphics::rt
             return;
         const auto& field = *frame.Air;
         const auto index = field.Light[1].Handle ? field.Index ^ 1 : 0;
+        const auto* guide = field.FilterAir ? &field.Light[index ^ 1] : &field.Guide[index];
         const auto* signal = field.FilterAir ? &field.Guide[index ^ 1] : &field.Light[index];
         const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
         if (diagnostic.Source.Color)
         {
-            diagnostic.Guides = &field.Guide[index];
+            diagnostic.Guides = guide;
             diagnostic.Signal = signal;
             diagnostic.Air = true;
         }
         Mark(pass->Commands, {});
-        pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = &field.Guide[index], .Signal = signal, .Mask = mask }));
+        pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = guide, .Signal = signal, .Mask = mask }));
         Mark(pass->Commands, Name(apply));
     }
 }

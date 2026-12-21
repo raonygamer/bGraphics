@@ -71,7 +71,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     const float2 f = uv - base;
     float4 sum = 0;
     float weight = 0;
-#ifndef VOLUME
+#ifdef VOLUME
+    const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
+    const float opacity = 1 - attenuation * attenuation;
+#else
     float shadowWeight = 0;
     float incident = 0;
     float incidentWeight = 0;
@@ -90,11 +93,12 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float2 kernel = select(offset == 0, .75 - f * f, .5 * outer * outer);
         const float4 sample = Light.Load(int3(cell, 0));
 #ifdef VOLUME
-        // A shorter ray still shares part of the integral. Prefer matching endpoints,
-        // but never punch a hole through the fog at a thin foreground edge.
+        // Integrate the sky and sun to the pixel's own endpoint. A finite
+        // beam only contributes over the segment shared with the cell ray.
         const float error = (depth - z) / (.05 + .08 * z);
         const float w = kernel.x * kernel.y / (1 + error * error);
-        sum.rgb += w * sample.rgb * saturate(z / max(depth, .001));
+        const float overlap = saturate(z / max(depth, .001));
+        sum.rgb += w * (sample.rgb * overlap + guide.rgb * (opacity - sample.w * overlap));
 #else
         // Compare the receiver to the guide plane. Depth alone rejects samples
         // on a continuous slope, even when both points lie on the same face.
@@ -144,7 +148,6 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // Surface shading uses a square-root transfer. Apply extinction in
     // linear light, then blend just the encoded difference so that MSAA
     // retains the destination samples on either side of a silhouette.
-    const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
     const float3 transmitted = Surface.Load(int3(pixel, 0)).rgb * attenuation;
     return float4(sqrt(transmitted * transmitted + radiance) - transmitted, attenuation);
 #else

@@ -5,6 +5,7 @@
 Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Signal : register(t5);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Result : register(u0);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> Distant : register(u1);
 
 // Reconstruct sky visibility and finite lamps independently so that
 // the broader diffuse filter preserves the shapes of local beams.
@@ -129,10 +130,14 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     const float3 ray = worldDirection(viewRay(samplePixel(id.xy)));
     const float distance = depth * length(ray);
     const float3 direction = normalize(ray);
-    const float fraction = (1 - exp(-Air.y * distance)) * Air.x / max(Air.y, 1e-8);
+    const float opacity = 1 - exp(-Air.y * distance);
     const float visibleSky = sky.x / max(1e-7, sky.y);
     const float visibleSun = sky.z / weight;
     const float3 dome = Ambient.rgb * (skyIntegral(direction.y) * visibleSky);
     const float3 disk = Tint.rgb * (3.14159325 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * visibleSun);
-    Result[id.xy] = float4(lamps.rgb / lamps.w + fraction * (dome + disk), 1);
+    // Keep the distant source per unit opacity. A leaf can end the cell
+    // ray much earlier than a neighbouring pixel looking through the canopy.
+    const float3 source = (dome + disk) * (Air.x / max(Air.y, 1e-8));
+    Distant[id.xy] = float4(source, depth);
+    Result[id.xy] = float4(lamps.rgb / lamps.w + opacity * source, opacity);
 }
