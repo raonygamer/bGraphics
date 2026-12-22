@@ -19,6 +19,19 @@ int main()
     light.Phi = .8f;
     light.Attenuation = { 1, 0, 2 };
     LightSet lights;
+    lights.AddMuzzle({ 1, 2, 3, 0 }, 1.f, 0);
+    lights.AddMuzzle({ 1, 2, 3, 0 }, 0.f, 100);
+    if (!lights.Sources.empty())
+        return 90;
+    lights.AddMuzzle({ 1, 2, 3, 0 }, 1.f, 150);
+    if (lights.Sources.size() != 1 || lights.Sources[0].Position[3] != 2.5f || lights.Sources[0].Colour[0] < .5f)
+        return 91;
+    const auto muzzle = lights.Keys[0];
+    lights.Clear();
+    lights.AddMuzzle({ 2, 3, 4, 0 }, 1.5f, 25);
+    if (lights.Sources.size() != 1 || lights.Keys[0] != muzzle || lights.Sources[0].Colour[0] >= .1f)
+        return 92;
+    lights.Clear();
     lights.Add(light);
     lights.Add(light);
     const auto first = [&]() -> const graphics::scene::Emitter&

@@ -131,6 +131,17 @@ namespace graphics::raster
         Insert({ p, { tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], radius } }, Key(Origin::Particle, track));
     }
 
+    void LightSet::AddMuzzle(Vector origin, float size, unsigned alpha)
+    {
+        if (!alpha || alpha > 255 || !(size > 0.f))
+            return;
+        // Match the range and warm tint of the third-person AK's additive sprites.
+        // A first-person flash uses a separate immediate draw outside the sprite list.
+        origin[3] = std::clamp(2.5f * std::sqrt(size), 1.f, 4.f);
+        const float power = static_cast<float>(alpha) / 255.f;
+        Insert({ origin, { power, .71f * power, .43f * power, 0.f } }, Key(Origin::Muzzle, 0));
+    }
+
     void LightSet::BeginEffects(unsigned level, float time)
     {
         Clear();
