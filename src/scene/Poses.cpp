@@ -1,5 +1,6 @@
 #include <graphics/scene/Poses.hpp>
 #include <runner/nv2a/Kelvin.hpp>
+#include <runner/shader/nv2a/ShaderInterface.hpp>
 
 #include <algorithm>
 #include <bitset>
@@ -173,11 +174,21 @@ namespace graphics::scene
             if (!mesh)
                 return false;
             constexpr std::size_t ClipStart = 10, PaletteStart = 60;
+            // A scene modifier may have fitted the hand to the weapon in the
+            // submitted palette. Reproject the bones that wrote this depth.
+            using runner::shader::nv2a::VertexConstants;
             const auto& constants = registers.GetConstants();
+            auto rows = std::as_bytes(std::span(constants));
+            if (draw.VertexUniforms.Bytes.size() == sizeof(VertexConstants))
+                rows = draw.VertexUniforms.Bytes.subspan<offsetof(VertexConstants, Constants), sizeof(constants)>();
+            const auto clip = rows.subspan<ClipStart * sizeof(Camera::Vector), sizeof(Pose::Clip)>();
+            const auto palette = rows.subspan<PaletteStart * sizeof(Camera::Vector), sizeof(Pose::Palette)>();
             std::scoped_lock lock(mutex);
             auto& batch = Current(frame);
             for (const auto& other : batch.Draws)
-                if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
+                if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh &&
+                    std::memcmp(other.Transform.Clip.data(), clip.data(), clip.size()) == 0 &&
+                    (mesh->Kind == Animation::Rigid || std::memcmp(other.Transform.Palette.data(), palette.data(), palette.size()) == 0))
                     return true;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
@@ -203,9 +214,9 @@ namespace graphics::scene
                 if (modulated && std::isfinite(constants[2][0]) && constants[2][1] > 0 && std::isfinite(constants[2][1]))
                     instance.Fade = { constants[2][0], constants[2][1] };
             }
-            std::copy_n(constants.begin() + ClipStart, pose.Clip.size(), pose.Clip.begin());
+            std::memcpy(pose.Clip.data(), clip.data(), clip.size());
             if (instance.Geometry->Kind != Animation::Rigid)
-                std::copy_n(constants.begin() + PaletteStart, pose.Palette.size(), pose.Palette.begin());
+                std::memcpy(pose.Palette.data(), palette.data(), palette.size());
             return true;
         }
         catch (const std::bad_alloc&)

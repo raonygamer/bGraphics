@@ -389,7 +389,7 @@ namespace graphics::scene
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
-                observing = host.GPU->AttachScene(*this);
+                observing = host.GPU->AttachScene(*this, runner::nv2a::GPU::SceneStage::Capture);
         }
         else if (observing)
         {
