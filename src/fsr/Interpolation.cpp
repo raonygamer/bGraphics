@@ -46,7 +46,9 @@ namespace graphics::fsr
         make(change, { 3, 1 }, VK_FORMAT_R32_UINT);
         make(previous, display, source.PictureFormat);
         make(distortion, { 1, 1 }, VK_FORMAT_R32G32_SFLOAT);
-        make(depth, input, VK_FORMAT_R32_SFLOAT);
+        make(previousDepth, input, source.Depth.Format);
+        if (!source.Dilated.View)
+            make(privateDepth, input, VK_FORMAT_R32_SFLOAT);
         make(velocity, input, VK_FORMAT_R32G32_SFLOAT);
         make(reprojected, input, VK_FORMAT_R32_UINT);
         make(intermediate, input, VK_FORMAT_R32_UINT);
@@ -165,17 +167,21 @@ namespace graphics::fsr
         programs.Run(pass, "Setup", raster, { { 8, change.View }, { 40, mask.View }, { .Index = 41, .Storage = storage } }, uniform);
         if (!reset)
         {
+            // Reconstruction has finished reading this frame's expanded
+            // depth. Both FSR 2 and 3 overwrite it on every input frame.
+            const auto& depth = source.Dilated.View ? source.Dilated : privateDepth;
             programs.Run(pass, "Dilate", raster, { { 8, source.Velocity.View }, { 9, source.Depth.View }, { 36, reprojected.View }, { 37, velocity.View }, { 38, depth.View } }, uniform);
             programs.Run(pass, "Reproject", raster, { { 8, velocity.View }, { 9, depth.View }, { 11, distortion.View }, { 36, intermediate.View } }, uniform);
             programs.Run(pass, "Game", raster, { { 8, velocity.View }, { 9, depth.View }, { 10, previous.View }, { 11, source.Picture.View }, { 12, distortion.View }, { 36, game[0].View }, { 37, game[1].View } }, uniform);
             Inpaint(pass, programs, uniform, true);
             programs.Run(pass, "Flow", Groups(screen, 8), { { 8, filtered[0].View }, { 11, previous.View }, { 12, source.Picture.View }, { 36, optical[0].View }, { 37, optical[1].View } }, uniform);
             programs.Run(pass, "Mask", raster, { { 8, game[0].View }, { 9, game[1].View }, { 10, reprojected.View }, { 11, depth.View }, { 12, intermediate.View }, { 13, pyramid.View }, { 14, distortion.View }, { 36, mask.View } }, uniform);
-            programs.Run(pass, "Interpolate", screen, { { 8, game[0].View }, { 9, game[1].View }, { 10, optical[0].View }, { 11, optical[1].View }, { 12, previous.View }, { 13, source.Picture.View }, { 14, mask.View }, { 15, pyramid.View }, { .Index = 16, .Storage = storage }, { 17, luma[1 - (age & 1)][6].View }, { 18, luma[age & 1][6].View }, { 36, Output.View }, { 37, holes.View } }, uniform);
+            programs.Run(pass, "Interpolate", screen, { { 8, game[0].View }, { 9, game[1].View }, { 10, optical[0].View }, { 11, optical[1].View }, { 12, previous.View }, { 13, source.Picture.View }, { 14, mask.View }, { 15, pyramid.View }, { .Index = 16, .Storage = storage }, { 17, luma[1 - (age & 1)][6].View }, { 18, luma[age & 1][6].View }, { 19, previousDepth.View }, { 36, Output.View }, { 37, holes.View } }, uniform);
             Inpaint(pass, programs, uniform, false);
             programs.Run(pass, "Fill", screen, { { 8, change.View }, { 9, pyramid.View }, { 10, pass.Colour.View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { 11, source.Picture.View }, { 36, Output.View }, { 37, holes.View } }, uniform);
         }
         previous.Swap(source.Picture);
+        previousDepth.Swap(source.Depth);
         last = source.Last;
         ++age;
         return !reset;

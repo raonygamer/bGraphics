@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.0.444 and bFoundry 1.1.311 (mod API 62). Choose **Mods → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
+The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.0.460 or newer and bFoundry 1.1.311 or newer (mod API 62). Starting with bGraphics 0.27.19, the renderer must capture the final weapon and hand poses after other mods adjust them. Choose **Mods → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -26,7 +26,7 @@ FSR 2 and FSR 3 use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAnd
 
 **Frame Gen.** sits directly below Upscaler and starts off. Enable an upscaler first. Frame generation needs independent Vulkan queues. It runs during gameplay when the reconstructed picture fills the swapchain. Press **F2** to toggle and save the frame counter. The first number counts game frames. The **FG** number shows the total presentation rate only when the swapchain presents extra frames during the measurement interval. Menus without interpolation show just the game rate. Closing the swapchain logs both source frames and presentation requests. The monitor’s refresh rate and presentation mode determine how many are visible.
 
-Linux and Windows run the same FidelityFX optical flow and frame interpolation passes on the renderer’s device. The native path interpolates the scene using depth and motion vectors. It matches the scene’s gamma ramp, colour matrix and dithering to the displayed frame so the HUD comparison can distinguish stationary overlays from moving scenery. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
+Linux and Windows run the same FidelityFX optical flow and frame interpolation passes on the renderer’s device. The native path checks the previous depth before extending weapon motion into the background. At low frame rates, parts of a fast-moving weapon can still break up where they cross the screen edge. It matches the scene’s gamma ramp, colour matrix and dithering to the displayed frame so the HUD comparison can distinguish stationary overlays from moving scenery. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
 
 On Windows, an HDR10 surface or a device without the required native compute or presentation capabilities can use the signed AMD Vulkan frame generation provider if it supports linear compute derivatives. The signed provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames on that fallback path.
 
@@ -121,7 +121,7 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
-Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner 1.0.444](https://github.com/raonygamer/bRunner/releases/tag/v1.0.444) or newer for the presentation colour transform and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner](https://github.com/raonygamer/bRunner) 1.0.460 or newer and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
 ```sh
 git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan

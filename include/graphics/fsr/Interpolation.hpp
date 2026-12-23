@@ -20,7 +20,7 @@ namespace graphics::fsr
         bool Fits(const History& source) const noexcept;
         /// @param pass Renderer scope with the composed colour snapshot.
         /// @param programs Pipelines and completed descriptor slot.
-        /// @param source Motion, depth and HUD-free scene. Trades colour buffers after consumption.
+        /// @param source Motion, depth and HUD-free scene. Trades colour and depth buffers after consumption.
         /// @return Whether the resulting frame has a continuous predecessor.
         bool Record(const gpu::Pass& pass, gpu::Dispatch& programs, History& source);
         gpu::Image Output; ///< Interpolated colour including the current HUD.
@@ -52,7 +52,8 @@ namespace graphics::fsr
         gpu::Buffer counters;                         ///< Pyramid rendezvous and frame count.
         gpu::Image previous;                          ///< Last scene without UI.
         gpu::Image distortion;                        ///< Identity lens displacement.
-        gpu::Image depth;                             ///< Nearest surface.
+        gpu::Image previousDepth;                     ///< Actual depth paired with the last scene.
+        gpu::Image privateDepth;                      ///< Dilation scratch when the upscaler provides none.
         gpu::Image velocity;                          ///< Motion associated with that surface.
         gpu::Image reprojected;                       ///< Reconstructed depth at the previous frame.
         gpu::Image intermediate;                      ///< Depth halfway between frames.
