@@ -19,7 +19,20 @@ float FlashWeight(int2 pixel)
     const float2 f = frac(grid);
     const float top = lerp(Change(tile), Change(tile + int2(1, 0)), f.x);
     const float bottom = lerp(Change(tile + int2(0, 1)), Change(tile + 1), f.x);
-    return smoothstep(8.0, 28.0, abs(lerp(top, bottom, f.y)));
+    const float change = smoothstep(8.0, 28.0, abs(lerp(top, bottom, f.y)));
+
+    // The two exposures share a screen pixel only on stationary surfaces.
+    // Let the regular interpolator handle holes and moving silhouettes.
+    if (change == 0 || !IsInRect(pixel, ColorRectBase(), ColorRectSize()))
+        return 0;
+    const float2 uv = (float2(pixel - ColorRectBase()) + .5) / ColorRectSize();
+    VectorFieldEntry field;
+    UnpackVectorFieldEntries(LoadGameFieldMv(int2(uv * RenderSize())), field);
+    const float2 shift = field.fMotionVector * ColorRectSize();
+    if (!field.bPrimary || dot(shift, shift) >= 1)
+        return 0;
+    const float2 visibility = SampleDisocclusionMask(uv * (float2(RenderSize()) / GetMaxRenderSize())).xy;
+    return all(visibility >= 1) ? change * (1 - smoothstep(.25, 1., dot(shift, shift))) : 0;
 }
 
 [numthreads(8, 8, 1)]
@@ -30,17 +43,12 @@ void main(int2 pixel : SV_DispatchThreadID)
 
     // Keep the SDK reset and rectangle rules, with one copy of the
     // interpolation kernel for both ordinary pixels and partial flashes.
-    if (FrameIndexSinceLastReset() == 0)
+    if (FrameIndexSinceLastReset() == 0 || !IsInRect(pixel, InterpolationRectBase(), InterpolationRectSize()))
     {
         StoreFrameinterpolationOutput(pixel, float4(LoadCurrentBackbuffer(pixel), 0));
         return;
     }
     const float weight = FlashWeight(pixel);
-    if (weight == 0 && !IsInRect(pixel, InterpolationRectBase(), InterpolationRectSize()))
-    {
-        StoreFrameinterpolationOutput(pixel, float4(LoadCurrentBackbuffer(pixel), 0));
-        return;
-    }
     float3 colour = 0;
     float holes = 0;
     if (weight < 1)

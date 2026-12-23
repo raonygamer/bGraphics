@@ -227,25 +227,41 @@ namespace graphics::scene
         const bool rigid = mesh.Kind == Animation::Rigid;
         const std::size_t stride = rigid ? sizeof(Skin::Item) : sizeof(Skin::Vertex);
         bool valid = true;
-        for (std::size_t offset = 0; offset + stride <= mesh.Vertices.size(); offset += stride)
+        const auto append = [&](std::size_t first, std::size_t end)
         {
-            Point local;
-            if (rigid)
-                std::memcpy(&local, mesh.Vertices.data() + offset, sizeof(local));
-            else
+            for (std::size_t offset = first * stride; offset < end * stride; offset += stride)
             {
-                Skin::Vertex vertex;
-                std::memcpy(&vertex, mesh.Vertices.data() + offset, sizeof(vertex));
-                local = Blend(instance.Transform, vertex);
+                Point local;
+                if (rigid)
+                    std::memcpy(&local, mesh.Vertices.data() + offset, sizeof(local));
+                else
+                {
+                    Skin::Vertex vertex;
+                    std::memcpy(&vertex, mesh.Vertices.data() + offset, sizeof(vertex));
+                    local = Blend(instance.Transform, vertex);
+                }
+                auto& p = Positions.emplace_back();
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    p[axis] = Project(rows[axis], local);
+                    valid &= std::abs(p[axis]) < 1e8f;
+                    low[axis] = std::min(low[axis], p[axis]);
+                    high[axis] = std::max(high[axis], p[axis]);
+                }
             }
-            auto& p = Positions.emplace_back();
-            for (int axis = 0; axis < 3; ++axis)
+        };
+        const auto count = mesh.Vertices.size() / stride;
+        if (mesh.Runs.empty())
+            append(0, count);
+        else
+        {
+            // Retain strip offsets without skinning gaps or expanding the bounds.
+            for (const auto& run : mesh.Runs)
             {
-                p[axis] = Project(rows[axis], local);
-                valid &= std::abs(p[axis]) < 1e8f;
-                low[axis] = std::min(low[axis], p[axis]);
-                high[axis] = std::max(high[axis], p[axis]);
+                Positions.resize(base + run.First);
+                append(run.First, run.End);
             }
+            Positions.resize(base + count);
         }
         if (!valid || Positions.size() == base)
         {

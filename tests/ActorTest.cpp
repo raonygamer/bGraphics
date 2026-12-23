@@ -99,6 +99,46 @@ int main()
     model.Count = 3;
     auto foreground = model;
     foreground.Foreground = true;
+    {
+        // The last hand matrix starts at c189. A second strip can live
+        // inside unreferenced slots between parts of an indexed weapon.
+        auto sparse = std::make_shared<Skin>();
+        std::array<Skin::Vertex, 4> data = { weighted[0], {}, weighted[1], weighted[2] };
+        data[0].Rows[0] = 129;
+        data[1].Rows[0] = 3760;
+        data[1].Weights[0] = 255;
+        const auto bytes = std::as_bytes(std::span(data));
+        sparse->Indices = { 0, 2, 3 };
+        if (!sparse->ValidateSkin(bytes) || sparse->Runs.size() != 2)
+            return 76;
+        sparse->Vertices.assign(bytes.begin(), bytes.end());
+        auto gun = foreground;
+        gun.Geometry = sparse;
+        std::copy_n(gun.Transform.Palette.begin(), 3, gun.Transform.Palette.begin() + 129);
+        Actors reference, test;
+        reference.Assemble(std::array{ foreground }, camera, 0);
+        test.Assemble(std::array{ gun }, camera, 0);
+        if (test.Indices != std::vector<std::uint32_t>{ 0, 2, 3 } || test.Positions.size() != 4 ||
+            reference.Positions.size() != 3 || reference.Minimum != test.Minimum || reference.Maximum != test.Maximum)
+            return 77;
+        for (unsigned i = 0; i < 3; ++i)
+            if (test.Positions[test.Indices[i]] != reference.Positions[i])
+                return 78;
+        Skin invalid;
+        invalid.Indices = { 0, 1, 3 };
+        if (invalid.ValidateSkin(bytes))
+            return 79;
+        invalid.Indices = { 0, 2, 4 };
+        if (invalid.ValidateSkin(bytes))
+            return 80;
+        invalid.Indices = { 0, 2, 3 };
+        for (const auto row : { -3, 1, 130, 132 })
+        {
+            data[0].Rows[3] = static_cast<std::int16_t>(row);
+            if (invalid.ValidateSkin(bytes))
+                return 81;
+        }
+    }
     const std::array draws = { item, foreground, model };
     Actors actors;
     actors.Assemble(draws, camera, 1.5f);
