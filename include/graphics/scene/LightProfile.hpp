@@ -32,6 +32,10 @@ namespace graphics::scene
         bool Moon = false;                          ///< Night sky.
         std::optional<std::array<float, 2>> Angles; ///< Azimuth from +X towards +Z and elevation in degrees.
 
+        /// @param other Another unit's sky.
+        /// @return Whether the ambient and directional sources match.
+        bool operator==(const SkyLight& other) const = default;
+
         /// Sunlight after its path through clear air. Lower suns cross more air, which scatters blue light out first.
         /// @param height Sine of the elevation. Values below the horizon count as the horizon.
         /// @return Linear RGB with a red channel of one.
@@ -45,6 +49,10 @@ namespace graphics::scene
         float Scattering = .003f; ///< Scattering coefficient.
         float Absorption = .009f; ///< Absorption coefficient.
         float Anisotropy = .25f;  ///< Mean cosine of the scattering angle.
+
+        /// @param other Another unit's atmosphere.
+        /// @return Whether the scattering and extinction inputs match.
+        bool operator==(const Medium& other) const = default;
     };
 
     /// Camera response applied after light transport.
