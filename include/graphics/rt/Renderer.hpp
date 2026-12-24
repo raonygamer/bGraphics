@@ -74,12 +74,13 @@ namespace graphics::rt
         /// @param frame Resources retained until queue completion.
         /// @param camera Current jittered view.
         /// @param prior Sampled view for histories verified to be one frame old.
+        /// @param fixedView Whether the temporal samples share a camera and unjittered lens.
         /// @param options Lighting and quality selections.
         /// @param data Resident meshes and light fixtures.
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
         /// @return Current diffuse history for compatible hemisphere samples.
-        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Traces occlusion and the sun at every pixel and filters them as one signal.
         ///
         /// @param pass Active recording and attachments.

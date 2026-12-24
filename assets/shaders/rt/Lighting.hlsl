@@ -646,6 +646,40 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #endif
 }
 
+#ifdef VOLUME
+float segmentDepth(float stored)
+{
+    return isSky(stored) ? 100 : min(viewDepth(stored), 100);
+}
+
+// Subpixel jitter can flip an air cell between a branch and the sky.
+// When the camera is fixed, prefer the same endpoint if it still lies
+// in the bilinear footprint. Always use a depth from the current frame.
+float volumeDepth(uint2 cell, int2 pixel, float stored)
+{
+    const float depth = segmentDepth(stored);
+    if (Grid.w != 2)
+        return depth;
+    const float prior = Previous.Load(int3(cell, 0)).w;
+    const float tolerance = .012 + .007 * prior;
+    if (prior <= 0 || abs(depth - prior) <= tolerance)
+        return depth;
+    const int2 delta = int2(sign(VolumeProjection.xy));
+    const int2 last = int2(Viewport.zw) - 1;
+    const bool horizontal = abs(VolumeProjection.x) >= abs(VolumeProjection.y);
+    const int2 first = horizontal ? int2(delta.x, 0) : int2(0, delta.y);
+    [unroll]
+    for (int i = 0; i < 3; ++i)
+    {
+        const int2 offset = i == 0 ? first : i == 1 ? delta - first : delta;
+        const float other = segmentDepth(storedDepth(clamp(pixel + offset, 0, last), 0));
+        if (abs(other - prior) <= tolerance)
+            return other;
+    }
+    return depth;
+}
+#endif
+
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -657,7 +691,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // Keep the same integration path through the emitting aperture
     // across subpixel shifts, even when tracing every frame.
     const float3 ray = worldDirection(viewRay(pixel + VolumeProjection.xy));
-    const float depth = min(isSky(stored) ? 100 : viewDepth(stored), 100);
+    const float depth = volumeDepth(id.xy, int2(pixel), stored);
     const float3 normal = normalize(ray);
     const float trust = 1;
     const float3 start = cameraPosition();

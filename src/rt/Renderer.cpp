@@ -283,7 +283,8 @@ namespace graphics::rt
                 lighting.Shadows = DirectView(options.View);
                 lighting.Indirect = options.View == Debug::Indirect;
             }
-            bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
+            const bool fixedView = info.Sample.Resolve && lens == previousLens && camera.WorldToView == prior.WorldToView;
+            bounce = Illuminate(pass, info, frame, camera, prior, fixedView, lighting, data, lights, mask);
             if (options.View == Debug::Reflections || inspect)
             {
                 if (options.View == Debug::Scattering)

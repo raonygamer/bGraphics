@@ -196,7 +196,7 @@ namespace graphics::rt
         }
     };
 
-    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
+    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
         const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
@@ -280,7 +280,9 @@ namespace graphics::rt
             if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.LightRevision && t.Mode == mode && t.Samples == pass.Samples && prior.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
-                grid[3] = 1;
+                // Only a stationary volume can follow the same endpoint
+                // among adjacent depth samples as the projection jitters.
+                grid[3] = filterAir && fixedView ? 2u : 1u;
             }
             t.Filter = filter;
             t.Mode = mode;
