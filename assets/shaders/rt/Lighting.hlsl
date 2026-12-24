@@ -758,20 +758,20 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef VOLUME
-    // The broad sky and the narrow sun have different response times.
-    // Preserve diffuse confidence through local changes, but re-evaluate
-    // the solar disk promptly when a caster moves through its path.
+    // The swept bounds of distant casters can cover the whole camera.
+    // Refresh visibility there, but keep a short average on segments
+    // that passed reprojection. A lone visibility sample otherwise
+    // spreads into a bright or dark patch in the spatial filter.
     const float age = min(old.w, horizon - 1);
+    const float movingAge = min(age, 4.);
     const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
     float3 distant;
     const float3 local = scattering(start, position, id.xy, sequence, distant);
-    const float diskAge = motion || wind ? min(1., age) : age;
+    const float diskAge = motion || wind ? movingAge : age;
     const float3 history = float3(age, age, diskAge);
     const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
-    // Local beams depend on the whole eye ray. A moving eye keeps the
-    // reprojected average with the short confidence of its travel; a
-    // light change or a caster moving through the air starts it again.
-    const float beamAge = calm && !dirty ? age : 0;
+    // A change to the lamp itself must still reach the air immediately.
+    const float beamAge = dirty ? 0 : (calm ? age : movingAge);
     Guide[id.xy] = float4(sky, depth);
     Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
 #else
