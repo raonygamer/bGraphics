@@ -3,8 +3,27 @@
 Texture2D<float4> SceneColour : register(t5);
 Texture2D<float4> CellGuide : register(t3);
 Texture2D<float4> CellLight : register(t7);
-// Unlit sets: view normal (octahedral, 0..1) in RG, roughness in B, authored in A.
+// View normal (octahedral, 0..1) in RG, roughness in B. Alpha ranges
+// from .5 for polished metal to 1 for paint, or zero for missing maps.
 Texture2D<float4> SceneMaterial : register(t19);
+
+float metalness(float alpha)
+{
+    return alpha >= .5 ? 2 * (1 - alpha) : 0;
+}
+
+float grazing(float3 normal, float3 eye)
+{
+    return pow(saturate(1 + dot(normal, eye)), 5);
+}
+
+// A conductor colours reflected light, approaching white at grazing
+// angles. Preserve the hue without applying diffuse shading a second time.
+float3 reflectionTint(float3 base, float metal, float fresnel)
+{
+    const float peak = max(max(base.r, base.g), max(base.b, .001));
+    return lerp(1., base / peak, metal * (1 - fresnel));
+}
 
 // World-space shading uses the same triangle and diffuse mip whether or not
 // the hit is on screen. Reconstruct UVs from the ray and triangle plane so
@@ -255,12 +274,23 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     if (!record.x)
         return 0;
     // Glass retains the depth of the room behind the pane in the depth buffer.
-    const float depth = (Stencil.Load(int3(p, 0)) & 0xc1u) == 0xc0u ? f16tof32(record.x & 0x7fffu) : viewDepth(storedDepth(p, 0));
+    const uint mask = Stencil.Load(int3(p, 0));
+    const float depth = (mask & 0xc1u) == 0xc0u ? f16tof32(record.x & 0x7fffu) : viewDepth(storedDepth(p, 0));
     const float3 offset = worldDirection(viewRay(position.xy) * depth);
     const float3 normal = unpackNormal(float2(record.y & 65535u, record.y >> 16) * (2. / 65535.) - 1);
-    const float3 direction = reflect(normalize(offset), normal);
+    const float3 eye = normalize(offset);
+    const float3 direction = reflect(eye, normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(depth * .0008, .008, .04);
-    return float4(radiance(origin, direction, uint2(record.z & 0x7fffffffu, record.w)), float(record.x >> 15) / 255);
+    float3 colour = radiance(origin, direction, uint2(record.z & 0x7fffffffu, record.w));
+    // The cached hit carries incident light. Apply the current opaque
+    // receiver's tint here, including when a live hit supplied the RGB.
+    if ((mask & 0x86u) == 6u)
+    {
+        const float metal = metalness(SceneMaterial.Load(int3(p, 0)).w);
+        if (metal > 0)
+            colour *= reflectionTint(SceneColour.Load(int3(p, 0)).rgb, metal, grazing(normal, eye));
+    }
+    return float4(colour, float(record.x >> 15) / 255);
 }
 #else
 
@@ -364,7 +394,8 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // The game modulates its sphere map with base texture alpha and
     // its glossy scenery with both texture and vertex alpha. A single draw
     // may cover polished, painted and completely matte surfaces.
-    const float coverage = !glass && (mask & 4u) ? SceneColour.Load(int3(p, 0)).a : 1;
+    const float4 base = !glass && (mask & 4u) ? SceneColour.Load(int3(p, 0)) : 1;
+    const float coverage = base.a;
     if (coverage <= 0)
         return 0;
     const float stored = storedDepth(p, index);
@@ -394,7 +425,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     }
     // Texture sets carry their own normal and roughness, written by the material.
     const float4 authored = !glass && !water && (mask & 2u) ? SceneMaterial.Load(int3(p, 0)) : 0;
-    if (authored.w > .5)
+    if (authored.w >= .5)
     {
         const float3 mapped = normalize(worldDirection(unpackNormal(authored.xy * 2 - 1)));
         if (dot(mapped, worldDirection(centre)) < 0)
@@ -404,15 +435,15 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     const float3 eye = normalize(offset);
     const float3 direction = reflect(eye, normal);
     const float3 origin = cameraPosition() + offset + normal * clamp(centre.z * .0008, .008, .04);
-    const float fresnel = pow(saturate(1 + dot(normal, eye)), 5);
+    const float fresnel = grazing(normal, eye);
     const bool rough = !glass && !water && (mask & 0x10u) != 0;
     const float response = water ? lerp(.02, 1., fresnel) : glass ? lerp(.19, .87, fresnel) : rough ? lerp(.075, .46, fresnel) : lerp(.24, .78, fresnel);
-    // The response above is the chrome of the game's sphere map. Held
-    // weapons are anodised or painted metal, reflecting about a third of
-    // that; the mask keeps which parts are shinier. A texture set states
-    // its own strength in its mask, relative to the chrome.
-    const float finish = s_Held && authored.w <= .5 ? .3 : 1;
-    const float weight = saturate(Specular.x * trust * response * coverage * finish);
+    // Original held models reflect about a third of the game's chrome.
+    // Polished finishes trade more of the diffuse light for reflection.
+    const float finish = s_Held && authored.w < .5 ? .3 : 1;
+    const float metal = metalness(authored.w);
+    const float reflectance = lerp(response, lerp(.70, 1., fresnel), metal);
+    const float weight = saturate(Specular.x * trust * reflectance * coverage * finish);
 #ifdef ROUGH
     // The resolve rejects zero-weight samples both at the centre and as
     // neighbours. Skip the ray when the stored weight would round to zero.
@@ -435,7 +466,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
 #endif
     const uint2 hit = uint2(sample.x & 0x7fffffffu, sample.y);
 #if defined(ROUGH) || !defined(REUSE)
-    const float3 colour = shade(origin, direction, hit, hitNormal, hitAlbedo);
+    const float3 colour = shade(origin, direction, hit, hitNormal, hitAlbedo) * reflectionTint(base.rgb, metal, fresnel);
 #endif
 #ifdef REUSE
     // A live hit cannot be found again. Its record carries its colour.
@@ -453,7 +484,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     // Keep it out of the lobe width so a single surface has one finish.
     const float path = hit.x ? asfloat(hit.x) : Specular.y;
     // Authored roughness 0.35 matches the untextured finish.
-    const float spread = Specular.z * (authored.w > .5 ? authored.z * .31 : glass || water ? .05 : rough ? .15 : .11);
+    const float spread = Specular.z * (authored.w >= .5 ? authored.z * .31 : glass || water ? .05 : rough ? .15 : .11);
     const float radius = spread * spread * (.5 * Viewport.w * abs(ProjectionXY.y)) * path / (path + centre.z);
     const uint3 rgb = uint3(round(saturate(colour) * 127));
     signal = rgb.x | (rgb.y << 7) | (rgb.z << 14) | (strength << 21) |

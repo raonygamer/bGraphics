@@ -80,7 +80,7 @@ vec2 packNormal(vec3 n)
     return n.z >= 0. ? n.xy : folded;
 }
 
-void writeChannels(vec2 coordinate)
+void writeChannels(vec2 coordinate, float reflectivity)
 {
     float z = distanceAt(gl_FragCoord.z);
     vec2 ndc = gl_FragCoord.xy / depth.zw * vec2(2,-2) + vec2(-1,1);
@@ -97,8 +97,19 @@ void writeChannels(vec2 coordinate)
     vec4 m = texture(channelMap, coordinate);
     // Prepared BC3 model maps store the two tangent axes independently in
     // alpha and green. Both layouts use blue for perceptual roughness.
-    if (channels.y != 0.) m = vec4(m.agb, 1.);
+    // Prepared maps reserve the high end of the reflection mask for
+    // polished metal. Keep zero for missing maps and one for ordinary
+    // authored surfaces. The transition follows filtered mask edges.
+    float metal = 0.;
+    if (channels.y != 0.)
+    {
+        metal = material.w != 0. ? smoothstep(.65, .85, reflectivity) : 0.;
+        m = vec4(m.agb, 1. - .5 * metal);
+    }
     vec2 t = m.xy * 2. - 1.;
+    // Polished and painted finishes can share the same grain. Scale its
+    // slope by the polished finish's squared perceptual roughness.
+    t *= mix(1., m.z * m.z, metal);
     // Texture v grows downwards while the map's green points up.
     vec3 mapped = normalize(tangent * scale * t.x - bitangent * scale * t.y + normal * sqrt(max(1. - dot(t,t), 0.)));
     if (dot(mapped, point) > 0.) mapped = normal;
@@ -143,7 +154,7 @@ void main()
     result = vec4(mix(fog.rgb, clamp(colour,0.,1.), clamp(haze.x + smoke.w,0.,1.)), material.w != 0. ? mask : alpha);
 #ifndef SCENERY
     if (channels.x != 0.)
-        writeChannels(uv.xy / uv.w);
+        writeChannels(uv.xy / uv.w, mask);
     else
         surface = vec4(.5, .5, 0, 0);
 #endif
