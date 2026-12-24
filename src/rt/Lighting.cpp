@@ -188,7 +188,8 @@ namespace graphics::rt
             std::array<VkImageMemoryBarrier, 2> barriers = {};
             for (unsigned i = 0; i < Held.size(); ++i)
             {
-                Held[i].Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
+                // The final light row holds the six diffuse lobes shared by the late model.
+                Held[i].Create(device, { std::max(Grid[0], 6u), Grid[1] + (i == 0 ? 1u : 0u) }, VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[i] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = Held[i].Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
@@ -611,8 +612,8 @@ namespace graphics::rt
         constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         if (relight)
         {
-            // The cells share the world's lattice. Its field exists whenever
-            // the constants enable direct light, the only reader of the cells.
+            // The cells share the world's lattice. Its field exists for both
+            // direct lighting and indirect-only scenes.
             Inputs cells = { .Mask = mask };
             if (auto* field = frame.Surface.get())
             {
@@ -622,7 +623,8 @@ namespace graphics::rt
                 const auto set = frame.Bind(pass, Stage::ForegroundCells, { .Output = &field->Held[0], .Mask = mask, .Second = &field->Held[1] });
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ForegroundCells, pass));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-                vkCmdDispatch(pass.Commands, (field->Grid[0] + 7) / 8, (field->Grid[1] + 7) / 8, 1);
+                // An additional row of groups integrates the ambient cube independently of the direct cells.
+                vkCmdDispatch(pass.Commands, std::max((field->Grid[0] + 7) / 8, 6u), (field->Grid[1] + 7) / 8 + 1, 1);
                 Order(pass.Commands, Compute, Fragment);
                 Mark(pass.Commands, Name(Stage::ForegroundCells));
                 cells.Guides = &field->Held[1];

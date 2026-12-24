@@ -95,6 +95,9 @@ void writeChannels(vec2 coordinate)
     vec3 bitangent = c2 * du1.y + c1 * du2.y;
     float scale = inversesqrt(max(max(dot(tangent,tangent), dot(bitangent,bitangent)), 1e-20));
     vec4 m = texture(channelMap, coordinate);
+    // Prepared BC3 model maps store the two tangent axes independently in
+    // alpha and green. Both layouts use blue for perceptual roughness.
+    if (channels.y != 0.) m = vec4(m.agb, 1.);
     vec2 t = m.xy * 2. - 1.;
     // Texture v grows downwards while the map's green points up.
     vec3 mapped = normalize(tangent * scale * t.x - bitangent * scale * t.y + normal * sqrt(max(1. - dot(t,t), 0.)));

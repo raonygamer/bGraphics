@@ -2,9 +2,8 @@
 
 // The title can draw the first-person list after blurring the lit world.
 // Only unlit foreground materials need a diffuse contribution at this point.
-// Their local light and sun visibility are traced on the lighting lattice,
-// as the world pass lights the same model in an ordinary frame, and each
-// pixel reconstructs them from the cells on its own surface.
+// Trace direct light on the lighting lattice. The hands and weapon
+// share one directional estimate of the indirect illumination.
 
 // a late first-person receiver and the origin of its visibility rays
 bool heldReceiver(float2 position, uint index, out float3 centre, out float3 normal, out float3 origin)
@@ -24,21 +23,47 @@ bool heldReceiver(float2 position, uint index, out float3 centre, out float3 nor
 }
 
 #ifdef CELLS
-// Local irradiance and the visible fraction of the solar disk.
-float4 heldLight(float3 origin, float3 normal)
-{
-    s_Visibility = 1 | 8;
-    s_PenumbraPairs = 1;
-    const float sun = dot(normal, Sun.xyz) > 0 && visible(origin, Sun.xyz, s_Horizon) ? 1 : 0;
-    return float4(nearby(origin, normal), sun);
-}
+#include "Bounce.hlsli"
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> CellLight : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> CellGuide : register(u1);
 
-[numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID)
+// The world history describes the blurred scene behind the gun. Integrate
+// an ambient cube at the camera for the moving hands and weapon instead.
+// Each extra group covers one cosine-weighted hemisphere. Static directions
+// keep the diffuse response stable without reading stale world history.
+groupshared float3 contributions[64];
+
+void probe(uint face, uint lane)
 {
+    const uint axis = face >> 1;
+    float3 normal = 0;
+    normal[axis] = (face & 1) ? -1 : 1;
+    const float2 sample = float2((lane + .5) / 64, frac(lane * .618033989));
+    float distance, share;
+    float3 facing;
+    uint live;
+    contributions[lane] = min(4, bounce(cameraPosition(), cosineDirection(normal, sample), hash(lane), distance, facing, live, share));
+    [unroll]
+    for (uint step = 32; step > 0; step >>= 1)
+    {
+        GroupMemoryBarrierWithGroupSync();
+        if (lane < step)
+            contributions[lane] += contributions[lane + step];
+    }
+    if (lane == 0)
+        CellLight[uint2(face, Grid.y)] = float4(contributions[0] / 64, 0);
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+{
+    if (group.y == (Grid.y + 7) / 8)
+    {
+        if (Trace.y && group.x < 6)
+            probe(group.x, lane);
+        return;
+    }
     const uint2 cell = id.xy;
     if (any(cell >= Grid.xy))
         return;
@@ -48,7 +73,10 @@ void main(uint3 id : SV_DispatchThreadID)
         CellGuide[cell] = 0;
         return;
     }
-    CellLight[cell] = heldLight(origin, normal);
+    s_Visibility = 1 | 8;
+    s_PenumbraPairs = 1;
+    const float sun = dot(normal, Sun.xyz) > 0 && visible(origin, Sun.xyz, s_Horizon) ? 1 : 0;
+    CellLight[cell] = float4(nearby(origin, normal), sun);
     CellGuide[cell] = float4(packNormal(normal), 0, centre.z);
 }
 #else
@@ -117,14 +145,21 @@ float4 pixel(float4 position : SV_Position) : SV_Target
     float3 centre, normal, origin;
     if (!heldReceiver(position.xy, index, centre, normal, origin))
         discard;
-    float3 light = 0;
-    if (Trace.x)
+    float3 light = Ambient.rgb;
+    if (Trace.y)
     {
-        // Without any first-person cell nearby only the sky lights a pixel.
-        float4 cells;
-        if (cellLight(position.xy, centre, normal, cells))
-            light = cells.rgb + Tint.rgb * (Tint.w * saturate(dot(normal, Sun.xyz)) * cells.w);
+        // Squared components interpolate the three facing lobes with unit sum.
+        light = 0;
+        [unroll]
+        for (uint axis = 0; axis < 3; ++axis)
+        {
+            const uint face = 2 * axis + uint(normal[axis] < 0);
+            light += normal[axis] * normal[axis] * CellLight.Load(int3(face, Grid.y, 0)).rgb;
+        }
     }
-    return diffuseGain(Ambient.rgb + light);
+    float4 cells;
+    if (Trace.x && cellLight(position.xy, centre, normal, cells))
+        light += cells.rgb + Tint.rgb * (Tint.w * saturate(dot(normal, Sun.xyz)) * cells.w);
+    return diffuseGain(light);
 }
 #endif

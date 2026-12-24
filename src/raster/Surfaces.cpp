@@ -193,6 +193,11 @@ namespace graphics::raster
                 uniforms.World[row][i] = view.Camera.ViewToWorld[i][row];
     }
 
+    bool Surfaces::HasModelMap(const Key& key, const DrawCall& draw) noexcept
+    {
+        return draw.Pipeline.Bindings[0].Stride == 36 && key.Textures[2] == TextureKind::None && draw.Textures[2].Texture;
+    }
+
     Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout, std::uint64_t base) noexcept
     {
         if (runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
@@ -266,9 +271,18 @@ namespace graphics::raster
         }
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
         // An unlit set replaces the colour while relit and may add material channels.
-        const auto* set = relight && !atlas && base ? library.Find(base) : nullptr;
+        // A prepare observer can pair a replacement skinned mesh with its own
+        // tangent map in an unused stage. The original texture hash refers
+        // to a different UV layout, so never pair it with the replacement.
+        const bool prepared = !atlas && HasModelMap(key, draw);
+        const auto* set = relight && !atlas && !prepared && base ? library.Find(base) : nullptr;
         bool channels = false;
-        if (set && set->Channels && AttachMaterial(draw.Pipeline.Samples))
+        if (prepared && AttachMaterial(draw.Pipeline.Samples))
+        {
+            draw.Pipeline.MaterialWriteMask = 0xF;
+            channels = true;
+        }
+        else if (set && set->Channels && AttachMaterial(draw.Pipeline.Samples))
         {
             try
             {
@@ -282,11 +296,11 @@ namespace graphics::raster
                 foundry::Logger::Warn("raster: material map unavailable, {}", error.what());
             }
         }
-        uniforms.Channels = { float(channels), 0, 0, 0 };
+        uniforms.Channels = { float(channels), float(prepared), 0, 0 };
         // Only sphere-mapped models carry painted illumination in their
         // base colour and reflection mask. Atlas and plain draws share this block.
         // An unlit set has none left to reduce.
-        uniforms.Reflection[3] = sphere && relight && !set ? settings.BakedReduction : 0;
+        uniforms.Reflection[3] = sphere && relight && !set && !prepared ? settings.BakedReduction : 0;
         uniforms.Material = { float(relight), float(mapped && !settings.ReplaceMaps), float(plain), float(mask) };
         Bind(draw, replacement);
         return { relight, mask, channels };
