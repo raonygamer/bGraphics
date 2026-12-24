@@ -30,6 +30,13 @@ Only the passes that ran write a file. Packed formats such as `A2B10G10R10_UNORM
 
 The copies are recorded at the point where each pass finishes. A worker writes them after the frame returns from the device. The captured frame is slower, so leave it out of timings.
 
+## Checking shadow and scattering noise
+
+Use the cameras in `tools/regression/scenes.json` with Ultra, Full tracing and FSR Quality. Let the view settle and capture several frames at the same pose before panning. Leave the debug view off to exercise the combined filter.
+
+* In `naszran-turn` check the right wall and the cobbles. In `treneska-searchlights` check the lower left of the road. Use pixels with stable depth in `occlusion-guide.w` that have both hits and misses in `sun-samples.x`. Compare temporal variation in `joint-accumulated.z` and `sun-filtered.x`. Track mean visibility and edge contrast as well. A moving actor should shorten the history only along its shadow.
+* In `tivliz-fluorescents` check the wall under the nearest strip. Repeating dark cells in `air-raw.rgb` indicate misses in the local lighting integral. The sky and sun estimates are in `air-guide.xyz`. Inspect `air-filtered` before the full-resolution resolve to separate the two from upscaler noise.
+
 ## Timing a mission
 
 Enable **GPU TIMING** in the ray tracing settings to log per-pass milliseconds at half-second intervals. Read the median and p95 as the sum of measured intervals on the graphics queue for each frame. The individual passes are means. BLAS covers moving geometry built on that queue. TLAS covers the combined scene and can include a dependency wait.

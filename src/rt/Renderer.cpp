@@ -33,9 +33,10 @@ namespace graphics::rt
             scene::Camera::Vector SampleShift;         ///< Change from this ray to the previous one per metre of view depth, w for a fixed camera.
             std::array<std::uint32_t, 2> IndexOffsets; ///< Triangle list byte offset per streamed unit.
             std::array<float, 2> Jitter;               ///< Projection shift in render pixels for cached surface lighting.
+            scene::Camera::Vector VolumeProjection;    ///< Sample offset in pixels and previous lens centre before jitter.
         };
 
-        static_assert(sizeof(View) == 160);
+        static_assert(sizeof(View) == 176);
         constexpr VkPipelineStageFlags Readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; ///< Signal consumers.
         constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
 
@@ -242,9 +243,9 @@ namespace graphics::rt
         const auto prior = std::exchange(lastCamera, camera);
         const bool jitter = options.JitterCache && info.Sample.Resolve && options.Tracing != Mode::Full;
         const auto shift = jitter ? camera.SampleShift(prior, lens, lastLens) : scene::Camera::Vector{};
-        lastLens = jitter ? lens : scene::Camera::Vector{};
+        const auto previousLens = std::exchange(lastLens, lens);
         const auto& units = frame.Geometry->Units;
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift, { units[0] ? units[0]->IndexOffset : 0, units[1] ? units[1]->IndexOffset : 0 }, { jitter ? info.Sample.X : 0.f, jitter ? info.Sample.Y : 0.f } };
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift, { units[0] ? units[0]->IndexOffset : 0, units[1] ? units[1]->IndexOffset : 0 }, { jitter ? info.Sample.X : 0.f, jitter ? info.Sample.Y : 0.f }, { info.Sample.X, info.Sample.Y, previousLens[2], previousLens[3] } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         // Ultra traces both at every pixel outside Cached. One filter then
         // serves the two. The diagnostic views and a multisampled depth keep

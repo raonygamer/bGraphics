@@ -553,7 +553,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const float travel = length(eye) / max(.001, footprint);
     if (centre.z <= 0 || travel >= 5)
         return 0;
-    const float2 ndc = centre.xy / centre.z * OldLens.xy + OldLens.zw;
+    const float2 ndc = centre.xy / centre.z * OldLens.xy + VolumeProjection.zw;
 #else
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
 #endif
@@ -653,8 +653,10 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     const float2 pixel = samplePixel(id.xy);
     const float stored = storedDepth(int2(pixel), 0);
-    const float3 ray = worldDirection(viewRay(pixel));
 #ifdef VOLUME
+    // Keep the same integration path through the emitting aperture
+    // across subpixel shifts, even when tracing every frame.
+    const float3 ray = worldDirection(viewRay(pixel + VolumeProjection.xy));
     const float depth = min(isSky(stored) ? 100 : viewDepth(stored), 100);
     const float3 normal = normalize(ray);
     const float trust = 1;
@@ -662,6 +664,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float reach = .02;
     const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 12 : 1;
 #else
+    const float3 ray = worldDirection(viewRay(pixel));
     if (isSky(stored))
     {
         Light[id.xy] = 1;

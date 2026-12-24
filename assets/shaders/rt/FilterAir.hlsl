@@ -130,7 +130,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
             lamps += w * float4(s_Lamps[lamp + y * 14 + x], 1);
         }
     }
-    const float3 ray = worldDirection(viewRay(samplePixel(id.xy)));
+    const float3 ray = worldDirection(viewRay(samplePixel(id.xy) + VolumeProjection.xy));
     const float distance = depth * length(ray);
     const float3 direction = normalize(ray);
     const float opacity = 1 - exp(-Air.y * distance);

@@ -112,7 +112,7 @@ namespace graphics::rt
         LightFollower lightFollower;                                   ///< Live lights at the last lighting dispatch.
         std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
         scene::Camera lastCamera = {};                                 ///< Sampled view shared by histories from the preceding frame.
-        scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling, zero outside jitter-aware tracing.
+        scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling.
         scene::Camera::Vector reflectionEye = {};                      ///< Last candidate eye, including frames that bypassed the cache.
         scene::Camera::Vector reflectionAxis = {};                     ///< View direction at the last candidate frame.
         std::shared_ptr<gpu::Image> radiance;                          ///< Per-sample specular radiance before roughness filtering.

@@ -58,7 +58,14 @@ namespace graphics::scene
                     face.Low[axis] = low;
                     face.High[axis] = high;
                 }
-                if (face.High[1] - face.Low[1] < .004f && face.Low[1] > .3f * Light->Aperture && face.High[1] < .2f)
+                // The placed pair and the baked housing can be slightly
+                // skewed. Tivliz has a 6 mm rise along a 1.69 m rim.
+                // Allow that slope on the rails, keeping the flatness
+                // test for bars, sockets and the short end faces.
+                const float span = face.High[2] - face.Low[2];
+                const bool rail = span > Half && face.High[0] - face.Low[0] < .1f;
+                const float tolerance = rail ? std::max(.004f, .01f * span) : .004f;
+                if (face.High[1] - face.Low[1] < tolerance && face.Low[1] > .3f * Light->Aperture && face.High[1] < .2f)
                     Faces.push_back(face);
             }
 
@@ -98,14 +105,16 @@ namespace graphics::scene
                         end = std::clamp(bar.High[2], end, Half);
                         cover.Across[0] = std::min(cover.Across[0], -bar.Low[0]);
                         cover.Across[1] = std::min(cover.Across[1], bar.High[0]);
+                        if (std::abs(depth(bar) - plane) <= .02f)
+                            cover.Depth = std::max(cover.Depth, bar.High[1]);
                     }
-                    cover.Depth = plane;
                     cover.Screened = std::min(.5f, hidden / (2 * Half));
                 }
 
                 // The rim has one long narrow face on each side of the tubes, in one plane.
                 float width = .6f;
                 bool rimmed = false;
+                float back = plane, front = cover.Depth;
                 for (const auto& left : rest)
                     for (const auto& right : rest)
                     {
@@ -119,20 +128,30 @@ namespace graphics::scene
                         width = gap;
                         rimmed = true;
                         cover.Across = { -left.High[0], right.Low[0] };
-                        cover.Depth = depth(left);
+                        back = std::min(left.Low[1], right.Low[1]);
+                        front = std::max(left.High[1], right.High[1]);
                     }
                 if (!rimmed && !louvred)
                     return {};
 
+                // The opening already accounts for the grille. Stop the
+                // visibility ray at its outer face so it cannot hit it again.
+                cover.Depth = std::max(cover.Depth, front);
                 cover.Along = { Cover::Unbounded, Cover::Unbounded };
                 for (const auto& face : rest)
                 {
-                    if (std::abs(depth(face) - cover.Depth) > .003f || face.Low[0] > spacing || face.High[0] < -spacing)
+                    if (depth(face) < back - .003f || depth(face) > front + .003f || face.Low[0] > spacing || face.High[0] < -spacing)
                         continue;
                     if (face.High[2] < -.8f * Half)
+                    {
                         cover.Along[0] = std::min(cover.Along[0], -face.High[2]);
+                        cover.Depth = std::max(cover.Depth, face.High[1]);
+                    }
                     else if (face.Low[2] > .8f * Half)
+                    {
                         cover.Along[1] = std::min(cover.Along[1], face.Low[2]);
+                        cover.Depth = std::max(cover.Depth, face.High[1]);
+                    }
                 }
                 return cover;
             }
