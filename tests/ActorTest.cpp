@@ -410,6 +410,29 @@ int main()
     material.Flags |= black::UnitMaterial::Cutout;
     if (!material.Occludes())
         return 35;
+    // The early compiler and the live light field must agree on record counts.
+    graphics::rt::Options lighting = {};
+    lighting.Tracing = graphics::rt::Mode::Full;
+    lighting.Shadows = lighting.Resample = lighting.BounceReservoirs = true;
+    if (lighting.ReservoirRecords())
+        return 76;
+    lighting.Indirect = true;
+    if (lighting.ReservoirRecords() != 3)
+        return 77;
+    lighting.Tracing = graphics::rt::Mode::Cached;
+    if (lighting.ReservoirRecords() != 2)
+        return 78;
+    lighting.Tracing = graphics::rt::Mode::Full;
+    lighting.BounceReservoirs = false;
+    if (lighting.ReservoirRecords() != 1)
+        return 79;
+    lighting.Enabled = true;
+    lighting.Quality = 3;
+    if (!lighting.JointFilter())
+        return 80;
+    lighting.Passes = 2;
+    if (lighting.JointFilter())
+        return 81;
     graphics::rt::Options options = {};
     options.Enabled = true;
     if (options.NeedsActors())

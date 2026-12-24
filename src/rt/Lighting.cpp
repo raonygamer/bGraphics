@@ -295,9 +295,7 @@ namespace graphics::rt
         // filtered diffuse history. Bounce paths take two records per receiver
         // and an emitter one. Outside Cached, light resampling covers every
         // local emitter; Cached keeps its hybrid for dim fixtures.
-        const bool bounces = options.BounceReservoirs && options.Indirect;
-        const bool emitters = options.Resample && options.Shadows && options.Indirect && options.Tracing != Mode::Cached;
-        const unsigned wanted = (bounces ? 2u : 0u) + (emitters ? 1u : 0u);
+        const unsigned wanted = options.ReservoirRecords();
         const unsigned records = programs.SupportsReservoirs && cells * 2 * wanted * sizeof(UInt4) <= device.Properties.limits.maxStorageBufferRange ? wanted : 0u;
         const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached && !records;
         const bool resample = options.Resample && options.Shadows && programs.SupportsReservoirs && options.Tracing == Mode::Cached && !records &&
@@ -555,16 +553,7 @@ namespace graphics::rt
         };
         if (surface)
         {
-            const auto single = table ? Stage::Probes : Stage::Irradiance;
-            const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
-            const auto regular = surface->Direct.Handle ? mixed : single;
-            const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
-            const bool direct = surface->Direct.Handle;
-            const auto reused = surface->Records == 3   ? (direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance)
-                                : surface->Records == 2 ? (direct ? Stage::BounceMixed : Stage::BounceIrradiance)
-                                                        : (direct ? Stage::EmitterMixed : Stage::EmitterIrradiance);
-            integrate(*surface, !surface->Reservoirs.Handle ? regular : surface->Records ? reused
-                                                                                         : sampled);
+            integrate(*surface, Programs::Surface(surface->Direct.Handle, table, surface->Reservoirs.Handle, surface->Records));
         }
         if (specular && (frame.Reflections || frame.Radiance))
         {

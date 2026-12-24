@@ -58,6 +58,21 @@ namespace graphics::rt
             frames.emplace_back(device, programs);
     }
 
+    void Renderer::Prepare(Options options)
+    {
+        compiler = std::jthread([this, options](std::stop_token stop)
+        {
+            try
+            {
+                programs.Prepare(options, stop);
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("rt: preparing pipelines, retrying on demand, {}", error.what());
+            }
+        });
+    }
+
     Renderer::~Renderer()
     {
         if (lastSlot != UINT32_MAX)
@@ -156,6 +171,15 @@ namespace graphics::rt
         timing = options.Timing && timer->IsAvailable();
         if (timing)
             timer->Begin(pass);
+        // On a quick load, finish only the pipeline in progress. No other thread
+        // accesses the cache once the first live pass begins.
+        if (compiler.joinable())
+        {
+            compiler.request_stop();
+            compiler.join();
+            if (timing)
+                timer->MarkCPU("Compiler");
+        }
         if (!world || world->Revision != data.Revision)
         {
             frame.Geometry = std::make_shared<World>(device);
@@ -250,7 +274,7 @@ namespace graphics::rt
         // Ultra traces both at every pixel outside Cached. One filter then
         // serves the two. The diagnostic views and a multisampled depth keep
         // the separate ones.
-        const bool shareFilter = options.Lighting() && options.Shadows && options.DenoiseAO() && options.View == Debug::Off && options.Tracing == Mode::Full && options.Quality == 3 && !options.Passes && options.SparseAO && mask && !pass.DepthSamples.View;
+        const bool shareFilter = options.JointFilter() && mask && !pass.DepthSamples.View;
         if (!shareFilter)
             joint.reset();
         else if (!joint || joint->Size.width != full.width || joint->Size.height != full.height)

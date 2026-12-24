@@ -8,6 +8,8 @@
 #include <graphics/rt/Submission.hpp>
 #include <graphics/scene/Camera.hpp>
 
+#include <thread>
+
 namespace graphics::rt
 {
     /// Playback-only world ray queries, temporal accumulation and edge-aware filtering.
@@ -19,6 +21,8 @@ namespace graphics::rt
         Renderer(const gpu::Pass& pass, const std::filesystem::path& path);
         /// Waits only at unload, before the last device objects are destroyed.
         ~Renderer();
+        /// @param options Initial lighting preferences copied for the compiler before any world pass.
+        void Prepare(Options options);
         /// @param slot Completion slot recycled by the backend.
         /// @param idle Whether the world is no longer being submitted.
         /// @return True once every command from the last active frame has completed.
@@ -139,5 +143,6 @@ namespace graphics::rt
         std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.
         std::shared_ptr<Signals> targets;                              ///< Reused frame history and working images.
         std::shared_ptr<JointSignals> joint;                           ///< The same where occlusion and the sun share a filter, otherwise null.
+        std::jthread compiler;                                         ///< Owns the program cache until the first recording or shutdown.
     };
 }

@@ -60,6 +60,9 @@ namespace graphics::gpu
             double Nanoseconds = 0; ///< Sum over the period.
         };
 
+        /// @param now CPU time at a recording boundary.
+        /// @param label Work that ended at this marker.
+        void TrackGap(std::int64_t now, std::string_view label) noexcept;
         /// @param slot Returned slot whose queries are written and complete.
         void Collect(std::uint32_t slot);
         /// Writes one report line and starts the next period.
@@ -70,6 +73,11 @@ namespace graphics::gpu
         std::vector<Total> cpu;                 ///< CPU preparation times in the current period.
         std::int64_t cpuStart = 0;              ///< Beginning of the current CPU interval.
         std::uint32_t cpuFrames = 0;            ///< Number of CPU samples since the last report.
+        std::int64_t previousFrame = 0;         ///< Last start of RT recording, in nanoseconds.
+        std::int64_t previousMark = 0;          ///< CPU time at the last command buffer marker.
+        std::int64_t longestFrame = 0;          ///< Longest interval between consecutive RT recordings.
+        std::int64_t longestGap = 0;            ///< Largest wall time between markers, including the gap outside RT.
+        std::string_view slowest;               ///< Marker ending the largest interval.
         double buildTime = 0;                   ///< Parallel BLAS time, excluded from the drawing span.
         std::uint32_t buildFrames = 0;          ///< Slots that used the independent queue.
         VkDevice owner;                         ///< Pool owner.

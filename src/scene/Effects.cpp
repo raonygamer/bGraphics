@@ -355,7 +355,10 @@ namespace graphics::scene
         hideBeams = beamHook && (!beams || (options.Active() && options.View != rt::Debug::Off && Available()));
         if (!hideBeams && !options.Active() && (requested.Active() || wasHidden) && !shading.NeedsLevel())
             level.Clear();
-        requested = options;
+        {
+            std::lock_guard lock(settingsMutex);
+            requested = options;
+        }
         UpdateCapture();
         tracing.store(requested.Active() && Available(), std::memory_order_relaxed);
     }
@@ -550,6 +553,26 @@ namespace graphics::scene
             }
 #endif
             generation->Discover(*recording, fallback);
+            // Reuse device discovery during the front end. Only the first actual
+            // world pass borrows depth, chooses attachments and submits commands.
+            if (renderer || !tracing.load(std::memory_order_relaxed))
+                return;
+            rt::Options options;
+            {
+                std::lock_guard lock(settingsMutex);
+                options = requested;
+            }
+            if (!options.Lighting() || options.View != rt::Debug::Off)
+                return;
+            try
+            {
+                renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
+                renderer->Prepare(options);
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("rt: deferred pipeline setup, {}", error.what());
+            }
         }
     }
 
