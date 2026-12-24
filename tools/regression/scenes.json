@@ -30,6 +30,12 @@
     "steps": 60, "hold": 48, "average": 16, "lead": 1500
   },
   {
+    "name": "tivliz-footbridge",
+    "scenario": { "level": 4, "unit": 1, "position": [-170, 18.4453, -22], "heading": 0.56, "pitch": 0.29, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.17, 0], [0, 0, 0, 0.1, 0]],
+    "steps": 90, "hold": 48, "average": 16
+  },
+  {
     "name": "tivliz-fluorescents",
     "scenario": { "level": 4, "unit": 3, "position": [-296, 20.2733, -16.6], "heading": 1.44, "pitch": 0.005, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.52, 0]],

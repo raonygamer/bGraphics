@@ -649,7 +649,8 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #ifdef VOLUME
 float segmentDepth(float stored)
 {
-    return isSky(stored) ? 100 : min(viewDepth(stored), 100);
+    const float depth = viewDepth(stored);
+    return isSky(stored) || !(depth > 0) ? 100 : min(depth, 100);
 }
 
 // Subpixel jitter can flip an air cell between a branch and the sky.
@@ -728,7 +729,15 @@ void main(uint3 id : SV_DispatchThreadID)
     bool stationary;
     float4 guide;
     float4 old = reproject(position, ray, depth, normal, trust, id.xy, stationary, guide);
-#ifndef VOLUME
+#ifdef VOLUME
+    // A single invalid history tap otherwise spreads on every subpixel
+    // pan. Zero blend weight alone cannot discard a NaN in the old guide.
+    if (!all(isfinite(old)) || !all(isfinite(guide)))
+    {
+        old = guide = 0;
+        stationary = false;
+    }
+#else
     // Direct-only history needs no age. Its output alpha is available for
     // the penumbra pass, while Guide.z keeps the unfiltered blocker range.
     if (!Trace.y && stationary)
@@ -803,14 +812,21 @@ void main(uint3 id : SV_DispatchThreadID)
     const float movingAge = min(age, 4.);
     const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
     float3 distant;
-    const float3 local = scattering(start, position, id.xy, sequence, distant);
+    float3 local = scattering(start, position, id.xy, sequence, distant);
+    // Keep both histories representable in RGBA16F before the separable
+    // sky filter gives each sample a 25 by 25 cell footprint. Preserve the
+    // paired visibility and phase weights when rejecting a sky estimate.
+    if (!all(isfinite(distant)))
+        distant = guide.rgb;
+    if (!all(isfinite(local)))
+        local = old.rgb;
     const float diskAge = motion || wind ? movingAge : age;
     const float3 history = float3(age, age, diskAge);
     const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
     // A change to the lamp itself must still reach the air immediately.
     const float beamAge = dirty ? 0 : (calm ? age : movingAge);
-    Guide[id.xy] = float4(sky, depth);
-    Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
+    Guide[id.xy] = float4(min(sky, 65504.), depth);
+    Light[id.xy] = float4(min(lerp(local, old.rgb, beamAge / (beamAge + 1)), 65504.), age + 1);
 #else
     // The light a live source bounces arrives as promptly as in motion.
     if (switched)
