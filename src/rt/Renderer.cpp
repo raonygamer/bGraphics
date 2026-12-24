@@ -433,10 +433,15 @@ namespace graphics::rt
         const auto* moments = &t.Moments[index];
         dispatch(Stage::SunSamples, { .Output = &t.Lit[0], .Mask = mask, .Second = guides });
         finish(Stage::SunSamples);
+        Keep(pass, "sun-samples", t.Lit[0]);
         dispatch(Stage::JointOcclusion, { .Guides = &t.Guides[index ^ 1], .History = &t.Lit[0], .Moments = &t.History, .Output = &t.Samples, .Mask = mask, .Second = guides });
         finish(Stage::JointOcclusion);
+        Keep(pass, "occlusion-guide", *guides);
+        Keep(pass, "joint-samples", t.Samples);
         dispatch(Stage::JointTemporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Samples, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = &t.Ages });
         finish(Stage::JointTemporal);
+        Keep(pass, "joint-accumulated", t.Work[0]);
+        Keep(pass, "joint-ages", t.Ages);
         dispatch(Stage::JointVariance, { .Guides = guides, .Signal = &t.Work[0], .History = &t.Ages, .Moments = moments, .Output = &t.Work[1] });
         finish(Stage::JointVariance);
         dispatch(Stage::JointWavelet, { .Guides = guides, .Signal = &t.Work[1], .Moments = &t.Ages, .Output = &t.Open[0], .Second = &t.History, .Third = &t.Lit[0] });
@@ -454,6 +459,8 @@ namespace graphics::rt
             finish(Stage::Wavelet, Readers);
         }
         t.Occlusion = &t.Open[(steps - 1) % 2];
+        Keep(pass, "occlusion-filtered", *t.Occlusion);
+        Keep(pass, "sun-filtered", t.Lit[(Submission::SunSteps - 1) % 2]);
         t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;

@@ -11,6 +11,16 @@ Texture2D<float4> Moments : register(t7); // first and second moment, frames acc
 
 static const float s_SignalBlend = 0.08;  // the newest frame's least share of the signal
 static const float s_MomentBlend = 0.2;
+static const float s_DiskBlend = .04; // the sun keeps up to 32 frames
+
+// Refresh both sides of an actor shadow. As it leaves, keep the fast
+// response for four more frames, then ease back to the disk average.
+// Including the clear rays avoids biasing the penumbra towards shadow.
+float diskShare(bool movingCaster, bool wind, float previous, out float recent)
+{
+    recent = movingCaster ? s_MovingShare : max(0, previous - s_MovingShare / 8);
+    return max(wind ? s_WindShare : s_DiskBlend, min(s_MovingShare, recent * 2));
+}
 
 // Catmull-Rom weights of the four taps around a fraction, from the one before.
 float4 catmullRom(float f)

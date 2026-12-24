@@ -12,6 +12,10 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `scene-original` | World before ray tracing |
 | `occlusion-guide`, `surface-guide`, `air-guide` | Depth and normal guides of each pass |
 | `occlusion-raw` | AO as traced this frame, before accumulation |
+| `sun-samples`, `sun-filtered` | Disk visibility and motion class before filtering, then visibility and variance |
+| `joint-samples` | AO and disk samples in the combined filter, including reuse and motion codes |
+| `joint-accumulated` | Temporal AO and variance, then temporal disk visibility and variance |
+| `joint-ages` | Disk frames, disk visibility, AO frames and the negative of the remaining motion response |
 | `surface-raw`, `air-raw` | Signal after tracing and accumulation, before spatial filtering |
 | `occlusion-moments` | First and second moment of the AO signal, frames accumulated and reuse state |
 | `occlusion-accumulated` | AO and its variance after accumulation, as the wavelet passes receive it |

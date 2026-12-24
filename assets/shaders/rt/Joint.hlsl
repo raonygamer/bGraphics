@@ -12,7 +12,7 @@ static const float s_Absent = -1;
 #if defined(TEMPORAL)
 Texture2D<float4> PreviousGuides : register(t4);
 Texture2D<float2> Samples : register(t5); // occlusion and sun as Occlusion.hlsl packs them
-Texture2D<float4> History : register(t6); // occlusion after the first wavelet step, the accumulated sun, and the frames of each
+Texture2D<float4> History : register(t6); // occlusion, sun and their ages. A negative sun age carries the remaining motion response.
 Texture2D<float4> Moments : register(t7); // first and second moment of occlusion, then of the sun
 Texture2D<uint> Stencil : register(t19);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Integrated : register(u0);
@@ -38,12 +38,13 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     s_Held = (Stencil.Load(int3(texelPixel(id.xy), 0)) & 0x20u) != 0;
     const bool wind = value.y >= s_WindSample;
-    const bool moved = value.y >= s_MovedSample;
+    const bool moved = !wind && value.y >= s_MovedSample;
     value.y -= wind ? s_WindSample : moved ? s_MovedSample : 0;
     const bool rested = value.x >= s_RestedSample;
     value = select(and(present, bool2(!rested, true)), value, 1);
 
     float2 history = 0, frames = 0, found = 0;
+    float motion = 0;
     float4 moments = 0;
     int2 corner = 0;
     float2 part = 0;
@@ -67,8 +68,15 @@ void main(uint3 id : SV_DispatchThreadID)
             const float4 other = PreviousGuides.Load(int3(q, 0));
             if (other.w <= 0 || abs(other.w - before.z) > 0.02 + before.z * 0.02 || dot(normalize(other.xyz), facing) < 0.85)
                 continue;
-            const float4 prior = History.Load(int3(q, 0));
+            float4 prior = History.Load(int3(q, 0));
             const float weight = ((i & 1) ? part.x : 1 - part.x) * ((i & 2) ? part.y : 1 - part.y);
+            // Four frames suffice for the temporal variance while the
+            // signal is changing. Keep the countdown in the same half.
+            if (prior.w < 0)
+            {
+                motion -= weight * prior.w;
+                prior.w = 4;
+            }
             const float2 share = select(and(wanted, prior.zw > 0), weight, 0);
             if (share.y > 0)
             {
@@ -98,8 +106,10 @@ void main(uint3 id : SV_DispatchThreadID)
                 sharp += across[i] * down[j] * History.Load(int3(clamp(corner + int2(i, j) - 1, 0, int2(Size.xy) - 1), 0)).y;
         history.y = clamp(sharp, lowest, highest);
     }
-    const float2 least = max(float2(0, wind ? s_WindShare : moved ? s_MovingShare : 0), 1 / frames);
-    const float2 signalShare = select(kept, max(s_SignalBlend, least), 1);
+    float recent;
+    const float disk = diskShare(moved, wind, kept.y ? motion * scale.y : 0, recent);
+    const float2 least = max(float2(s_SignalBlend, disk), 1 / frames);
+    const float2 signalShare = select(kept, least, 1);
     const float2 momentShare = select(kept, max(s_MomentBlend, least), 1);
     moments = lerp(moments, float4(value.x, value.x * value.x, value.y, value.y * value.y), (momentShare * traced).xxyy);
     const float2 remaining = signalShare / (2 - signalShare);
@@ -108,7 +118,7 @@ void main(uint3 id : SV_DispatchThreadID)
     frames = select(present, frames, 0);
     Integrated[id.xy] = float4(mean.x, variance.x, mean.y, variance.y);
     Accumulated[id.xy] = select(present.xxyy, moments, 1);
-    Ages[id.xy] = float4(frames.y, mean.y, frames.x, 0);
+    Ages[id.xy] = float4(frames.y, mean.y, frames.x, present.y ? -recent : 0);
 }
 
 #elif defined(VARIANCE)
@@ -180,7 +190,7 @@ void store(uint2 texel, float4 value, float4 ages)
     Sunlight[texel] = float2(value.z, max(0, value.w));
     // The sun keeps what it accumulated: fed back, the step would lighten
     // thin shadows more every frame.
-    Kept[texel] = float4(value.x, ages.yzx);
+    Kept[texel] = float4(value.x, ages.yz, ages.w < 0 ? ages.w : ages.x);
 }
 
 [numthreads(8, 8, 1)]

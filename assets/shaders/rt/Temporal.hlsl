@@ -56,6 +56,8 @@ void main(uint3 id : SV_DispatchThreadID)
     float2 history = 0;
     float2 moments = 0;
     float frames = 0, found = 0;
+    float motion = 0;
+    const bool disk = (Sequence.y & 0x200u) != 0;
     int2 corner = 0;
     float2 part = 0;
     float lowest = 1e4, highest = -1e4;
@@ -99,6 +101,8 @@ void main(uint3 id : SV_DispatchThreadID)
                 history += weight * prior;
                 moments += weight * stored.xy;
                 frames += weight * stored.z;
+                if (disk)
+                    motion += weight * stored.w;
                 found += weight;
             }
         }
@@ -117,7 +121,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // sharp edges takes a Catmull-Rom kernel over the surrounding texels
     // when all four nearest belong to this surface, kept within their range.
     // Equal neighbours leave it none to add.
-    if ((Sequence.y & 0x200u) && found > .999 && highest > lowest)
+    if (disk && found > .999 && highest > lowest)
     {
         const float4 across = catmullRom(part.x), down = catmullRom(part.y);
         float sharp = 0;
@@ -129,14 +133,16 @@ void main(uint3 id : SV_DispatchThreadID)
 #ifdef METRICS
     Metrics[id.xy] = float2(kept ? 6 : gate, found);
 #endif
-    // A code between 0 and 1 raises both shares to it, for a receiver whose
-    // casters moved since the history was gathered.
-    const float least = max(0, estimate.y);
-    const float signalShare = kept ? max(max(s_SignalBlend, least), 1 / frames) : 1;
+    // Only the disk uses the last moment channel for departing shadows.
+    float recent = estimate.y;
+    float least = max(s_SignalBlend, estimate.y);
+    if (disk)
+        least = diskShare(estimate.y >= s_MovingShare, estimate.y > 0, kept ? motion / found : 0, recent);
+    const float signalShare = kept ? max(least, 1 / frames) : 1;
     const float momentShare = kept ? max(max(s_MomentBlend, least), 1 / frames) : 1;
     moments = lerp(moments, float2(value, value * value), momentShare);
     // the blend over time varies less than one estimate: by this much for an exponential average
     const float remaining = signalShare / (2 - signalShare);
     Integrated[id.xy] = float2(lerp(history.x, value, signalShare), max(0, moments.y - moments.x * moments.x) * remaining);
-    Accumulated[id.xy] = float4(moments, frames, estimate.y);
+    Accumulated[id.xy] = float4(moments, frames, recent);
 }
