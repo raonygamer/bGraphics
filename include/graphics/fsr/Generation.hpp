@@ -67,12 +67,12 @@ namespace graphics::fsr
         void Close() noexcept override;
 
     private:
-        /// A single frame pair kept until the presentation queue takes ownership.
+        /// A source and its generated frame, kept until the presentation queue takes ownership.
         struct Pair
         {
             std::uint32_t Source = 0;             ///< Real image index.
             VkSemaphore Ready = {};               ///< Renderer submission signal.
-            std::uint32_t Extra = UINT32_MAX;     ///< Generated image if acquired.
+            std::uint32_t Extra = UINT32_MAX;     ///< Generated image, UINT32_MAX when none was free.
             std::chrono::microseconds Delay = {}; ///< Initial half interval before consecutive GPU samples.
         };
 
