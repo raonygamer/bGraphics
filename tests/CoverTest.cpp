@@ -120,6 +120,19 @@ int main()
         // The downward axis unfolds from the edge of the octahedron.
         if (half(0, 0) != Cover::Shares / 2 || half(0, 16) != 0)
             return 8;
+
+        // A tilted housing must still clip both ends, and the ray must
+        // stop outside the entire grille. The tubes stay in their frame.
+        for (auto& vertex : fitting.Positions)
+        {
+            const auto along = turned ? vertex[0] - fitting.Frame[3][0] : vertex[2] - fitting.Frame[3][2];
+            vertex[1] += .0035f * along;
+        }
+        lights[0] = light;
+        Cover::Fit(lights, fitting.Positions, fitting.Indices);
+        if (!Near(cover.Depth, .04895f + .0035f * .871f) || !Near(cover.Across[0], .149f - .00725f) || !Near(cover.Across[1], .164f + .00725f) ||
+            !Near(cover.Along[0], .834f + .02095f) || !Near(cover.Along[1], .853f - .02095f) || std::abs(cover.Screened - .098f) > .003f)
+            return 9;
     }
     return 0;
 }

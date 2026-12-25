@@ -61,6 +61,11 @@ namespace graphics::gpu
         current = UINT32_MAX;
         if (!pool || pass.Slot >= points.size())
             return;
+        const auto now = Now();
+        if (previousFrame)
+            longestFrame = std::max(longestFrame, now - previousFrame);
+        previousFrame = now;
+        TrackGap(now, "BetweenFrames");
         Collect(pass.Slot);
         current = pass.Slot;
         vkCmdResetQueryPool(pass.Commands, pool, current * Capacity, Capacity);
@@ -94,11 +99,27 @@ namespace graphics::gpu
         asyncSlots[current] = !begin;
     }
 
+    void Timer::TrackGap(std::int64_t now, std::string_view label) noexcept
+    {
+        // GPU timestamps exclude synchronous pipeline creation and time spent waiting
+        // for the next recording. Keep those gaps visible even in a busy half-second.
+        if (previousMark && now - previousMark > longestGap)
+        {
+            longestGap = now - previousMark;
+            slowest = label;
+        }
+        previousMark = now;
+    }
+
     void Timer::Mark(VkCommandBuffer commands, std::string_view label)
     {
         if (current == UINT32_MAX)
             return;
         auto& written = points[current];
+        auto boundary = label;
+        if (boundary.empty())
+            boundary = written.empty() ? "Begin" : "BetweenPasses";
+        TrackGap(Now(), boundary);
         if (written.size() == Capacity)
             return;
         vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, current * Capacity + std::uint32_t(written.size()));
@@ -156,6 +177,10 @@ namespace graphics::gpu
         const auto count = frames.size();
         std::ranges::sort(frames);
         auto line = std::format("rt: gpu {}..{} ms, {} frames, median {:.3f} ms, p95 {:.3f} ms", start / 1000000, end / 1000000, count, frames[count / 2] * 1e-6, frames[std::min(count - 1, count * 95 / 100)] * 1e-6);
+        line += std::format(", GPU.Max {:.3f}, Frame.Max {:.3f}, Wall.{} {:.3f}", frames.back() * 1e-6, longestFrame * 1e-6, slowest, longestGap * 1e-6);
+        longestFrame = 0;
+        longestGap = 0;
+        slowest = {};
         for (const auto& total : totals)
             line += std::format(", {} {:.3f}", total.Label, total.Nanoseconds * 1e-6 / double(count));
         if (buildFrames)

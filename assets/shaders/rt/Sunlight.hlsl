@@ -58,13 +58,17 @@ void main(uint3 id : SV_DispatchThreadID)
     // meet the surface it starts from. A card lets light through its gaps, and
     // an untrusted normal may face anywhere.
     const bool turned = trust >= 1 && !patterned(pixel) && dot(normal, Sun.xyz) < -.05;
-    const float range = turned ? 1 : blocker(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon);
-    // A caster that moved since the last frame leaves or casts a shadow the
-    // history does not know. So does the world under a held model that
-    // turns with the camera. A disk ray leaves the sun's axis by Sun.w per
-    // metre, which the reach covers for casters within 20 metres.
+    uint2 hit = 0xffffffffu;
+    float range = 1;
+    if (!turned)
+        range = intersectLight(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon, 0, 0, false, hit);
+    // The union of the actors' bounds can span the entire street. Only
+    // their stream (2) and held receivers need the fast response. The
+    // temporal pass carries it through the departure of the shadow.
+    const bool moved = held || hit.x == 2;
+    // Wind moves many small blades through the disk. Give their hits
+    // and misses the same weight across the swept area.
     const float reach = .04 + 20 * Sun.w;
-    const bool moved = held || moving(position, position, reach, Low, High, false) || moving(position, position, reach, LastLow, LastHigh, false);
     const bool wind = Air.z && moving(position, position, reach, WindLow, WindHigh, false);
     Samples[id.xy] = float2(range > 0 ? 0 : 1 + range, moved ? s_MovingShare : wind ? s_WindShare : 0);
     Guide[id.xy] = f16tof32(f32tof16(float4(normal * max(trust, s_LeastTrust), depth)));

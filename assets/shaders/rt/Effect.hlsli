@@ -103,7 +103,7 @@ float4 diffuseHistory(float4 signal)
 static const float s_MovedSample = 2;
 static const float s_WindSample = 4;
 static const float s_MovingShare = .5;
-static const float s_WindShare = .125;
+static const float s_WindShare = .05;
 
 // An occlusion sample that was not traced this frame, since its history has settled.
 static const float s_RestedSample = 2;

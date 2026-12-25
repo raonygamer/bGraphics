@@ -8,6 +8,8 @@
 #include <graphics/rt/Submission.hpp>
 #include <graphics/scene/Camera.hpp>
 
+#include <thread>
+
 namespace graphics::rt
 {
     /// Playback-only world ray queries, temporal accumulation and edge-aware filtering.
@@ -19,6 +21,8 @@ namespace graphics::rt
         Renderer(const gpu::Pass& pass, const std::filesystem::path& path);
         /// Waits only at unload, before the last device objects are destroyed.
         ~Renderer();
+        /// @param options Initial lighting preferences copied for the compiler before any world pass.
+        void Prepare(Options options);
         /// @param slot Completion slot recycled by the backend.
         /// @param idle Whether the world is no longer being submitted.
         /// @return True once every command from the last active frame has completed.
@@ -74,12 +78,13 @@ namespace graphics::rt
         /// @param frame Resources retained until queue completion.
         /// @param camera Current jittered view.
         /// @param prior Sampled view for histories verified to be one frame old.
+        /// @param fixedView Whether the temporal samples share a camera and unjittered lens.
         /// @param options Lighting and quality selections.
         /// @param data Resident meshes and light fixtures.
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
         /// @return Current diffuse history for compatible hemisphere samples.
-        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Traces occlusion and the sun at every pixel and filters them as one signal.
         ///
         /// @param pass Active recording and attachments.
@@ -112,7 +117,7 @@ namespace graphics::rt
         LightFollower lightFollower;                                   ///< Live lights at the last lighting dispatch.
         std::shared_ptr<ReflectionField> reflections;                  ///< Single-sample hit history, when caching is available.
         scene::Camera lastCamera = {};                                 ///< Sampled view shared by histories from the preceding frame.
-        scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling, zero outside jitter-aware tracing.
+        scene::Camera::Vector lastLens = {};                           ///< Last projection before temporal sampling.
         scene::Camera::Vector reflectionEye = {};                      ///< Last candidate eye, including frames that bypassed the cache.
         scene::Camera::Vector reflectionAxis = {};                     ///< View direction at the last candidate frame.
         std::shared_ptr<gpu::Image> radiance;                          ///< Per-sample specular radiance before roughness filtering.
@@ -138,5 +143,6 @@ namespace graphics::rt
         std::shared_ptr<World> world;                                  ///< Rebuilt only when a unit changes.
         std::shared_ptr<Signals> targets;                              ///< Reused frame history and working images.
         std::shared_ptr<JointSignals> joint;                           ///< The same where occlusion and the sun share a filter, otherwise null.
+        std::jthread compiler;                                         ///< Owns the program cache until the first recording or shutdown.
     };
 }

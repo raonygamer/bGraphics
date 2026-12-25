@@ -17,62 +17,7 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Direct : register(u5);
 #endif
 
-// Live is the live light that lit the hit, counted from one, or zero, and
-// share its part of the result.
-float3 bounce(float3 origin, float3 direction, uint seed, out float distance, out float3 facing, out uint live, out float share)
-{
-    facing = 0;
-    live = 0;
-    share = 0;
-    RayDesc ray = { origin, s_Share ? 0 : .002, direction, direction.y > 0 ? s_Horizon : Filter.z };
-    traceSurface(ray, RAY_FLAG_NONE);
-    if (s_Query.CommittedStatus() == COMMITTED_NOTHING)
-    {
-        distance = s_Horizon;
-        return skyRadiance(direction);
-    }
-
-    distance = s_Query.CommittedRayT();
-    const uint unit = streamOf(s_Query.CommittedInstanceID(), s_Query.CommittedGeometryIndex());
-    const uint primitive = s_Query.CommittedPrimitiveIndex();
-    float3 normal, albedo;
-    material(unit, primitive, s_Query.CommittedInstanceContributionToHitGroupIndex(),
-             s_Query.CommittedTriangleBarycentrics(), (float3x3)s_Query.CommittedWorldToObject3x4(),
-             direction, false, normal, albedo);
-    facing = normal;
-    // Distant walls visible through an opening still reflect the sun.
-    // Restrict the local light search to bounce reach without turning
-    // off daylight on a facade as the receiver moves across that limit.
-    const float3 hit = origin + direction * distance + .012 * normal;
-    float3 lamp = 0, axis = 0;
-    float limit = 0;
-    uint drawn = 0;
-    if (distance < Filter.z)
-        lamp = sampledLights(hit, normal, seed, axis, limit, drawn) * (1 - smoothstep(.8 * Filter.z, Filter.z, distance));
-    const float cosine = saturate(dot(normal, Sun.xyz));
-    const float3 sun = Tint.w > 0 ? Tint.rgb * (cosine * Tint.w) : 0;
-    // One ray tests the lamp or the sun, drawn by unshadowed brightness. The
-    // weight of the draw never lifts the result above the sum of both.
-    float3 incident = Ambient.rgb;
-    const float lampPower = brightness(lamp), sunPower = brightness(sun);
-    const float power = lampPower + sunPower;
-    if (power > 0)
-    {
-        const bool solar = (hash(seed ^ 0x3c6ef372u) >> 8) * (1. / 16777216) * power < sunPower;
-        const float3 light = (solar ? sun : lamp) * (power / max(1e-6, solar ? sunPower : lampPower));
-        if (visible(hit, solar ? Sun.xyz : axis, solar ? s_Horizon : max(.003, limit)))
-        {
-            incident += light;
-            // A record has eight bits for the place.
-            if (!solar && drawn < 256)
-            {
-                live = drawn;
-                share = drawn ? brightness(light) / brightness(incident) : 0;
-            }
-        }
-    }
-    return albedo * albedo * min(incident, 3) * exp(-Air.y * distance);
-}
+#include "Bounce.hlsli"
 
 static const uint s_LightFaded = 1; // a burst that flares or fades, or a light that went out
 static const uint s_LightAppeared = 2;
@@ -608,7 +553,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const float travel = length(eye) / max(.001, footprint);
     if (centre.z <= 0 || travel >= 5)
         return 0;
-    const float2 ndc = centre.xy / centre.z * OldLens.xy + OldLens.zw;
+    const float2 ndc = centre.xy / centre.z * OldLens.xy + VolumeProjection.zw;
 #else
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
 #endif
@@ -701,6 +646,41 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #endif
 }
 
+#ifdef VOLUME
+float segmentDepth(float stored)
+{
+    const float depth = viewDepth(stored);
+    return isSky(stored) || !(depth > 0) ? 100 : min(depth, 100);
+}
+
+// Subpixel jitter can flip an air cell between a branch and the sky.
+// When the camera is fixed, prefer the same endpoint if it still lies
+// in the bilinear footprint. Always use a depth from the current frame.
+float volumeDepth(uint2 cell, int2 pixel, float stored)
+{
+    const float depth = segmentDepth(stored);
+    if (Grid.w != 2)
+        return depth;
+    const float prior = Previous.Load(int3(cell, 0)).w;
+    const float tolerance = .012 + .007 * prior;
+    if (prior <= 0 || abs(depth - prior) <= tolerance)
+        return depth;
+    const int2 delta = int2(sign(VolumeProjection.xy));
+    const int2 last = int2(Viewport.zw) - 1;
+    const bool horizontal = abs(VolumeProjection.x) >= abs(VolumeProjection.y);
+    const int2 first = horizontal ? int2(delta.x, 0) : int2(0, delta.y);
+    [unroll]
+    for (int i = 0; i < 3; ++i)
+    {
+        const int2 offset = i == 0 ? first : i == 1 ? delta - first : delta;
+        const float other = segmentDepth(storedDepth(clamp(pixel + offset, 0, last), 0));
+        if (abs(other - prior) <= tolerance)
+            return other;
+    }
+    return depth;
+}
+#endif
+
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -708,15 +688,18 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     const float2 pixel = samplePixel(id.xy);
     const float stored = storedDepth(int2(pixel), 0);
-    const float3 ray = worldDirection(viewRay(pixel));
 #ifdef VOLUME
-    const float depth = min(isSky(stored) ? 100 : viewDepth(stored), 100);
+    // Keep the same integration path through the emitting aperture
+    // across subpixel shifts, even when tracing every frame.
+    const float3 ray = worldDirection(viewRay(pixel + VolumeProjection.xy));
+    const float depth = volumeDepth(id.xy, int2(pixel), stored);
     const float3 normal = normalize(ray);
     const float trust = 1;
     const float3 start = cameraPosition();
     const float reach = .02;
     const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 12 : 1;
 #else
+    const float3 ray = worldDirection(viewRay(pixel));
     if (isSky(stored))
     {
         Light[id.xy] = 1;
@@ -746,7 +729,15 @@ void main(uint3 id : SV_DispatchThreadID)
     bool stationary;
     float4 guide;
     float4 old = reproject(position, ray, depth, normal, trust, id.xy, stationary, guide);
-#ifndef VOLUME
+#ifdef VOLUME
+    // A single invalid history tap otherwise spreads on every subpixel
+    // pan. Zero blend weight alone cannot discard a NaN in the old guide.
+    if (!all(isfinite(old)) || !all(isfinite(guide)))
+    {
+        old = guide = 0;
+        stationary = false;
+    }
+#else
     // Direct-only history needs no age. Its output alpha is available for
     // the penumbra pass, while Guide.z keeps the unfiltered blocker range.
     if (!Trace.y && stationary)
@@ -813,22 +804,29 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 #ifdef VOLUME
-    // The broad sky and the narrow sun have different response times.
-    // Preserve diffuse confidence through local changes, but re-evaluate
-    // the solar disk promptly when a caster moves through its path.
+    // The swept bounds of distant casters can cover the whole camera.
+    // Refresh visibility there, but keep a short average on segments
+    // that passed reprojection. A lone visibility sample otherwise
+    // spreads into a bright or dark patch in the spatial filter.
     const float age = min(old.w, horizon - 1);
+    const float movingAge = min(age, 4.);
     const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
     float3 distant;
-    const float3 local = scattering(start, position, id.xy, sequence, distant);
-    const float diskAge = motion || wind ? min(1., age) : age;
+    float3 local = scattering(start, position, id.xy, sequence, distant);
+    // Keep both histories representable in RGBA16F before the separable
+    // sky filter gives each sample a 25 by 25 cell footprint. Preserve the
+    // paired visibility and phase weights when rejecting a sky estimate.
+    if (!all(isfinite(distant)))
+        distant = guide.rgb;
+    if (!all(isfinite(local)))
+        local = old.rgb;
+    const float diskAge = motion || wind ? movingAge : age;
     const float3 history = float3(age, age, diskAge);
     const float3 sky = lerp(distant, guide.rgb, history / (history + 1));
-    // Local beams depend on the whole eye ray. A moving eye keeps the
-    // reprojected average with the short confidence of its travel; a
-    // light change or a caster moving through the air starts it again.
-    const float beamAge = calm && !dirty ? age : 0;
-    Guide[id.xy] = float4(sky, depth);
-    Light[id.xy] = float4(lerp(local, old.rgb, beamAge / (beamAge + 1)), age + 1);
+    // A change to the lamp itself must still reach the air immediately.
+    const float beamAge = dirty ? 0 : (calm ? age : movingAge);
+    Guide[id.xy] = float4(min(sky, 65504.), depth);
+    Light[id.xy] = float4(min(lerp(local, old.rgb, beamAge / (beamAge + 1)), 65504.), age + 1);
 #else
     // The light a live source bounces arrives as promptly as in motion.
     if (switched)

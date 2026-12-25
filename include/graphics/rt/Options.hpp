@@ -104,6 +104,19 @@ namespace graphics::rt
             return Enabled && Indirect && SVGF && FilterGI && (View == Debug::Off || View == Debug::Indirect || View == Debug::Reflections);
         }
 
+        /// @return Whether a masked single-sample pass can filter occlusion and sun visibility together.
+        bool JointFilter() const noexcept
+        {
+            return Lighting() && Shadows && DenoiseAO() && View == Debug::Off && Tracing == Mode::Full && Quality == 3 && !Passes && SparseAO;
+        }
+
+        /// @return Per-cell reservoir records requested before checking device limits.
+        unsigned ReservoirRecords() const noexcept
+        {
+            const bool emitters = Resample && Shadows && Indirect && Tracing != Mode::Cached;
+            return (BounceReservoirs && Indirect ? 2u : 0u) + (emitters ? 1u : 0u);
+        }
+
         /// @return Whether any lighting program contributes to the image.
         bool Lighting() const noexcept
         {

@@ -4,27 +4,27 @@
   "unit": 3,
   "sky": {
     "ambient": [
-      0.053,
-      0.072,
-      0.098
+      0.202,
+      0.275,
+      0.439
     ],
     "colour": [
-      0.54,
-      0.7,
+      0.48,
+      0.69,
       1
     ],
-    "strength": 0.102,
+    "strength": 0.6,
     "moon": true,
     "angles": [
-      145,
-      40
+      132,
+      33
     ]
   },
   "medium": {
     "density": 1,
-    "scattering": 0.0066,
-    "absorption": 0.007,
-    "anisotropy": 0.23
+    "scattering": 0.0065,
+    "absorption": 0.0135,
+    "anisotropy": 0.06
   },
   "bloom": {
     "strength": 0.22,

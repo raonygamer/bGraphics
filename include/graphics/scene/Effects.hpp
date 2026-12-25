@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 
 namespace black
@@ -209,6 +210,7 @@ namespace graphics::scene
         bool beamHook = false;                      ///< Material dispatch and return sites verified.
         bool hideBeams = false;                     ///< Suppress matched streams in the current settings.
         std::uint32_t levelFrame = UINT32_MAX;      ///< Last capture shared by the world and both pass boundaries.
+        std::mutex settingsMutex;                   ///< Protects the initial playback snapshot against a settings change.
         rt::Options requested;                      ///< Settings on the title thread.
         std::optional<Camera> worldCamera;          ///< Projection that produced the world depth buffer.
         std::uint32_t worldFrame = UINT32_MAX;      ///< Title tick that owns the captured projection.

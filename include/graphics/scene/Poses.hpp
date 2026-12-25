@@ -56,11 +56,24 @@ namespace graphics::scene
             std::array<float, 2> UV;       ///< Texture coordinates.
         };
 
+        /// Contiguous part of a sparse indexed stream that contains vertices.
+        struct Run
+        {
+            std::uint32_t First; ///< First referenced vertex.
+            std::uint32_t End;   ///< One past the last referenced vertex.
+        };
+
         static_assert(sizeof(Vertex) == 36 && sizeof(Blade) == 32 && sizeof(Item) == 24);
         bool GroundDetail = false;          ///< Low anchored ground cover that receives light without a separate silhouette.
         Animation Kind = Animation::Skin;   ///< Vertex interpretation.
         std::vector<std::byte> Vertices;    ///< Borrowed range copied once for upload.
         std::vector<std::uint16_t> Indices; ///< Triangle strip.
+        std::vector<Run> Runs;              ///< Empty for a dense stream.
+
+        /// Validates the referenced bone triplets and records the runs for CPU skinning.
+        /// @param vertices Four-weight stream covering this strip's indices.
+        /// @return False if an indexed vertex or its palette access is out of bounds.
+        bool ValidateSkin(std::span<const std::byte> vertices);
     };
 
     /// Matrices consumed by the skinned vertex program.

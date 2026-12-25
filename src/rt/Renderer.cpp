@@ -33,9 +33,10 @@ namespace graphics::rt
             scene::Camera::Vector SampleShift;         ///< Change from this ray to the previous one per metre of view depth, w for a fixed camera.
             std::array<std::uint32_t, 2> IndexOffsets; ///< Triangle list byte offset per streamed unit.
             std::array<float, 2> Jitter;               ///< Projection shift in render pixels for cached surface lighting.
+            scene::Camera::Vector VolumeProjection;    ///< Sample offset in pixels and previous lens centre before jitter.
         };
 
-        static_assert(sizeof(View) == 160);
+        static_assert(sizeof(View) == 176);
         constexpr VkPipelineStageFlags Readers = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; ///< Signal consumers.
         constexpr VkAccessFlags Access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;                               ///< Signal access in general layout.
 
@@ -55,6 +56,21 @@ namespace graphics::rt
     {
         for (std::uint32_t i = 0; i < pass.SlotCount; ++i)
             frames.emplace_back(device, programs);
+    }
+
+    void Renderer::Prepare(Options options)
+    {
+        compiler = std::jthread([this, options](std::stop_token stop)
+        {
+            try
+            {
+                programs.Prepare(options, stop);
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("rt: preparing pipelines, retrying on demand, {}", error.what());
+            }
+        });
     }
 
     Renderer::~Renderer()
@@ -155,6 +171,15 @@ namespace graphics::rt
         timing = options.Timing && timer->IsAvailable();
         if (timing)
             timer->Begin(pass);
+        // On a quick load, finish only the pipeline in progress. No other thread
+        // accesses the cache once the first live pass begins.
+        if (compiler.joinable())
+        {
+            compiler.request_stop();
+            compiler.join();
+            if (timing)
+                timer->MarkCPU("Compiler");
+        }
         if (!world || world->Revision != data.Revision)
         {
             frame.Geometry = std::make_shared<World>(device);
@@ -242,14 +267,14 @@ namespace graphics::rt
         const auto prior = std::exchange(lastCamera, camera);
         const bool jitter = options.JitterCache && info.Sample.Resolve && options.Tracing != Mode::Full;
         const auto shift = jitter ? camera.SampleShift(prior, lens, lastLens) : scene::Camera::Vector{};
-        lastLens = jitter ? lens : scene::Camera::Vector{};
+        const auto previousLens = std::exchange(lastLens, lens);
         const auto& units = frame.Geometry->Units;
-        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift, { units[0] ? units[0]->IndexOffset : 0, units[1] ? units[1]->IndexOffset : 0 }, { jitter ? info.Sample.X : 0.f, jitter ? info.Sample.Y : 0.f } };
+        const View view = { camera.ViewToWorld, camera.Projection, camera.Depth, { 0, 0, float(full.width), float(full.height) }, { static_cast<uint32_t>(options.View), unsigned(cached && !options.Rays), std::bit_cast<unsigned>(options.Radius), static_cast<unsigned>(data.Lights.size()) }, shift, { units[0] ? units[0]->IndexOffset : 0, units[1] ? units[1]->IndexOffset : 0 }, { jitter ? info.Sample.X : 0.f, jitter ? info.Sample.Y : 0.f }, { info.Sample.X, info.Sample.Y, previousLens[2], previousLens[3] } };
         frame.Write(std::as_bytes(std::span(&view, 1)), 0);
         // Ultra traces both at every pixel outside Cached. One filter then
         // serves the two. The diagnostic views and a multisampled depth keep
         // the separate ones.
-        const bool shareFilter = options.Lighting() && options.Shadows && options.DenoiseAO() && options.View == Debug::Off && options.Tracing == Mode::Full && options.Quality == 3 && !options.Passes && options.SparseAO && mask && !pass.DepthSamples.View;
+        const bool shareFilter = options.JointFilter() && mask && !pass.DepthSamples.View;
         if (!shareFilter)
             joint.reset();
         else if (!joint || joint->Size.width != full.width || joint->Size.height != full.height)
@@ -282,7 +307,8 @@ namespace graphics::rt
                 lighting.Shadows = DirectView(options.View);
                 lighting.Indirect = options.View == Debug::Indirect;
             }
-            bounce = Illuminate(pass, info, frame, camera, prior, lighting, data, lights, mask);
+            const bool fixedView = info.Sample.Resolve && lens == previousLens && camera.WorldToView == prior.WorldToView;
+            bounce = Illuminate(pass, info, frame, camera, prior, fixedView, lighting, data, lights, mask);
             if (options.View == Debug::Reflections || inspect)
             {
                 if (options.View == Debug::Scattering)
@@ -433,10 +459,15 @@ namespace graphics::rt
         const auto* moments = &t.Moments[index];
         dispatch(Stage::SunSamples, { .Output = &t.Lit[0], .Mask = mask, .Second = guides });
         finish(Stage::SunSamples);
+        Keep(pass, "sun-samples", t.Lit[0]);
         dispatch(Stage::JointOcclusion, { .Guides = &t.Guides[index ^ 1], .History = &t.Lit[0], .Moments = &t.History, .Output = &t.Samples, .Mask = mask, .Second = guides });
         finish(Stage::JointOcclusion);
+        Keep(pass, "occlusion-guide", *guides);
+        Keep(pass, "joint-samples", t.Samples);
         dispatch(Stage::JointTemporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Samples, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = &t.Ages });
         finish(Stage::JointTemporal);
+        Keep(pass, "joint-accumulated", t.Work[0]);
+        Keep(pass, "joint-ages", t.Ages);
         dispatch(Stage::JointVariance, { .Guides = guides, .Signal = &t.Work[0], .History = &t.Ages, .Moments = moments, .Output = &t.Work[1] });
         finish(Stage::JointVariance);
         dispatch(Stage::JointWavelet, { .Guides = guides, .Signal = &t.Work[1], .Moments = &t.Ages, .Output = &t.Open[0], .Second = &t.History, .Third = &t.Lit[0] });
@@ -454,6 +485,8 @@ namespace graphics::rt
             finish(Stage::Wavelet, Readers);
         }
         t.Occlusion = &t.Open[(steps - 1) % 2];
+        Keep(pass, "occlusion-filtered", *t.Occlusion);
+        Keep(pass, "sun-filtered", t.Lit[(Submission::SunSteps - 1) % 2]);
         t.Index ^= 1;
         t.Last = info.Frame;
         t.Revision = data.Revision;

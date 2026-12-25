@@ -12,6 +12,10 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `scene-original` | World before ray tracing |
 | `occlusion-guide`, `surface-guide`, `air-guide` | Depth and normal guides of each pass |
 | `occlusion-raw` | AO as traced this frame, before accumulation |
+| `sun-samples`, `sun-filtered` | Disk visibility and motion class before filtering, then visibility and variance |
+| `joint-samples` | AO and disk samples in the combined filter, including reuse and motion codes |
+| `joint-accumulated` | Temporal AO and variance, then temporal disk visibility and variance |
+| `joint-ages` | Disk frames, disk visibility, AO frames and the negative of the remaining motion response |
 | `surface-raw`, `air-raw` | Signal after tracing and accumulation, before spatial filtering |
 | `occlusion-moments` | First and second moment of the AO signal, frames accumulated and reuse state |
 | `occlusion-accumulated` | AO and its variance after accumulation, as the wavelet passes receive it |
@@ -25,6 +29,13 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 Only the passes that ran write a file. Packed formats such as `A2B10G10R10_UNORM_PACK32` have one unsigned channel per texel, and `B8G8R8A8_UNORM` keeps its blue-first order.
 
 The copies are recorded at the point where each pass finishes. A worker writes them after the frame returns from the device. The captured frame is slower, so leave it out of timings.
+
+## Checking shadow and scattering noise
+
+Use the cameras in `tools/regression/scenes.json` with Ultra, Full tracing and FSR Quality. Let the view settle and capture several frames at the same pose before panning. Leave the debug view off to exercise the combined filter.
+
+* In `naszran-turn` check the right wall and the cobbles. In `treneska-searchlights` check the lower left of the road. Use pixels with stable depth in `occlusion-guide.w` that have both hits and misses in `sun-samples.x`. Compare temporal variation in `joint-accumulated.z` and `sun-filtered.x`. Track mean visibility and edge contrast as well. A moving actor should shorten the history only along its shadow.
+* In `tivliz-fluorescents` check the wall under the nearest strip. Repeating dark cells in `air-raw.rgb` indicate misses in the local lighting integral. The sky and sun estimates are in `air-guide.xyz`. Inspect `air-filtered` before the full-resolution resolve to separate the two from upscaler noise.
 
 ## Timing a mission
 

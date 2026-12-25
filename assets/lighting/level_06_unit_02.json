@@ -15,7 +15,10 @@
     ],
     "strength": 0.106288,
     "moon": true,
-    "angles": null
+    "angles": [
+      120,
+      35
+    ]
   },
   "medium": {
     "density": 1,

@@ -1,7 +1,9 @@
 #include <graphics/scene/Poses.hpp>
 #include <runner/nv2a/Kelvin.hpp>
+#include <runner/shader/nv2a/ShaderInterface.hpp>
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstring>
 
@@ -74,6 +76,41 @@ namespace graphics::scene
         }
     }
 
+    bool Skin::ValidateSkin(std::span<const std::byte> vertices)
+    {
+        // A combined arm and weapon stream can store the strip itself in
+        // unused slots. Only indices determine which slots contain bones.
+        Runs.clear();
+        const auto count = vertices.size() / sizeof(Vertex);
+        std::bitset<UINT16_MAX + 1> used;
+        if (Indices.empty() || count > used.size() || vertices.size() % sizeof(Vertex))
+            return false;
+        for (auto index : Indices)
+        {
+            if (index >= count)
+                return false;
+            used.set(index);
+        }
+        const bool sparse = used.count() != count;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            if (sparse)
+            {
+                if (!used[i])
+                    continue;
+                if (Runs.empty() || Runs.back().End != i)
+                    Runs.push_back({ i, i });
+                Runs.back().End = i + 1;
+            }
+            Vertex vertex;
+            std::memcpy(&vertex, vertices.data() + i * sizeof(Vertex), sizeof(Vertex));
+            for (auto row : vertex.Rows)
+                if (row < 0 || row % 3 || std::size_t(row) + 3 > std::tuple_size_v<decltype(Pose::Palette)>)
+                    return false;
+        }
+        return true;
+    }
+
     std::shared_ptr<const Skin> Poses::Find(const runner::render::DrawCall& draw)
     {
         const auto vertices = draw.Vertices[0];
@@ -99,13 +136,13 @@ namespace graphics::scene
         mesh->Kind = kind;
         mesh->Indices.resize(draw.Count);
         std::memcpy(mesh->Indices.data(), draw.Indices.data(), draw.Indices.size());
-        if (std::ranges::max(mesh->Indices) >= count)
+        if (kind == Animation::Skin ? !mesh->ValidateSkin(vertices) : std::ranges::max(mesh->Indices) >= count)
             return {};
         bool anchored = grass;
         float height = 0, radius = 0;
-        for (std::size_t i = 0; i < count; ++i)
+        if (grass)
         {
-            if (grass)
+            for (std::size_t i = 0; i < count; ++i)
             {
                 Skin::Blade blade = {};
                 std::memcpy(&blade, vertices.data() + i * stride, offsetof(Skin::Blade, Padding));
@@ -115,14 +152,6 @@ namespace graphics::scene
                 radius = std::max(radius, std::max(std::abs(p[0]), std::abs(p[2])));
                 if (blade.Clump[0] < 0 || blade.Clump[0] >= 132)
                     return {};
-            }
-            else if (kind == Animation::Skin)
-            {
-                Skin::Vertex vertex = {};
-                std::memcpy(&vertex, vertices.data() + i * stride, sizeof(vertex));
-                for (auto row : vertex.Rows)
-                    if (row < 0 || row > 126 || row % 3)
-                        return {};
             }
         }
         mesh->GroundDetail = anchored && height * 4 < radius;
@@ -145,11 +174,21 @@ namespace graphics::scene
             if (!mesh)
                 return false;
             constexpr std::size_t ClipStart = 10, PaletteStart = 60;
+            // A scene modifier may have fitted the hand to the weapon in the
+            // submitted palette. Reproject the bones that wrote this depth.
+            using runner::shader::nv2a::VertexConstants;
             const auto& constants = registers.GetConstants();
+            auto rows = std::as_bytes(std::span(constants));
+            if (draw.VertexUniforms.Bytes.size() == sizeof(VertexConstants))
+                rows = draw.VertexUniforms.Bytes.subspan<offsetof(VertexConstants, Constants), sizeof(constants)>();
+            const auto clip = rows.subspan<ClipStart * sizeof(Camera::Vector), sizeof(Pose::Clip)>();
+            const auto palette = rows.subspan<PaletteStart * sizeof(Camera::Vector), sizeof(Pose::Palette)>();
             std::scoped_lock lock(mutex);
             auto& batch = Current(frame);
             for (const auto& other : batch.Draws)
-                if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh && std::ranges::equal(other.Transform.Clip, std::span(constants).subspan(ClipStart, other.Transform.Clip.size())) && (mesh->Kind == Animation::Rigid || std::ranges::equal(other.Transform.Palette, std::span(constants).subspan(PaletteStart, other.Transform.Palette.size()))))
+                if (other.Foreground == foreground && other.Mask == mask && other.Geometry == mesh &&
+                    std::memcmp(other.Transform.Clip.data(), clip.data(), clip.size()) == 0 &&
+                    (mesh->Kind == Animation::Rigid || std::memcmp(other.Transform.Palette.data(), palette.data(), palette.size()) == 0))
                     return true;
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
@@ -175,9 +214,9 @@ namespace graphics::scene
                 if (modulated && std::isfinite(constants[2][0]) && constants[2][1] > 0 && std::isfinite(constants[2][1]))
                     instance.Fade = { constants[2][0], constants[2][1] };
             }
-            std::copy_n(constants.begin() + ClipStart, pose.Clip.size(), pose.Clip.begin());
+            std::memcpy(pose.Clip.data(), clip.data(), clip.size());
             if (instance.Geometry->Kind != Animation::Rigid)
-                std::copy_n(constants.begin() + PaletteStart, pose.Palette.size(), pose.Palette.begin());
+                std::memcpy(pose.Palette.data(), palette.data(), palette.size());
             return true;
         }
         catch (const std::bad_alloc&)

@@ -67,6 +67,11 @@ namespace graphics::raster
             bool Mapped = false; ///< Normal and roughness written to the pass material target.
         };
 
+        /// @param key Original combiner and texture stages.
+        /// @param draw Skinned draw after scene preparation.
+        /// @return Whether a replacement mesh supplied a tangent map in the unused third stage.
+        static bool HasModelMap(const runner::shader::nv2a::FragmentShaderKey& key, const runner::render::DrawCall& draw) noexcept;
+
         /// @param key Effective game fragment program.
         /// @param draw Depth-writing draw after material classification.
         /// @param sphere The model uses a spherical environment map.

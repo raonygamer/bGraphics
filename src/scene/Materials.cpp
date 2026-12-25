@@ -199,11 +199,12 @@ namespace graphics::scene
         const auto stride = call.Pipeline.Bindings[0].Stride;
         const bool cutout = fragment.AlphaTest && (stride == sizeof(Skin::Blade) || stride == sizeof(Canopy::Vertex));
         // Reflection rays, and the visibility rays of first-person receivers,
-        // intersect the first-person model. Its hits take their base colour
-        // as other characters' do.
+        // intersect the first-person model. A replacement layout no longer
+        // addresses the title's diffuse mip. Keep its geometry for visibility
+        // and use the untextured hit colour in that case.
         const bool viewmodel = foreground && viewmodelRequested.load(std::memory_order_relaxed);
         const bool held = motion || viewmodel;
-        const bool paint = actors && (!foreground || viewmodel) && !cutout && colourRequested.load(std::memory_order_relaxed) &&
+        const bool paint = actors && (!foreground || viewmodel) && !cutout && colourRequested.load(std::memory_order_relaxed) && !raster::Surfaces::HasModelMap(fragment, call) &&
                            (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
         const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, held, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
         if (!actors && !motion && !materials)

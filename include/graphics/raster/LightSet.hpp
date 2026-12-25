@@ -30,6 +30,10 @@ namespace graphics::raster
         /// @param tint Normalized RGB and strength.
         /// @param track Identity of the particle track that follows the light.
         void Add(const Vector& point, const Vector& tint, std::uint32_t track);
+        /// @param origin World-space tip of the player's weapon.
+        /// @param size Current billboard half extent in weapon units.
+        /// @param alpha Native stage opacity, from 0 to 255.
+        void AddMuzzle(Vector origin, float size, unsigned alpha);
         /// Start one recording pass, keeping the tails of recently observed blasts.
         /// @param level Active mission, independent of streamed units.
         /// @param time Simulation time in seconds.
@@ -52,7 +56,8 @@ namespace graphics::raster
             Device = 1, ///< The title's enabled light record, at its position.
             Particle,   ///< A tracked cluster of additive sprites.
             Blast,      ///< A fireball's effect.
-            Fire        ///< A flame's effect.
+            Fire,       ///< A flame's effect.
+            Muzzle      ///< The first-person billboard.
         };
 
         /// Copy of a fireball independent of its sprite allocation.

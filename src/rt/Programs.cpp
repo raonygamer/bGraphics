@@ -77,17 +77,91 @@ namespace graphics::rt
         return handle;
     }
 
+    Stage Programs::Surface(bool direct, bool probes, bool reservoirs, unsigned records) noexcept
+    {
+        if (!reservoirs)
+        {
+            if (probes)
+                return direct ? Stage::MixedProbes : Stage::Probes;
+            return direct ? Stage::Mixed : Stage::Irradiance;
+        }
+        if (records == 3)
+            return direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance;
+        if (records == 2)
+            return direct ? Stage::BounceMixed : Stage::BounceIrradiance;
+        if (records == 1)
+            return direct ? Stage::EmitterMixed : Stage::EmitterIrradiance;
+        return probes ? Stage::ResampledProbes : Stage::Resampled;
+    }
+
+    void Programs::Prepare(const Options& options, std::stop_token stop)
+    {
+        // No colour format or borrowed attachments are needed for compute. The actual
+        // draw still selects the variant if stencil, MSAA or allocation results differ.
+        const auto prepare = [&](Stage stage, bool masked = false, bool share = false)
+        {
+            if (!stop.stop_requested())
+                Compute(stage, false, masked, share);
+        };
+        const bool cached = options.Tracing == Mode::Cached;
+        const bool diffuse = options.DenoiseGI();
+        if (options.Shadows || options.Indirect)
+        {
+            const auto records = SupportsReservoirs ? options.ReservoirRecords() : 0;
+            const bool probes = SupportsProbes && diffuse && cached && !records;
+            const bool sampled = cached && SupportsReservoirs && options.Resample && options.Shadows && (!options.Indirect || probes);
+            prepare(Surface(options.Shadows && diffuse, probes, records || sampled, records), true, options.ShareRays);
+        }
+        if (options.Reflects() && options.ReflectionRoughness > 0)
+            prepare(cached && options.ReflectionDistance <= 120.f ? Stage::RoughCached : Stage::RoughRays);
+        // The weapon can enter its own pass several seconds into the mission.
+        if (options.Shadows || options.Indirect)
+            prepare(Stage::ForegroundCells);
+        if (options.Reflects() && options.ReflectionRoughness > 0)
+            prepare(Stage::ForegroundRays);
+        if (options.Volume)
+        {
+            prepare(Stage::Scattering);
+            prepare(Stage::FilterAir);
+        }
+        if (diffuse)
+        {
+            prepare(Stage::Denoise, false, options.ShareRays);
+            prepare(Stage::DenoiseWide, false, options.ShareRays);
+        }
+        if (options.Shadows && options.Quality == 3 && !cached)
+        {
+            const bool joint = options.JointFilter();
+            prepare(Stage::SunSamples, true, !joint && options.ShareRays);
+            if (joint)
+            {
+                prepare(Stage::JointOcclusion);
+                prepare(Stage::JointTemporal);
+                prepare(Stage::JointVariance);
+                prepare(Stage::JointWavelet);
+                prepare(Stage::Wavelet, false, true);
+                prepare(Stage::Wavelet);
+            }
+        }
+    }
+
     VkPipeline Programs::Get(Stage stage, const gpu::Pass& pass, bool variant, bool share)
     {
         const bool graphics = stage == Stage::Heatmap || stage == Stage::Composite || stage == Stage::Masked || stage == Stage::DebugView || stage >= Stage::Relight;
         const bool multi = pass.DepthSamples.View != VK_NULL_HANDLE;
-        const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
-        auto& pipeline = pipelines[{ stage, graphics ? pass.ColourFormat : VK_FORMAT_UNDEFINED, graphics ? pass.Samples : sampleType, variant, share }];
-        if (pipeline)
-            return pipeline;
-        if (graphics)
+        if (!graphics)
+            return Compute(stage, multi, variant, share);
+        auto& pipeline = pipelines[{ stage, pass.ColourFormat, pass.Samples, variant, share }];
+        if (!pipeline)
             pipeline = Composite(stage, pass, variant);
-        else
+        return pipeline;
+    }
+
+    VkPipeline Programs::Compute(Stage stage, bool multi, bool variant, bool share)
+    {
+        const auto sampleType = multi ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
+        auto& pipeline = pipelines[{ stage, VK_FORMAT_UNDEFINED, sampleType, variant, share }];
+        if (!pipeline)
         {
             constexpr VkSpecializationMapEntry entry = { 0, 0, sizeof(VkBool32) };
             const VkBool32 shared = share;

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <graphics/gpu/Resources.hpp>
+#include <graphics/rt/Options.hpp>
+
+#include <stop_token>
 
 #include <array>
 #include <filesystem>
@@ -88,6 +91,18 @@ namespace graphics::rt
         /// Device ownership is fixed.
         Programs& operator=(const Programs&) = delete;
 
+        /// @param direct Whether to separate direct from indirect light.
+        /// @param probes Whether probe storage is available.
+        /// @param reservoirs Whether sampling storage is available.
+        /// @param records Records allocated per receiver.
+        /// @return Surface compute stage for this receiver layout.
+        static Stage Surface(bool direct, bool probes, bool reservoirs, unsigned records) noexcept;
+
+        /// Prepares likely single-sample compute pipelines before the first world draw.
+        /// @param options Snapshot of the initial lighting settings.
+        /// @param stop Stop between creations once playback takes ownership of the cache.
+        void Prepare(const Options& options, std::stop_token stop);
+
         /// @param stage Program to run.
         /// @param pass Target format and sample count.
         /// @param variant Show a single signal or select the alternate compute program.
@@ -100,6 +115,13 @@ namespace graphics::rt
         VkPipelineLayout Layout = VK_NULL_HANDLE;        ///< One set per invocation.
 
     private:
+        /// @param stage Compute stage.
+        /// @param multi Whether to read individual depth samples.
+        /// @param variant Masked or diagnostic shader.
+        /// @param share Specialize for shared visibility.
+        /// @return The cached compute pipeline.
+        VkPipeline Compute(Stage stage, bool multi, bool variant, bool share);
+
         /// @param stage Source program.
         /// @param multi Whether to read individual depth samples.
         /// @param variant Select the surface stencil or diagnostic compute variant.

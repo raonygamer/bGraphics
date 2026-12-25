@@ -4,6 +4,8 @@
 #include <foundry/Mod.hpp>
 #include <foundry/black/Display.hpp>
 #include <foundry/black/Game.hpp>
+#include <foundry/black/Muzzle.hpp>
+#include <foundry/black/ResourceKey.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 #include <graphics/black/ParticleSystem.hpp>
@@ -119,6 +121,29 @@ namespace graphics::scene
         {
             if (effect.Definition)
                 lights.AddEffect(effect.Position, { effect.Definition.Get(), 12 }, effect.Start, time, foundry::GPointer<const black::ParticleEffect>::Of(&effect).GetAddress());
+        }
+
+        /// @param player Local owner of the animated weapon frame.
+        /// @param flash Active billboard, which can use a different profile from the held weapon.
+        /// @param lights Scene emitters for this simulation step.
+        void CaptureMuzzle(const black::Character& player, const black::MuzzleFlash& flash, raster::LightSet& lights)
+        {
+            if (flash.Stage >= 3 || !flash.Definition || !flash.Definition->Flash)
+                return;
+            const auto rig = player.Rig;
+            const auto weapon = player.Carried.Weapon;
+            if (!weapon || !rig || !rig->Bones || rig->Bones->Muzzle < 0 || !rig->Muzzle)
+                return;
+            const auto& profile = *flash.Definition->Flash;
+            const auto& muzzle = rig->Muzzle->World;
+            auto origin = muzzle.Position;
+            if (weapon->Suppressed)
+                for (unsigned i = 0; i < 3; ++i)
+                    origin[i] += profile.SuppressorOffset * muzzle.Forward[i];
+            // The SPAS uses particles alone. Its billboard alphas are all zero.
+            constexpr std::array<unsigned, 3> Shotgun = { 190, 130, 48 };
+            const bool particle = !profile.Textures.front() && flash.Definition->Name == *black::ResourceKey::Encode("BG1_SHG");
+            lights.AddMuzzle(origin, profile.Size[flash.Stage], particle ? Shotgun[flash.Stage] : profile.Alpha[flash.Stage]);
         }
 
         /// Collect world emitters before the title clips or rotates their individual sprites.
@@ -237,7 +262,10 @@ namespace graphics::scene
                         enabled.BeginEffects(world->Level, world->Timer.Time);
                         collecting = true;
                         if (particles && *particles)
+                        {
                             CaptureEffects(**particles, enabled, world->Timer.Time);
+                            CaptureMuzzle(world->Local, (*particles)->Flash, enabled);
+                        }
                         enabled.EndEffects();
                     }
                     const bool geometry = (requested.Active() && Available()) || (shading.NeedsLevel() && CanShade());
@@ -327,7 +355,10 @@ namespace graphics::scene
         hideBeams = beamHook && (!beams || (options.Active() && options.View != rt::Debug::Off && Available()));
         if (!hideBeams && !options.Active() && (requested.Active() || wasHidden) && !shading.NeedsLevel())
             level.Clear();
-        requested = options;
+        {
+            std::lock_guard lock(settingsMutex);
+            requested = options;
+        }
         UpdateCapture();
         tracing.store(requested.Active() && Available(), std::memory_order_relaxed);
     }
@@ -361,7 +392,7 @@ namespace graphics::scene
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
-                observing = host.GPU->AttachScene(*this);
+                observing = host.GPU->AttachScene(*this, runner::nv2a::GPU::SceneStage::Capture);
         }
         else if (observing)
         {
@@ -522,6 +553,26 @@ namespace graphics::scene
             }
 #endif
             generation->Discover(*recording, fallback);
+            // Reuse device discovery during the front end. Only the first actual
+            // world pass borrows depth, chooses attachments and submits commands.
+            if (renderer || !tracing.load(std::memory_order_relaxed))
+                return;
+            rt::Options options;
+            {
+                std::lock_guard lock(settingsMutex);
+                options = requested;
+            }
+            if (!options.Lighting() || options.View != rt::Debug::Off)
+                return;
+            try
+            {
+                renderer = std::make_unique<rt::Renderer>(*recording, directory / "rt");
+                renderer->Prepare(options);
+            }
+            catch (const std::exception& error)
+            {
+                foundry::Logger::Warn("rt: deferred pipeline setup, {}", error.what());
+            }
         }
     }
 

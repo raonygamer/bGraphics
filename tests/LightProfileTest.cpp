@@ -28,34 +28,28 @@ int main()
     unsigned total = 0;
     constexpr int Counts[] = { 1, 5, 0, 5, 7, 7, 7, 3, 7 };
     for (unsigned level = 0; level < std::size(Counts); ++level)
+    {
+        if (!Counts[level])
+            continue;
+        const auto first = LightProfile::Read(LIGHTING_DIRECTORY, { level, 1 });
+        if (!first.Sky.Angles)
+            return 9;
         for (int unit = 1; unit <= Counts[level]; ++unit)
         {
             const auto profile = LightProfile::Read(LIGHTING_DIRECTORY, { level, unit });
             if (profile.Sky.Strength <= 0 || profile.Air.Density <= 0 || !profile.Infer)
                 return 1;
+            // Streaming a new unit must not switch the sky, haze or lens.
+            if (profile.Sky != first.Sky || profile.Air != first.Air || profile.Bloom != first.Bloom)
+                return 9;
+            if (profile.Sky.Moon != profile.Sky.Colour.has_value())
+                return 15;
             ++total;
         }
+    }
     if (total != 42)
         return 2;
-    // One sun lights every unit of a mission. Treneska (1) and Vratska (6)
-    // keep per-unit directions that follow their sky billboards.
-    for (unsigned level = 0; level < std::size(Counts); ++level)
-    {
-        if (level == 1 || level == 6 || !Counts[level])
-            continue;
-        const auto first = LightProfile::Read(LIGHTING_DIRECTORY, { level, 1 }).Sky;
-        for (int unit = 2; unit <= Counts[level]; ++unit)
-            if (LightProfile::Read(LIGHTING_DIRECTORY, { level, unit }).Sky.Angles != first.Angles)
-                return 9;
-    }
     // Sunlight reddens towards the horizon. Moonlight keeps its own tint.
-    for (unsigned level = 0; level < std::size(Counts); ++level)
-        for (int unit = 1; unit <= Counts[level]; ++unit)
-        {
-            const auto sky = LightProfile::Read(LIGHTING_DIRECTORY, { level, unit }).Sky;
-            if (sky.Moon != sky.Colour.has_value())
-                return 15;
-        }
     const auto high = graphics::scene::SkyLight::Sunlight(1), low = graphics::scene::SkyLight::Sunlight(.515f), horizon = graphics::scene::SkyLight::Sunlight(-1);
     if (std::abs(low[1] - .871f) > .002f || std::abs(low[2] - .617f) > .002f || high[0] != 1 || !(high[2] > low[2] && low[2] > horizon[2]) || !(horizon[1] > horizon[2]) || horizon[2] < 0)
         return 16;

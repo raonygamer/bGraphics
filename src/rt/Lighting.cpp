@@ -188,14 +188,15 @@ namespace graphics::rt
             std::array<VkImageMemoryBarrier, 2> barriers = {};
             for (unsigned i = 0; i < Held.size(); ++i)
             {
-                Held[i].Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
+                // The final light row holds the six diffuse lobes shared by the late model.
+                Held[i].Create(device, { std::max(Grid[0], 6u), Grid[1] + (i == 0 ? 1u : 0u) }, VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[i] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = Held[i].Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
         }
     };
 
-    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
+    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
         const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
@@ -279,7 +280,9 @@ namespace graphics::rt
             if (history && t.Filter == filter && t.Last != UINT64_MAX && t.Last + 1 == info.Frame && t.Revision == data.LightRevision && t.Mode == mode && t.Samples == pass.Samples && prior.Depth == camera.Depth && sun.SameSource(t.Sky))
             {
                 previous = &t;
-                grid[3] = 1;
+                // Only a stationary volume can follow the same endpoint
+                // among adjacent depth samples as the projection jitters.
+                grid[3] = filterAir && fixedView ? 2u : 1u;
             }
             t.Filter = filter;
             t.Mode = mode;
@@ -292,9 +295,7 @@ namespace graphics::rt
         // filtered diffuse history. Bounce paths take two records per receiver
         // and an emitter one. Outside Cached, light resampling covers every
         // local emitter; Cached keeps its hybrid for dim fixtures.
-        const bool bounces = options.BounceReservoirs && options.Indirect;
-        const bool emitters = options.Resample && options.Shadows && options.Indirect && options.Tracing != Mode::Cached;
-        const unsigned wanted = (bounces ? 2u : 0u) + (emitters ? 1u : 0u);
+        const unsigned wanted = options.ReservoirRecords();
         const unsigned records = programs.SupportsReservoirs && cells * 2 * wanted * sizeof(UInt4) <= device.Properties.limits.maxStorageBufferRange ? wanted : 0u;
         const bool probes = programs.SupportsProbes && diffuse && options.Tracing == Mode::Cached && !records;
         const bool resample = options.Resample && options.Shadows && programs.SupportsReservoirs && options.Tracing == Mode::Cached && !records &&
@@ -552,16 +553,7 @@ namespace graphics::rt
         };
         if (surface)
         {
-            const auto single = table ? Stage::Probes : Stage::Irradiance;
-            const auto mixed = table ? Stage::MixedProbes : Stage::Mixed;
-            const auto regular = surface->Direct.Handle ? mixed : single;
-            const auto sampled = table ? Stage::ResampledProbes : Stage::Resampled;
-            const bool direct = surface->Direct.Handle;
-            const auto reused = surface->Records == 3   ? (direct ? Stage::ReservoirMixed : Stage::ReservoirIrradiance)
-                                : surface->Records == 2 ? (direct ? Stage::BounceMixed : Stage::BounceIrradiance)
-                                                        : (direct ? Stage::EmitterMixed : Stage::EmitterIrradiance);
-            integrate(*surface, !surface->Reservoirs.Handle ? regular : surface->Records ? reused
-                                                                                         : sampled);
+            integrate(*surface, Programs::Surface(surface->Direct.Handle, table, surface->Reservoirs.Handle, surface->Records));
         }
         if (specular && (frame.Reflections || frame.Radiance))
         {
@@ -611,8 +603,8 @@ namespace graphics::rt
         constexpr auto Fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         if (relight)
         {
-            // The cells share the world's lattice. Its field exists whenever
-            // the constants enable direct light, the only reader of the cells.
+            // The cells share the world's lattice. Its field exists for both
+            // direct lighting and indirect-only scenes.
             Inputs cells = { .Mask = mask };
             if (auto* field = frame.Surface.get())
             {
@@ -622,7 +614,8 @@ namespace graphics::rt
                 const auto set = frame.Bind(pass, Stage::ForegroundCells, { .Output = &field->Held[0], .Mask = mask, .Second = &field->Held[1] });
                 vkCmdBindPipeline(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Get(Stage::ForegroundCells, pass));
                 vkCmdBindDescriptorSets(pass.Commands, VK_PIPELINE_BIND_POINT_COMPUTE, programs.Layout, 0, 1, &set, 0, nullptr);
-                vkCmdDispatch(pass.Commands, (field->Grid[0] + 7) / 8, (field->Grid[1] + 7) / 8, 1);
+                // An additional row of groups integrates the ambient cube independently of the direct cells.
+                vkCmdDispatch(pass.Commands, std::max((field->Grid[0] + 7) / 8, 6u), (field->Grid[1] + 7) / 8 + 1, 1);
                 Order(pass.Commands, Compute, Fragment);
                 Mark(pass.Commands, Name(Stage::ForegroundCells));
                 cells.Guides = &field->Held[1];

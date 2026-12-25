@@ -173,8 +173,7 @@ int main()
     moved.Depth[1] *= 2;
     if (sample.SampleShift(moved, Lens, Lens) != Camera::Vector{})
         return 30;
-    // A preloaded moon cannot steer a fitted source. Switch with the
-    // gameplay unit, even if the resident mesh revision has not changed.
+    // A preloaded moon cannot steer the mission's fitted source.
     geometry.LevelID = 1;
     geometry.Unit = 1;
     geometry.Sky = graphics::scene::LightProfile::Read(LIGHTING_DIRECTORY, { geometry.LevelID, geometry.Unit }).Sky;
@@ -184,6 +183,10 @@ int main()
         return 31;
     geometry.Unit = 2;
     geometry.Sky = graphics::scene::LightProfile::Read(LIGHTING_DIRECTORY, { geometry.LevelID, geometry.Unit }).Sky;
+    if (!first.SameSource(Lighting::Resolve(*camera, &geometry)))
+        return 32;
+    // A unit override still takes effect without a resident mesh change.
+    (*geometry.Sky->Angles)[0] += 10;
     if (first.SameSource(Lighting::Resolve(*camera, &geometry)))
         return 32;
     geometry.LevelID = 8;
