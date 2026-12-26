@@ -9,6 +9,7 @@
   "description": "@MOD_DESCRIPTION@",
   "executables": @MOD_EXECUTABLES@,
   "dependencies": [{ "id": "bfoundry", "version": "^1.2.1" }],
+  "declared_dependencies": ["nlohmann/json", "FidelityFX SDK", "SMAA", "ncnn", "Real-ESRGAN"],
   "default_enabled": true,
   "reloadable": false
 }
