@@ -3,12 +3,12 @@
 #include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
+#include <foundry/host/nv2a/GPU.hpp>
+#include <foundry/host/render/Renderer.hpp>
 #include <foundry/ui/options/OptionCatalog.hpp>
 #include <foundry/ui/options/SharedPages.hpp>
 #include <graphics/Setting.hpp>
 #include <graphics/Settings.hpp>
-#include <runner/nv2a/GPU.hpp>
-#include <runner/render/Renderer.hpp>
 
 namespace graphics
 {
@@ -186,14 +186,14 @@ namespace graphics
     }
 
     Settings::Settings(const foundry::ModContext& context, TextureSource& source, bool supportsBlur) :
-        gpu(*context.Runner.GPU),
-        samples(SampleCounts(context.Runner.Renderer->GetCapabilities().SampleCounts)),
+        gpu(*context.Host.GPU),
+        samples(SampleCounts(context.Host.Renderer->GetCapabilities().SampleCounts)),
         filter(context),
         visibility(context),
         effects(context, source.GetMaterials()),
         textures(source),
-        supportsBC7(context.Runner.Renderer->GetCapabilities().BlockCompression),
-        maxFilter(context.Runner.Renderer->GetCapabilities().MaxAnisotropy),
+        supportsBC7(context.Host.Renderer->GetCapabilities().BlockCompression),
+        maxFilter(context.Host.Renderer->GetCapabilities().MaxAnisotropy),
         hasBlur(supportsBlur),
         messages(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
         presets({
@@ -220,7 +220,7 @@ namespace graphics
         SelectPreset(name);
     },
                 },
-                context.Runner.Window),
+                context.Host.Window),
         page(context, Definitions(messages.get(), samples, maxFilter, supportsBC7), [this](std::size_t index)
     {
         if (selecting)
@@ -412,9 +412,9 @@ namespace graphics
         return !page.IsEnabled(Shaders) || page.IsEnabled(Blur);
     }
 
-    void Settings::Filter(runner::render::SamplerDescription& sampler, std::uint32_t levels) noexcept
+    void Settings::Filter(foundry::host::render::SamplerDescription& sampler, std::uint32_t levels) noexcept
     {
-        if (levels > 1 && sampler.Minify == runner::render::Filter::Linear && sampler.Mipmap != runner::render::MipmapMode::None)
+        if (levels > 1 && sampler.Minify == foundry::host::render::Filter::Linear && sampler.Mipmap != foundry::host::render::MipmapMode::None)
             sampler.Anisotropy = Filtering.load(std::memory_order_relaxed);
     }
 

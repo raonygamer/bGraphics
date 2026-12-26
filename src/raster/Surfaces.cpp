@@ -1,21 +1,21 @@
 #include <algorithm>
 #include <cstring>
 #include <foundry/Logger.hpp>
+#include <foundry/host/nv2a/GPUThread.hpp>
 #include <graphics/gpu/Programs.hpp>
 #include <graphics/raster/Lighting.hpp>
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/scene/Poses.hpp>
-#include <runner/nv2a/GPUThread.hpp>
 #include <span>
 
 namespace graphics::raster
 {
-    using namespace runner::render;
+    using namespace foundry::host::render;
 
     namespace
     {
-        using Key = runner::shader::nv2a::FragmentShaderKey; ///< Effective register combiner.
-        using runner::shader::nv2a::TextureKind;
+        using Key = foundry::host::shader::nv2a::FragmentShaderKey; ///< Effective register combiner.
+        using foundry::host::shader::nv2a::TextureKind;
 
         /// @param key Bound fragment program.
         /// @param stride Vertex stream stride.
@@ -44,7 +44,7 @@ namespace graphics::raster
         }
     }
 
-    Surfaces::Surfaces(runner::render::Renderer& recorder, const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets) :
+    Surfaces::Surfaces(foundry::host::render::Renderer& recorder, const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets) :
         machine(source),
         cache(textures),
         directory(path),
@@ -95,7 +95,7 @@ namespace graphics::raster
         return false;
     }
 
-    TextureHandle Surfaces::Upload(std::uint64_t hash, const runner::nv2a::TextureImage& image)
+    TextureHandle Surfaces::Upload(std::uint64_t hash, const foundry::host::nv2a::TextureImage& image)
     {
         if (const auto found = maps.find(hash); found != maps.end())
             return found->second;
@@ -114,7 +114,7 @@ namespace graphics::raster
         return handle;
     }
 
-    void Surfaces::Configure(const Options& options, runner::nv2a::GPUThread* worker)
+    void Surfaces::Configure(const Options& options, foundry::host::nv2a::GPUThread* worker)
     {
         const bool reflective = options.Enhanced && options.Reflections > 0;
         const bool models = options.Relight || options.TraceReflections;
@@ -200,9 +200,9 @@ namespace graphics::raster
 
     Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout, std::uint64_t base) noexcept
     {
-        if (runner::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
+        if (foundry::host::shader::nv2a::UsesMaterials(key) || key.Textures[0] != TextureKind::Normalized2D)
             return {};
-        using Constants = runner::shader::nv2a::FragmentConstants;
+        using Constants = foundry::host::shader::nv2a::FragmentConstants;
         if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
             return {};
         const auto* bytes = draw.FragmentUniforms.Bytes.data();
@@ -312,9 +312,9 @@ namespace graphics::raster
             emitters->Resolve(lights);
     }
 
-    Surfaces::Traced Surfaces::Apply(const runner::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept
+    Surfaces::Traced Surfaces::Apply(const foundry::host::nv2a::Kelvin& registers, const Key& key, DrawCall& draw, const scene::Geometry* level, scene::Poses& poses) noexcept
     {
-        using namespace runner::nv2a::kelvin;
+        using namespace foundry::host::nv2a::kelvin;
         const auto& p = draw.Pipeline;
         if (frame != renderer.GetFrameIndex() || !p.Blend.Enable || key.StageProgram != 1 || key.CombinerControl != 0x11101 || key.Materials[0] || key.AlphaKill || p.BindingCount != 1)
             return Traced::None;
@@ -360,7 +360,7 @@ namespace graphics::raster
         const auto& viewport = draw.State.Viewport;
         if (!pass || !pass->Color || !pass->Depth || !pass->BackBuffer || viewport.X || viewport.Y || viewport.Width != pass->Size.Width || viewport.Height != pass->Size.Height)
             return Traced::None;
-        using Constants = runner::shader::nv2a::FragmentConstants;
+        using Constants = foundry::host::shader::nv2a::FragmentConstants;
         if (draw.FragmentUniforms.Bytes.size() != sizeof(Constants))
             return Traced::None;
         const auto* bytes = draw.FragmentUniforms.Bytes.data();

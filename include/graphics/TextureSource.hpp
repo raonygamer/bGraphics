@@ -13,14 +13,14 @@
 namespace graphics
 {
     /// Supplies baked-lighting overrides and player-generated images. Only the worker touches files.
-    class TextureSource final : public runner::nv2a::TextureProvider
+    class TextureSource final : public foundry::host::nv2a::TextureProvider
     {
     public:
         /// @param source Mounted game disc.
         /// @param destination GPU-side texture cache.
         /// @param package Mod directory.
         /// @param data Writable mod data directory.
-        TextureSource(const runner::Disc& source, runner::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data);
+        TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data);
         /// Detaches from drawing before waiting for an in-flight inference.
         ~TextureSource();
         /// @param baked Whether to sample original lightmaps.
@@ -64,7 +64,7 @@ namespace graphics
         /// @param hash Full native content fingerprint.
         /// @param current ID still bound by the GPU, or zero.
         /// @return A matching staged image, the resident ID, or the native fallback.
-        runner::nv2a::TextureChoice Resolve(std::uint32_t format, std::uint64_t hash, std::uint64_t current) noexcept override;
+        foundry::host::nv2a::TextureChoice Resolve(std::uint32_t format, std::uint64_t hash, std::uint64_t current) noexcept override;
 
     private:
         /// Work for one recipe. All other actions are read-only lookups.
@@ -78,8 +78,8 @@ namespace graphics
         /// A decoded image awaiting the next draw that samples this hash.
         struct Upload
         {
-            std::uint64_t Hash;                                      ///< Source fingerprint.
-            std::shared_ptr<const runner::nv2a::TextureImage> Image; ///< Validated upload data.
+            std::uint64_t Hash;                                             ///< Source fingerprint.
+            std::shared_ptr<const foundry::host::nv2a::TextureImage> Image; ///< Validated upload data.
         };
 
         /// @param stop Shutdown token.
@@ -101,37 +101,37 @@ namespace graphics
         void Read(const upscale::Cache& cache, std::uint64_t hash, std::uint64_t version);
         /// Discards old content and wakes the worker. Caller owns the mutex.
         void Reset();
-        const runner::Disc& disc;                                                                      ///< Disc lives through Stop.
-        runner::nv2a::TextureCache& gpu;                                                               ///< GPU cache receiving images.
-        const std::filesystem::path models;                                                            ///< Compute assets.
-        const std::filesystem::path root;                                                              ///< Per-player generated images.
-        const std::filesystem::path sets;                                                              ///< Unlit texture sets in the package.
-        assets::MaterialLibrary materials;                                                             ///< Read once after the disc index.
-        std::atomic<bool> unlit = false;                                                               ///< Replace colours with unlit sets.
-        std::unordered_map<std::uint64_t, std::shared_ptr<const runner::nv2a::TextureImage>> lighting; ///< Constant image for each non-empty lightmap.
-        std::atomic<bool> flatReady = false;                                                           ///< Read lighting only after all entries have been published.
-        std::atomic<std::uintmax_t> diskBytes = 0;                                                     ///< All cache variants measured by the worker.
-        assets::Catalog catalog;                                                                       ///< Published once, never changed while visible.
-        std::atomic<bool> indexed = false;                                                             ///< Release after the last catalog mutation.
-        std::atomic<bool> lightmaps = true;                                                            ///< Runtime toggle.
-        std::atomic<bool> hd = false;                                                                  ///< Use cached images.
-        mutable std::mutex mutex;                                                                      ///< Protects the work queue, recipe and display state.
-        std::condition_variable_any wake;                                                              ///< Work, cancellation and timeout notifications.
-        bool measure = true;                                                                           ///< Recount cache files on first use and after a preset import.
-        std::uint64_t revision = 1;                                                                    ///< Wakes the worker for a new index, recipe or action.
-        std::uint64_t epoch = 2;                                                                       ///< Recipe ID. One denotes a flat lighting image.
-        upscale::Options options;                                                                      ///< Next generation settings.
-        Task task = Task::Idle;                                                                        ///< Player request.
-        bool cancel = false;                                                                           ///< Finish current texture without starting another.
-        std::string eta;                                                                               ///< Estimate published by the generation thread under the task lock.
-        std::string status;                                                                            ///< Progress or failure reason.
-        std::size_t total = 0;                                                                         ///< Number of eligible entries.
-        std::unordered_set<std::uint64_t> available;                                                   ///< Present files for the current recipe.
-        std::deque<std::uint64_t> requests;                                                            ///< Deduplicated, bounded read queue.
-        std::deque<Upload> uploads;                                                                    ///< Bounded by staging bytes.
-        std::size_t staged = 0;                                                                        ///< Number of staged pixels.
-        std::size_t overrides = 0;                                                                     ///< Lightmap substitutions on the GPU thread.
-        std::size_t replacements = 0;                                                                  ///< HD images submitted on the GPU thread.
-        std::jthread worker;                                                                           ///< Last member so all state survives termination.
+        const runner::Disc& disc;                                                                             ///< Disc lives through Stop.
+        foundry::host::nv2a::TextureCache& gpu;                                                               ///< GPU cache receiving images.
+        const std::filesystem::path models;                                                                   ///< Compute assets.
+        const std::filesystem::path root;                                                                     ///< Per-player generated images.
+        const std::filesystem::path sets;                                                                     ///< Unlit texture sets in the package.
+        assets::MaterialLibrary materials;                                                                    ///< Read once after the disc index.
+        std::atomic<bool> unlit = false;                                                                      ///< Replace colours with unlit sets.
+        std::unordered_map<std::uint64_t, std::shared_ptr<const foundry::host::nv2a::TextureImage>> lighting; ///< Constant image for each non-empty lightmap.
+        std::atomic<bool> flatReady = false;                                                                  ///< Read lighting only after all entries have been published.
+        std::atomic<std::uintmax_t> diskBytes = 0;                                                            ///< All cache variants measured by the worker.
+        assets::Catalog catalog;                                                                              ///< Published once, never changed while visible.
+        std::atomic<bool> indexed = false;                                                                    ///< Release after the last catalog mutation.
+        std::atomic<bool> lightmaps = true;                                                                   ///< Runtime toggle.
+        std::atomic<bool> hd = false;                                                                         ///< Use cached images.
+        mutable std::mutex mutex;                                                                             ///< Protects the work queue, recipe and display state.
+        std::condition_variable_any wake;                                                                     ///< Work, cancellation and timeout notifications.
+        bool measure = true;                                                                                  ///< Recount cache files on first use and after a preset import.
+        std::uint64_t revision = 1;                                                                           ///< Wakes the worker for a new index, recipe or action.
+        std::uint64_t epoch = 2;                                                                              ///< Recipe ID. One denotes a flat lighting image.
+        upscale::Options options;                                                                             ///< Next generation settings.
+        Task task = Task::Idle;                                                                               ///< Player request.
+        bool cancel = false;                                                                                  ///< Finish current texture without starting another.
+        std::string eta;                                                                                      ///< Estimate published by the generation thread under the task lock.
+        std::string status;                                                                                   ///< Progress or failure reason.
+        std::size_t total = 0;                                                                                ///< Number of eligible entries.
+        std::unordered_set<std::uint64_t> available;                                                          ///< Present files for the current recipe.
+        std::deque<std::uint64_t> requests;                                                                   ///< Deduplicated, bounded read queue.
+        std::deque<Upload> uploads;                                                                           ///< Bounded by staging bytes.
+        std::size_t staged = 0;                                                                               ///< Number of staged pixels.
+        std::size_t overrides = 0;                                                                            ///< Lightmap substitutions on the GPU thread.
+        std::size_t replacements = 0;                                                                         ///< HD images submitted on the GPU thread.
+        std::jthread worker;                                                                                  ///< Last member so all state survives termination.
     };
 }

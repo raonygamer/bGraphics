@@ -30,8 +30,8 @@ static int Run()
     static_assert(FrameCounts{ 145, 245 }.OutputSince(Previous) == 65);
     static_assert(FrameCounts{ 50, 240 }.OutputSince(Previous) == 0);
     static_assert(FrameCounts{ 145, 20 }.OutputSince(Previous) == 0);
-    constexpr runner::render::Extent Input = { 640, 480 };
-    constexpr runner::render::Extent Output = { 1280, 720 };
+    constexpr foundry::host::render::Extent Input = { 640, 480 };
+    constexpr foundry::host::render::Extent Output = { 1280, 720 };
     if (Sample(0, Input, 432, Output).Resolve)
         return 1;
     constexpr unsigned Heights[] = { 432, 720, 480, 424, 360, 240 };

@@ -1,5 +1,5 @@
 #pragma once
-#include <runner/render/PassObserver.hpp>
+#include <foundry/host/render/PassObserver.hpp>
 
 namespace graphics::fsr
 {
@@ -23,5 +23,5 @@ namespace graphics::fsr
     /// @param height Selected render height before quality mode.
     /// @param output Fitted window dimensions.
     /// @return Temporal offset, render size override and material mip bias.
-    runner::render::SceneSample Sample(std::uint64_t frame, runner::render::Extent native, std::uint32_t height, runner::render::Extent output) noexcept;
+    foundry::host::render::SceneSample Sample(std::uint64_t frame, foundry::host::render::Extent native, std::uint32_t height, foundry::host::render::Extent output) noexcept;
 }

@@ -28,7 +28,7 @@ namespace graphics::raster
         /// @param camera Lens including the active sampling offset.
         /// @param options Current configuration.
         /// @param lights Dynamic world emitters.
-        void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights);
+        void Record(foundry::host::render::Backend& backend, const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights);
 
     private:
         std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.

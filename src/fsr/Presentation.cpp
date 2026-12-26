@@ -1,14 +1,14 @@
 #include <algorithm>
 #include <foundry/Logger.hpp>
+#include <foundry/host/render/vulkan/Picture.hpp>
 #include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Generation.hpp>
-#include <runner/render/vulkan/Picture.hpp>
 
 namespace graphics::fsr
 {
     thread_local Generation* Generation::Current = nullptr;
 
-    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept
+    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept
     {
         if (failed)
             return VK_NULL_HANDLE;
@@ -71,11 +71,11 @@ namespace graphics::fsr
         }
     }
 
-    void Generation::Transfer(VkCommandBuffer commands, VkImage destination, const runner::render::PresentInfo& frame) const noexcept
+    void Generation::Transfer(VkCommandBuffer commands, VkImage destination, const foundry::host::render::PresentInfo& frame) const noexcept
     {
         const auto source = history->Output.Handle;
         constexpr VkImageSubresourceRange Range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        const auto blit = runner::render::vulkan::PictureBlit(frame.Size, size, frame.Aspect);
+        const auto blit = foundry::host::render::vulkan::PictureBlit(frame.Size, size, frame.Aspect);
         VkImageMemoryBarrier barriers[] = {
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = source, .subresourceRange = Range },
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = destination, .subresourceRange = Range }
@@ -134,7 +134,7 @@ namespace graphics::fsr
         return acquire(timeout);
     }
 
-    void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
+    void Generation::Prepare(VkCommandBuffer commands, const foundry::host::render::PresentInfo& frame) noexcept
     {
         if (delegated)
             return fallback->Prepare(commands, frame);

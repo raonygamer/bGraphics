@@ -1,6 +1,6 @@
 #pragma once
+#include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/upscale/Engine.hpp>
-#include <runner/nv2a/TextureCache.hpp>
 
 /// Player-generated files and GPU inference.
 namespace graphics::upscale
@@ -21,7 +21,7 @@ namespace graphics::upscale
         bool Contains(const assets::Surface& surface) const;
         /// @param surface Source texture.
         /// @return Validated replacement pixels, empty on a missing or malformed cache entry.
-        std::shared_ptr<const runner::nv2a::TextureImage> Load(const assets::Surface& surface) const;
+        std::shared_ptr<const foundry::host::nv2a::TextureImage> Load(const assets::Surface& surface) const;
         /// Builds and publishes the mip chain atomically.
         /// @param surface Disc dimensions and native mip count.
         /// @param pixels Enlarged BGRA base level.

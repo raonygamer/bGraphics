@@ -2,6 +2,8 @@
 
 #include <foundry/GPointer.hpp>
 #include <foundry/debug/http/ModCommand.hpp>
+#include <foundry/host/Context.hpp>
+#include <foundry/host/nv2a/GPU.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/gpu/Capture.hpp>
 #include <graphics/raster/Options.hpp>
@@ -10,8 +12,6 @@
 #include <graphics/scene/GeometryQueue.hpp>
 #include <graphics/scene/Level.hpp>
 #include <graphics/scene/Poses.hpp>
-#include <runner/Context.hpp>
-#include <runner/nv2a/GPU.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -62,7 +62,7 @@ namespace graphics::fsr
 namespace graphics::scene
 {
     /// Captures game state at the world boundary and dispatches on the playback thread.
-    class Effects final : public runner::nv2a::SceneObserver
+    class Effects final : public foundry::host::nv2a::SceneObserver
     {
     public:
         /// @param context Loader resources and lifetime-scoped hooks.
@@ -112,14 +112,14 @@ namespace graphics::scene
     private:
         /// @param backend Renderer supplying the device for provider discovery.
         /// @param pass Attachment available after the first pass ends.
-        void PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass) override;
+        void PassEnd(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& pass) override;
 #ifdef _WIN32
         std::unique_ptr<fsr::Provider> provider;             ///< Signed Windows libraries outlive all frame slots.
         std::unique_ptr<fsr::windows::Generation> alternate; ///< Signed provider for unsupported presentation surfaces.
 #endif
         /// @param backend Renderer supplying the composed colour target.
         /// @param frame Final image before presentation.
-        void Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame) override;
+        void Present(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame) override;
         std::unique_ptr<fsr::Generation> generation;       ///< Presentation functions retained until observer removal.
         std::atomic<bool> generationAvailable = { false }; ///< Availability of accelerated presentation.
         std::atomic<bool> generationRequested = { false }; ///< Presentation choice for the next frame.
@@ -128,10 +128,10 @@ namespace graphics::scene
         void UpdateCapture();
         /// @param registers Current cutout texture and vertex stream.
         /// @return Shared coverage of a non-resident draw, or null for an unsupported or already captured surface.
-        std::shared_ptr<const Opacity> Coverage(const runner::nv2a::Kelvin& registers) noexcept;
+        std::shared_ptr<const Opacity> Coverage(const foundry::host::nv2a::Kelvin& registers) noexcept;
         /// @param registers Texture state on the recording thread.
         /// @return Small immutable mip for an opaque animated surface, or null if unavailable.
-        std::shared_ptr<const DiffuseMip> BaseColour(const runner::nv2a::Kelvin& registers) noexcept;
+        std::shared_ptr<const DiffuseMip> BaseColour(const foundry::host::nv2a::Kelvin& registers) noexcept;
         std::vector<std::byte> colourBytes;                                       ///< Scratch for a newly encountered base mip.
         std::array<std::array<std::shared_ptr<const DiffuseMip>, 4>, 32> colours; ///< Bounded recording-thread mip cache.
         std::atomic<bool> colourRequested = { false };                            ///< Capture diffuse mips for indirect and specular hits.
@@ -146,7 +146,7 @@ namespace graphics::scene
         /// @param registers Current method registers.
         /// @param fragment Translated material state.
         /// @param call Scene draw to mark.
-        void SceneDraw(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& fragment, runner::render::DrawCall& call) noexcept override;
+        void SceneDraw(const foundry::host::nv2a::Kelvin& registers, const foundry::host::shader::nv2a::FragmentShaderKey& fragment, foundry::host::render::DrawCall& call) noexcept override;
         /// Adds captured state to the world packet before it crosses the playback queue.
         /// @param bytes Settings and camera for this draw list.
         /// @return Packet including the fog and surface coverage for this view.
@@ -162,23 +162,23 @@ namespace graphics::scene
         void Capture(bool actorsReady);
         /// @param backend Playback backend after waiting on this frame's completion slot.
         /// @param frame Frame number in the title stream.
-        void FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame) override;
+        void FrameBegin(foundry::host::render::Backend& backend, const foundry::host::render::FrameInfo& frame) override;
         /// @param backend Playback backend.
         /// @param pass Attachments at the marker.
         /// @param data Camera, settings and unit generation recorded on the title thread.
-        void MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data) override;
+        void MarkedPass(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& pass, std::span<const std::byte> data) override;
         /// @param backend Playback backend with the final scene available.
         /// @param scene World target immediately before reconstruction or interface drawing.
-        void BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene) override;
+        void BeforeInterface(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& scene) override;
         /// @param backend Active playback backend.
         /// @param source Scene before interface composition.
         /// @param target Interface render target.
         /// @return True when the scene stretch was replaced.
-        bool ResolveScene(runner::render::Backend& backend, const runner::render::SceneInfo& source, const runner::render::PassInfo& target) override;
+        bool ResolveScene(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& source, const foundry::host::render::PassInfo& target) override;
         /// Stops issuing temporal samples after a device failure.
         /// @param error Failure reported by the effect.
         void DisableReconstruction(const std::exception& error);
-        runner::Context& host;                                                       ///< Owns the guest and recording threads.
+        foundry::host::Context& host;                                                ///< Owns the guest and recording threads.
         const assets::MaterialLibrary& library;                                      ///< Unlit texture sets for relit models.
         foundry::GPointer<foundry::GPointer<const black::ParticleSystem>> particles; ///< Slot loaded by the effects update.
         bool collecting = false;                                                     ///< Inside the draw list that submits title lights.

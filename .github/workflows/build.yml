@@ -13,15 +13,15 @@ jobs:
   formatting:
     uses: ./.github/workflows/format.yml
   native:
-    uses: raonygamer/bRunner/.github/workflows/native.yml@373cfa80b47f608f3acb1b33f15c0a042d39df74
+    uses: raonygamer/bRunner/.github/workflows/native.yml@e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
     with:
-      sdk: 373cfa80b47f608f3acb1b33f15c0a042d39df74
+      sdk: e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
 
   package:
     needs: native
-    uses: raonygamer/bRunner/.github/workflows/package.yml@373cfa80b47f608f3acb1b33f15c0a042d39df74
+    uses: raonygamer/bRunner/.github/workflows/package.yml@e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
     with:
-      sdk: 373cfa80b47f608f3acb1b33f15c0a042d39df74
+      sdk: e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
 
   verify:
     if: always()
@@ -38,8 +38,29 @@ jobs:
     needs: [verify, package]
     permissions:
       contents: write
-    uses: raonygamer/bRunner/.github/workflows/publish.yml@373cfa80b47f608f3acb1b33f15c0a042d39df74
+    uses: raonygamer/bRunner/.github/workflows/publish.yml@e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
     secrets: inherit
     with:
-      sdk: 373cfa80b47f608f3acb1b33f15c0a042d39df74
+      sdk: e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
       version: ${{ needs.package.outputs.version }}
+
+  retention:
+    needs: [verify, release]
+    if: >-
+      always() && github.event_name == 'push' && needs.verify.result == 'success' &&
+      (github.ref == 'refs/heads/dev' || (github.ref == 'refs/heads/main' && needs.release.result == 'success'))
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: raonygamer/bRunner
+          ref: e1a05076e7ad8ad53e4762f180e8f7c3a9a1bc9e
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - name: Retain this branch's newest verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/retain.py

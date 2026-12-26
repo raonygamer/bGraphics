@@ -93,7 +93,7 @@ namespace graphics::gpu
         /// @param name Unique name within the frame, also the file name.
         /// @param input Borrowed image in shader-read layout.
         /// @param size Extent in texels.
-        void Add(const Pass& pass, std::string_view name, const runner::render::vulkan::Input& input, VkExtent2D size);
+        void Add(const Pass& pass, std::string_view name, const foundry::host::render::vulkan::Input& input, VkExtent2D size);
         /// Hands a finished recording to the worker.
         ///
         /// @param current Frame about to be recorded, whose slot has returned from the device.

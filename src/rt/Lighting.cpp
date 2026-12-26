@@ -196,7 +196,7 @@ namespace graphics::rt
         }
     };
 
-    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
+    const gpu::Image* Renderer::Illuminate(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask)
     {
         const auto sun = raster::Lighting::Resolve(camera, &data);
         Parameters parameters = {};
@@ -589,7 +589,7 @@ namespace graphics::rt
         return diffuse ? &surface->Light[surface->Index ^ 1] : nullptr;
     }
 
-    void Renderer::Foreground(const gpu::Pass& pass, const runner::render::PassInfo& info, bool relight, bool reflect)
+    void Renderer::Foreground(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, bool relight, bool reflect)
     {
         auto& frame = frames.at(pass.Slot);
         if (lastSlot != pass.Slot || !frame.Geometry || !frame.Geometry->Scene.Handle || !frame.Lights)
@@ -647,7 +647,7 @@ namespace graphics::rt
         Mark(pass.Commands, Name(Stage::ForegroundResolve));
     }
 
-    void Renderer::DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask)
+    void Renderer::DrawAir(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& info, Submission& frame, VkImageView mask)
     {
         if (!frame.Air)
             return;

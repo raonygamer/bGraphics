@@ -1,5 +1,5 @@
+#include <foundry/host/d3d/D3DLayout.hpp>
 #include <graphics/raster/LightSet.hpp>
-#include <runner/d3d/D3DLayout.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -250,7 +250,7 @@ namespace graphics::raster
         Insert(fire, key);
     }
 
-    void LightSet::Add(const runner::d3d::layout::Light& light)
+    void LightSet::Add(const foundry::host::d3d::layout::Light& light)
     {
         constexpr unsigned Point = 1, Spot = 2;
         if ((light.Type != Point && light.Type != Spot) || !std::isfinite(light.Range))

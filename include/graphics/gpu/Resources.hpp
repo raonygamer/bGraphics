@@ -1,6 +1,6 @@
 #pragma once
 
-#include <runner/render/vulkan/Pass.hpp>
+#include <foundry/host/render/vulkan/Pass.hpp>
 
 #include <memory>
 #include <span>
@@ -9,7 +9,7 @@
 /// Device resources belonging to the mod's ordered passes.
 namespace graphics::gpu
 {
-    using runner::render::vulkan::Pass;
+    using foundry::host::render::vulkan::Pass;
     /// @param result Result of a required operation.
     /// @param name Operation reported on failure.
     void Check(VkResult result, std::string_view name);

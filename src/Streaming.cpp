@@ -29,8 +29,8 @@ namespace graphics
             if (!mean)
                 continue;
             constexpr unsigned Side = 4;
-            runner::nv2a::TextureImage image = { { Side, Side }, 1, std::vector<std::uint32_t>(Side * Side, mean) };
-            lighting.emplace(surface.Hash, std::make_shared<runner::nv2a::TextureImage>(std::move(image)));
+            foundry::host::nv2a::TextureImage image = { { Side, Side }, 1, std::vector<std::uint32_t>(Side * Side, mean) };
+            lighting.emplace(surface.Hash, std::make_shared<foundry::host::nv2a::TextureImage>(std::move(image)));
         }
         flatReady = true;
         gpu.Invalidate();

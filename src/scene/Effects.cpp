@@ -8,22 +8,22 @@
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
+#include <foundry/host/d3d/D3DLayout.hpp>
 #include <graphics/black/ParticleSystem.hpp>
 #include <graphics/fsr/Upscaler.hpp>
-#include <runner/d3d/D3DLayout.hpp>
 #ifdef _WIN32
 #include <graphics/fsr/windows/Generation.hpp>
 #endif
+#include <foundry/host/d3d/Direct3D.hpp>
+#include <foundry/host/nv2a/GPU.hpp>
+#include <foundry/host/render/Backend.hpp>
+#include <foundry/host/render/vulkan/Pass.hpp>
 #include <graphics/fsr/Generation.hpp>
 #include <graphics/raster/Bloom.hpp>
 #include <graphics/raster/Renderer.hpp>
 #include <graphics/raster/Surfaces.hpp>
 #include <graphics/rt/Renderer.hpp>
 #include <graphics/scene/Effects.hpp>
-#include <runner/d3d/Direct3D.hpp>
-#include <runner/nv2a/GPU.hpp>
-#include <runner/render/Backend.hpp>
-#include <runner/render/vulkan/Pass.hpp>
 
 namespace graphics::scene
 {
@@ -177,9 +177,9 @@ namespace graphics::scene
     }
 
     Effects::Effects(const foundry::ModContext& context, const assets::MaterialLibrary& sets) :
-        host(context.Runner),
+        host(context.Host),
         library(sets),
-        level(*host.Machine, context.Directory / "assets" / "lighting", context.Directory / "assets" / "meshes", context.DataDirectory / "lighting"),
+        level(*host.Runner.Machine, context.Directory / "assets" / "lighting", context.Directory / "assets" / "meshes", context.DataDirectory / "lighting"),
         directory(context.Directory / "assets" / "shaders"),
         captures(context.DataDirectory / "captures")
     {
@@ -189,7 +189,7 @@ namespace graphics::scene
             { 0x00173209, "0F BE 55 00 A1 ? ? ? ? 8B BC 90 C0 CE 00 00" },
             { 0x00173290, "5F 5E 5D 5B C2 14 00" }
         };
-        beamHook = black::World::Current && black::GameTimer::Frame && foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "light shafts", Beams);
+        beamHook = black::World::Current && black::GameTimer::Frame && foundry::game::Present(foundry::game::CodeSearch(*host.Runner.Machine), "light shafts", Beams);
         if (beamHook)
             context.Hooks.HookInstruction(Beams[0].Address, [this](bjit::hook::InstructionContext& cpu)
             {
@@ -212,23 +212,23 @@ namespace graphics::scene
                     cpu.ContinueAt(Beams[1].Address);
             });
         const auto& caps = host.Renderer->GetCapabilities();
-        if (caps.Backend != runner::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
+        if (caps.Backend != foundry::host::render::BackendKind::Vulkan || !caps.Compute || !host.Direct3D || !black::DrawList::Draw || !black::Display::Current || !black::World::Current || !black::GameTimer::Frame)
             return;
         constexpr foundry::game::CodeSite Pools[] = {
             { 0x001EDC5B, "A1 ? ? ? ? E8 ? ? ? ? 8B 0D ? ? ? ?" },
             { 0x00178124, "8D B7 90 56 06 00 E8 ? ? ? ? 8D B7 F0 8A 06 00" },
             { 0x0017810D, "8D 8F 10 2B 08 00 E8 ? ? ? ? 8D 87 68 31 08 00" }
         };
-        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "particle lights", Pools))
+        if (foundry::game::Present(foundry::game::CodeSearch(*host.Runner.Machine), "particle lights", Pools))
             particles = decltype(particles)(bjit::guest::Load<bjit::guest::Address>(Pools[0].Address + 1));
         // RenderWare has enabled this object's slots and has yet to clear them for the next draw.
         constexpr foundry::game::CodeSite Lights[] = { { 0x00046E87, "83 3D ? ? ? ? 01 5E 74 72 A1 ? ? ? ? 0D 00 12 00 00" } };
-        if (foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "local lights", Lights))
+        if (foundry::game::Present(foundry::game::CodeSearch(*host.Runner.Machine), "local lights", Lights))
             context.Hooks.HookInstruction(Lights[0].Address, [this](bjit::hook::InstructionContext&)
             {
                 if (!collecting)
                     return;
-                using namespace runner::d3d::layout;
+                using namespace foundry::host::d3d::layout;
                 const foundry::GPointer<const Device> device(Device::Instance);
                 for (auto address : device->Lights)
                     if (const foundry::GPointer<const Light> light(address); light)
@@ -237,7 +237,7 @@ namespace graphics::scene
         // The call to 16FD60 submits breakable panes after LateWorld. Mark
         // its return while the world colour and stencil are still attached.
         constexpr foundry::game::CodeSite AfterGlass[] = { { 0x00178C93, "8D BB 20 D0 02 00 E8 ? ? ? ? 8D B3 C0 E2 04 00" } };
-        glassHook = caps.RayQueries && foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "window reflections", AfterGlass);
+        glassHook = caps.RayQueries && foundry::game::Present(foundry::game::CodeSearch(*host.Runner.Machine), "window reflections", AfterGlass);
         if (glassHook)
             context.Hooks.HookInstruction(AfterGlass[0].Address, [this](bjit::hook::InstructionContext&)
             {
@@ -308,7 +308,7 @@ namespace graphics::scene
         provider = std::make_unique<fsr::Provider>(context.Directory / "lib/windows/amd64/fidelityfx");
 #endif
         generation = std::make_unique<fsr::Generation>(directory / "interpolation");
-        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Machine, host.GPU->GetTextureCache(), directory / "raster", library);
+        surfaces = std::make_unique<raster::Surfaces>(*host.Renderer, *host.Runner.Machine, host.GPU->GetTextureCache(), directory / "raster", library);
         host.Renderer->AddObserver(*this);
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
@@ -392,7 +392,7 @@ namespace graphics::scene
         if (motion || actors || masks || (shading.ChangesMaterials() && CanShade()))
         {
             if (!observing)
-                observing = host.GPU->AttachScene(*this, runner::nv2a::GPU::SceneStage::Capture);
+                observing = host.GPU->AttachScene(*this, foundry::host::nv2a::GPU::SceneStage::Capture);
         }
         else if (observing)
         {
@@ -533,15 +533,15 @@ namespace graphics::scene
         enabled.Clear();
     }
 
-    void Effects::PassEnd(runner::render::Backend& backend, const runner::render::PassInfo& pass)
+    void Effects::PassEnd(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& pass)
     {
         if (generation->IsReady() || !pass.Color)
             return;
         auto colour = pass;
         colour.Depth = {};
-        if (const auto recording = runner::render::vulkan::Pass::Open(backend, colour))
+        if (const auto recording = foundry::host::render::vulkan::Pass::Open(backend, colour))
         {
-            runner::render::vulkan::Presentation* fallback = nullptr;
+            foundry::host::render::vulkan::Presentation* fallback = nullptr;
 #ifdef _WIN32
             if (!provider->IsReady())
                 provider->Discover(*recording);
@@ -610,7 +610,7 @@ namespace graphics::scene
         return result;
     }
 
-    void Effects::Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
+    void Effects::Present(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame)
     {
         if (capture.IsRecording(frame.Frame))
         {
@@ -620,7 +620,7 @@ namespace graphics::scene
         generation->Record(backend, frame);
     }
 
-    void Effects::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame)
+    void Effects::FrameBegin(foundry::host::render::Backend& backend, const foundry::host::render::FrameInfo& frame)
     {
         capture.Retire(backend.GetFrameIndex());
         generation->SetSignals(nullptr);
@@ -651,7 +651,7 @@ namespace graphics::scene
             renderer.reset();
     }
 
-    void Effects::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
+    void Effects::BeforeInterface(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& scene)
     {
         if (capture.IsRecording(scene.Frame))
         {
@@ -671,7 +671,7 @@ namespace graphics::scene
         }
     }
 
-    void Effects::MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data)
+    void Effects::MarkedPass(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& pass, std::span<const std::byte> data)
     {
         if (data.size() == sizeof(LateView))
         {
@@ -679,7 +679,7 @@ namespace graphics::scene
                 return;
             LateView late;
             std::memcpy(&late, data.data(), sizeof(late));
-            const auto view = runner::render::vulkan::Pass::Open(backend, pass, late.Reflect);
+            const auto view = foundry::host::render::vulkan::Pass::Open(backend, pass, late.Reflect);
             if (!view)
                 return;
             try
@@ -707,7 +707,7 @@ namespace graphics::scene
         if (!first && !trace)
             return;
         const bool armed = capture.IsArmed();
-        auto recording = runner::render::vulkan::Pass::Open(backend, pass, armed || (trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections));
+        auto recording = foundry::host::render::vulkan::Pass::Open(backend, pass, armed || (trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections));
         if (!recording)
             return;
         const bool captured = capture.Begin(*recording, pass.Frame);
@@ -798,7 +798,7 @@ namespace graphics::scene
         foundry::Logger::Error("fsr: reconstruction unavailable, {}", error.what());
     }
 
-    bool Effects::ResolveScene(runner::render::Backend& backend, const runner::render::SceneInfo& source, const runner::render::PassInfo& target)
+    bool Effects::ResolveScene(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& source, const foundry::host::render::PassInfo& target)
     {
         if (!upscaler || !source.Sample.Resolve || !CanReconstruct())
             return false;

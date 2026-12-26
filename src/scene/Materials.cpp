@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <runner/nv2a/TextureFormat.hpp>
+#include <foundry/host/nv2a/TextureFormat.hpp>
 
 namespace graphics::scene
 {
@@ -30,7 +30,7 @@ namespace graphics::scene
         /// @return Whether the draw uses the class 8 lightmapped environment combiner.
         /// @note Vratska's cobbles and plate floors use this program on a 36-byte stream.
         /// The last two combiners multiply the environment by vertex alpha, then texture zero alpha.
-        bool IsGlossy(const runner::shader::nv2a::FragmentShaderKey& fragment)
+        bool IsGlossy(const foundry::host::shader::nv2a::FragmentShaderKey& fragment)
         {
             return fragment.StageProgram == 0x421 && fragment.CombinerControl == 0x11104 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 &&
                    fragment.ColorInputs[0] == 0xC820C940 && fragment.ColorInputs[1] == 0xCCD90000 && fragment.ColorInputs[2] == 0xCAD40000 && fragment.ColorInputs[3] == 0xCDD820CC;
@@ -38,16 +38,16 @@ namespace graphics::scene
 
         /// @param fragment Resolved material program.
         /// @return Whether BLACK binds a spherical environment map at the second stage.
-        bool SphereMap(const runner::shader::nv2a::FragmentShaderKey& fragment)
+        bool SphereMap(const foundry::host::shader::nv2a::FragmentShaderKey& fragment)
         {
             return fragment.StageProgram == 0x21 && fragment.CombinerControl == 0x11102 && fragment.FinalInputs0 == 0x130C0300 && fragment.FinalInputs1 == 0x2080 && fragment.ColorInputs[0] == 0xC4C80000 && fragment.ColorInputs[1] == 0xC9D820CC;
         }
 
         /// @param state Current Kelvin method and vertex constant state.
         /// @param atmosphere Retained fog parameters for the next camera.
-        void CaptureFog(const runner::nv2a::Kelvin& state, raster::Environment& atmosphere)
+        void CaptureFog(const foundry::host::nv2a::Kelvin& state, raster::Environment& atmosphere)
         {
-            using namespace runner::nv2a::kelvin;
+            using namespace foundry::host::nv2a::kelvin;
             if (!state.Value(SetFogEnable) || state.Value(SetFogMode) != Linear)
                 return;
             const float slope = -state.FloatValue(SetFogParams + 4);
@@ -61,9 +61,9 @@ namespace graphics::scene
         }
     }
 
-    std::shared_ptr<const Opacity> Effects::Coverage(const runner::nv2a::Kelvin& registers) noexcept
+    std::shared_ptr<const Opacity> Effects::Coverage(const foundry::host::nv2a::Kelvin& registers) noexcept
     {
-        using namespace runner::nv2a;
+        using namespace foundry::host::nv2a;
         const auto address = registers.Value(kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
         if (recordedLevel && recordedLevel->Casters && recordedLevel->Casters->Contains(address))
             return {};
@@ -89,12 +89,12 @@ namespace graphics::scene
         const auto encoding = (stage.Format >> 8) & 255;
         const unsigned w = 1u << ((stage.Format >> 20) & 15), h = 1u << ((stage.Format >> 24) & 15);
         const auto format = GetTextureFormatInfo(encoding);
-        if (!format || w > 1024 || h > 1024 || stage.GetType() != runner::render::TextureType::Texture2D || (encoding != 0xc && encoding != 0xe && encoding != 0xf))
+        if (!format || w > 1024 || h > 1024 || stage.GetType() != foundry::host::render::TextureType::Texture2D || (encoding != 0xc && encoding != 0xe && encoding != 0xf))
             return {};
         try
         {
             std::vector<std::byte> bytes(LevelBytes(*format, w, h, 1));
-            if (!host.Machine->ReadMemory(stage.Address, bytes))
+            if (!host.Runner.Machine->ReadMemory(stage.Address, bytes))
                 return {};
             std::vector<std::uint32_t> pixels;
             DecodeLevel(*format, bytes, w, h, 1, 0, {}, pixels);
@@ -119,12 +119,12 @@ namespace graphics::scene
         }
     }
 
-    std::shared_ptr<const DiffuseMip> Effects::BaseColour(const runner::nv2a::Kelvin& registers) noexcept
+    std::shared_ptr<const DiffuseMip> Effects::BaseColour(const foundry::host::nv2a::Kelvin& registers) noexcept
     {
-        using namespace runner::nv2a;
+        using namespace foundry::host::nv2a;
         const auto stage = TextureStageState::Capture(registers, 0);
         const auto hash = host.GPU->GetTextureCache().FindFingerprint(stage);
-        if (!hash || stage.GetType() != runner::render::TextureType::Texture2D)
+        if (!hash || stage.GetType() != foundry::host::render::TextureType::Texture2D)
             return {};
         auto& set = colours[*hash % colours.size()];
         for (auto& entry : set)
@@ -145,10 +145,10 @@ namespace graphics::scene
             {
                 // The register holds an aligned offset, with the log reduction from 256 entries in its low bits.
                 palette.resize(256u >> ((stage.Palette >> 2) & 3));
-                if (!host.Machine->ReadMemory(MemoryWatch::PhysicalWindow + (stage.Palette & ~0x3Fu), std::as_writable_bytes(std::span(palette))))
+                if (!host.Runner.Machine->ReadMemory(MemoryWatch::PhysicalWindow + (stage.Palette & ~0x3Fu), std::as_writable_bytes(std::span(palette))))
                     palette.clear();
             }
-            if (!result->Read(*host.Machine, stage.Address, width, height, 4096, palette, colourBytes))
+            if (!result->Read(*host.Runner.Machine, stage.Address, width, height, 4096, palette, colourBytes))
                 result->Pixels.clear();
             std::rotate(set.begin(), set.begin() + 1, set.end());
             set.back() = result;
@@ -160,9 +160,9 @@ namespace graphics::scene
         }
     }
 
-    void Effects::SceneDraw(const runner::nv2a::Kelvin& registers, const runner::shader::nv2a::FragmentShaderKey& fragment, runner::render::DrawCall& call) noexcept
+    void Effects::SceneDraw(const foundry::host::nv2a::Kelvin& registers, const foundry::host::shader::nv2a::FragmentShaderKey& fragment, foundry::host::render::DrawCall& call) noexcept
     {
-        using namespace runner::render;
+        using namespace foundry::host::render;
         auto& state = call.State;
         if (diagnosticFrame == host.Renderer->GetFrameIndex())
         {
@@ -205,7 +205,7 @@ namespace graphics::scene
         const bool viewmodel = foreground && viewmodelRequested.load(std::memory_order_relaxed);
         const bool held = motion || viewmodel;
         const bool paint = actors && (!foreground || viewmodel) && !cutout && colourRequested.load(std::memory_order_relaxed) && !raster::Surfaces::HasModelMap(fragment, call) &&
-                           (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
+                           (stride == sizeof(Skin::Vertex) || (stride == sizeof(Skin::Item) && (!recordedLevel || !recordedLevel->Casters || !recordedLevel->Casters->Contains(registers.Value(foundry::host::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu))));
         const bool animated = (motion || actors) && poses.Capture(host.Renderer->GetFrameIndex(), registers, call, foreground, held, actors && !foreground && cutout ? Coverage(registers) : nullptr, fragment.AlphaInputs[0] == 0xD8D41010, paint ? BaseColour(registers) : nullptr);
         if (!actors && !motion && !materials)
             return;
@@ -219,7 +219,7 @@ namespace graphics::scene
         const bool sphere = SphereMap(fragment);
         if (call.Pipeline.Blend.Enable && !foreground && !fragment.AlphaTest && !fragment.AlphaKill)
         {
-            const auto address = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+            const auto address = registers.Value(foundry::host::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
             if (recordedLevel)
                 for (const auto& unit : recordedLevel->Units)
                     if (unit && std::ranges::find(unit->LayeredStreams, address) != unit->LayeredStreams.end())
@@ -227,7 +227,7 @@ namespace graphics::scene
         }
         if (!layered && !(actors && cutout) && (call.Pipeline.Blend.Enable || fragment.AlphaTest || fragment.AlphaKill))
             reference = Transparent;
-        else if (materials && (sphere || std::ranges::find(fragment.Textures, runner::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
+        else if (materials && (sphere || std::ranges::find(fragment.Textures, foundry::host::shader::nv2a::TextureKind::Cube) != fragment.Textures.end()))
             reference = Reflective;
         if (actors && !failed.load(std::memory_order_relaxed) && !(deferred && deferredFailed.load(std::memory_order_relaxed)))
         {
@@ -237,7 +237,7 @@ namespace graphics::scene
             bool emitter = false;
             if (stride == 24 && !foreground && recordedLevel)
             {
-                const auto stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+                const auto stream = registers.Value(foundry::host::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
                 for (const auto& unit : recordedLevel->Units)
                 {
                     if (!unit)
@@ -260,7 +260,7 @@ namespace graphics::scene
                 reference = Transparent;
             std::uint64_t base = 0;
             if (!emitter && library.HasMaterials())
-                base = host.GPU->GetTextureCache().FindFingerprint(runner::nv2a::TextureStageState::Capture(registers, 0)).value_or(0);
+                base = host.GPU->GetTextureCache().FindFingerprint(foundry::host::nv2a::TextureStageState::Capture(registers, 0)).value_or(0);
             const auto receiver = emitter ? raster::Surfaces::Receiver{} : surfaces->ApplyReceiver(fragment, call, sphere, glossy, cutout, base);
             if (!state.DepthWrite)
                 return;

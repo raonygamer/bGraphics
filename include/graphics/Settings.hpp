@@ -7,13 +7,13 @@
 
 #include <chrono>
 #include <foundry/I18n.hpp>
+#include <foundry/host/render/DrawTypes.hpp>
 #include <foundry/mods/CachePresets.hpp>
 #include <foundry/ui/options/ModSettingsPage.hpp>
-#include <runner/render/DrawTypes.hpp>
 #include <vector>
 
 /// bRunner graphics resources owned by the running title.
-namespace runner::nv2a
+namespace foundry::host::nv2a
 {
     class GPU;
 }
@@ -34,7 +34,7 @@ namespace graphics
         bool IsBlurEnabled() const;
         /// @param sampler Original filter description for a cached title image.
         /// @param levels Available mip chain length.
-        static void Filter(runner::render::SamplerDescription& sampler, std::uint32_t levels) noexcept;
+        static void Filter(foundry::host::render::SamplerDescription& sampler, std::uint32_t levels) noexcept;
 
     private:
         /// Copies player preferences to the worker as a single recipe.
@@ -60,7 +60,7 @@ namespace graphics
         std::string Describe(std::size_t row) const;
         /// @param row Action chosen in the menu.
         void Activate(std::size_t row);
-        runner::nv2a::GPU& gpu;                                  ///< Presentation state shared with the scene and HUD.
+        foundry::host::nv2a::GPU& gpu;                           ///< Presentation state shared with the scene and HUD.
         std::vector<std::uint8_t> samples;                       ///< Counts supported by both depth and colour.
         antialiasing::SMAA filter;                               ///< Ordered scene and foreground filtering.
         visibility::Visibility visibility;                       ///< Owns title visibility probes.

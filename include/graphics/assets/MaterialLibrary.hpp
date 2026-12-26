@@ -1,6 +1,6 @@
 #pragma once
+#include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/assets/Catalog.hpp>
-#include <runner/nv2a/TextureCache.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -21,10 +21,10 @@ namespace graphics::assets
         struct Material
         {
             /// Colour with the specular mask in alpha: from `_s` when present, else the colour file's own alpha.
-            std::shared_ptr<const runner::nv2a::TextureImage> Colour;
+            std::shared_ptr<const foundry::host::nv2a::TextureImage> Colour;
             /// Normal X and Y in red and green, roughness in blue, and in alpha whether the set has a roughness.
             /// Null for a set with neither `_n` nor `_r`.
-            std::shared_ptr<const runner::nv2a::TextureImage> Channels;
+            std::shared_ptr<const foundry::host::nv2a::TextureImage> Channels;
         };
 
         /// Reads every set in the directory tree whose name a catalog texture carries. Call once, on a worker.

@@ -1,8 +1,8 @@
 # ncnn links against the system loader. The xwin SDK contains the Windows
 # system import libraries but leaves Vulkan to the separate Vulkan SDK.
 if(NOT Vulkan_INCLUDE_DIR)
-    get_target_property(runner_source bRunnerCore SOURCE_DIR)
-    set(Vulkan_INCLUDE_DIR "${runner_source}/vendor/Vulkan-Headers/include")
+    get_target_property(foundry_source bFoundry SOURCE_DIR)
+    set(Vulkan_INCLUDE_DIR "${foundry_source}/vendor/Vulkan-Headers/include")
 endif()
 if(NOT Vulkan_LIBRARY)
     find_program(llvm_dlltool NAMES llvm-dlltool NO_CMAKE_FIND_ROOT_PATH REQUIRED)

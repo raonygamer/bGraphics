@@ -1,6 +1,6 @@
+#include <foundry/host/d3d/D3DLayout.hpp>
 #include <graphics/raster/ParticleTracker.hpp>
 #include <graphics/scene/Fixture.hpp>
-#include <runner/d3d/D3DLayout.hpp>
 #include <runner/tests/Suite.hpp>
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 static int Run()
 {
     using namespace graphics::raster;
-    runner::d3d::layout::Light light = {};
+    foundry::host::d3d::layout::Light light = {};
     light.Type = 2;
     light.Diffuse = { 1, .5f, 0, 1 };
     light.Position = { 5, 0, 3 };

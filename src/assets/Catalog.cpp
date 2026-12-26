@@ -2,10 +2,10 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/assets/Catalog.hpp>
 #include <graphics/assets/MaterialUsage.hpp>
 #include <optional>
-#include <runner/nv2a/TextureCache.hpp>
 
 namespace graphics::assets
 {
@@ -59,18 +59,18 @@ namespace graphics::assets
             const auto packed = header.Format;
             if ((packed & 4) || ((packed >> 4) & 15) != 2 || header.Encoding != ((packed >> 8) & 255) || header.Width != (1u << ((packed >> 20) & 15)) || header.Height != (1u << ((packed >> 24) & 15)) || header.Width > 4096 || header.Height > 4096 || header.Data < sizeof(Header) || !header.Name[0])
                 return {};
-            const auto info = runner::nv2a::GetTextureFormatInfo(header.Encoding);
-            if (!info || info->Layout == runner::nv2a::TextureLayout::Linear)
+            const auto info = foundry::host::nv2a::GetTextureFormatInfo(header.Encoding);
+            if (!info || info->Layout == foundry::host::nv2a::TextureLayout::Linear)
                 return {};
             const auto levels = std::clamp<std::uint32_t>((packed >> 16) & 15, 1u, std::bit_width(std::max(header.Width, header.Height)));
             std::size_t length = 0;
             for (std::uint32_t level = 0; level < levels; ++level)
-                length += runner::nv2a::LevelBytes(*info, std::max(1u, header.Width >> level), std::max(1u, header.Height >> level), 1);
+                length += foundry::host::nv2a::LevelBytes(*info, std::max(1u, header.Width >> level), std::max(1u, header.Height >> level), 1);
             const auto data = offset + header.Data;
             if (!length || data + length > bytes.size())
                 return {};
-            Surface result = { 0, packed, header.Width, header.Height, levels, 0, data, runner::nv2a::LevelBytes(*info, header.Width, header.Height, 1), 0, 0 };
-            if (info->Encoding == runner::nv2a::TexelEncoding::I8)
+            Surface result = { 0, packed, header.Width, header.Height, levels, 0, data, foundry::host::nv2a::LevelBytes(*info, header.Width, header.Height, 1), 0, 0 };
+            if (info->Encoding == foundry::host::nv2a::TexelEncoding::I8)
             {
                 Palette table;
                 if (header.Palette < sizeof(Header) || offset + header.Palette + sizeof(table) > bytes.size())
@@ -81,7 +81,7 @@ namespace graphics::assets
                 if (table.Data < sizeof(Header) || result.Palette + result.Colours * 4 > bytes.size())
                     return {};
             }
-            result.Hash = runner::nv2a::TextureCache::Fingerprint(bytes.subspan(data, length), Colours(bytes, result));
+            result.Hash = foundry::host::nv2a::TextureCache::Fingerprint(bytes.subspan(data, length), Colours(bytes, result));
             return result;
         }
     }
@@ -204,10 +204,10 @@ namespace graphics::assets
     std::vector<std::uint32_t> Catalog::Decode(std::span<const std::byte> bytes, const Surface& surface)
     {
         std::vector<std::uint32_t> pixels;
-        const auto info = runner::nv2a::GetTextureFormatInfo((surface.Format >> 8) & 255);
-        if (!info || (!surface.Eligible() && surface.Roles != Lightmap) || surface.Offset > bytes.size() || surface.Length > bytes.size() - surface.Offset || surface.Palette > bytes.size() || surface.Colours > (bytes.size() - surface.Palette) / 4 || surface.Length != runner::nv2a::LevelBytes(*info, surface.Width, surface.Height, 1))
+        const auto info = foundry::host::nv2a::GetTextureFormatInfo((surface.Format >> 8) & 255);
+        if (!info || (!surface.Eligible() && surface.Roles != Lightmap) || surface.Offset > bytes.size() || surface.Length > bytes.size() - surface.Offset || surface.Palette > bytes.size() || surface.Colours > (bytes.size() - surface.Palette) / 4 || surface.Length != foundry::host::nv2a::LevelBytes(*info, surface.Width, surface.Height, 1))
             return pixels;
-        runner::nv2a::DecodeLevel(*info, bytes.subspan(surface.Offset, surface.Length), surface.Width, surface.Height, 1, 0, Colours(bytes, surface), pixels);
+        foundry::host::nv2a::DecodeLevel(*info, bytes.subspan(surface.Offset, surface.Length), surface.Width, surface.Height, 1, 0, Colours(bytes, surface), pixels);
         return pixels;
     }
 }

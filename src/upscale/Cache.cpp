@@ -140,17 +140,17 @@ namespace graphics::upscale
         return file && Layout(surface, options).Check(file);
     }
 
-    std::shared_ptr<const runner::nv2a::TextureImage> Cache::Load(const assets::Surface& surface) const
+    std::shared_ptr<const foundry::host::nv2a::TextureImage> Cache::Load(const assets::Surface& surface) const
     {
         std::ifstream file(File(surface), std::ios::binary | std::ios::ate);
         const Layout layout(surface, options);
         if (!file || !layout.Check(file))
             return {};
-        auto image = std::make_shared<runner::nv2a::TextureImage>();
+        auto image = std::make_shared<foundry::host::nv2a::TextureImage>();
         image->Size = { layout.Words[4], layout.Words[3] };
         image->Levels = layout.Words[7];
         if (options.Compressed)
-            image->PixelFormat = runner::render::Format::BC7;
+            image->PixelFormat = foundry::host::render::Format::BC7;
         image->Pixels.resize(layout.Count);
         if (!file.read(reinterpret_cast<char*>(image->Pixels.data()), static_cast<std::streamsize>(layout.Count * 4)))
             return {};

@@ -21,7 +21,7 @@ namespace graphics::raster
         /// @param pass Scope including the illuminated scene snapshot.
         /// @param info Current pixel dimensions.
         /// @param options User's optical settings.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Lens& options);
+        void Record(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Lens& options);
 
     private:
         struct Targets;

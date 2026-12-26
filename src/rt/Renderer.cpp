@@ -140,7 +140,7 @@ namespace graphics::rt
             capture->Add(pass, name, image);
     }
 
-    void Renderer::BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene)
+    void Renderer::BeforeInterface(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& scene)
     {
         const auto& info = diagnostic.Source;
         if (!diagnostic.Signal || info.Frame != scene.Frame || info.Color != scene.Source || info.Size != scene.Size)
@@ -158,7 +158,7 @@ namespace graphics::rt
         pass->Draw(programs.Get(stage, *pass, true), programs.Layout, set);
     }
 
-    void Renderer::Record(runner::render::Backend& backend, gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
+    void Renderer::Record(foundry::host::render::Backend& backend, gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights)
     {
         diagnostic = {};
         if (options.View >= Debug::RawShadows)
@@ -424,7 +424,7 @@ namespace graphics::rt
         t.Samples = pass.Samples;
     }
 
-    const gpu::Image* Renderer::FilterJointly(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask)
+    const gpu::Image* Renderer::FilterJointly(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask)
     {
         auto& t = *joint;
         const auto& preset = Presets[options.Quality];

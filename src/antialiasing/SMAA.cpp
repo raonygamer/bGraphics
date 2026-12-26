@@ -2,9 +2,9 @@
 
 #include <foundry/Logger.hpp>
 #include <foundry/Mod.hpp>
-#include <runner/nv2a/GPUThread.hpp>
-#include <runner/render/Backend.hpp>
-#include <runner/render/Renderer.hpp>
+#include <foundry/host/nv2a/GPUThread.hpp>
+#include <foundry/host/render/Backend.hpp>
+#include <foundry/host/render/Renderer.hpp>
 
 #include <fstream>
 #include <span>
@@ -14,7 +14,7 @@ namespace graphics::antialiasing
 {
     namespace
     {
-        using namespace runner::render;
+        using namespace foundry::host::render;
 
         /// @tparam T Element type of the packaged data.
         /// @param path Binary file from the selected mod.
@@ -62,7 +62,7 @@ namespace graphics::antialiasing
     };
 
     SMAA::SMAA(const foundry::ModContext& context) :
-        host(context.Runner),
+        host(context.Host),
         assets(context.Directory / "assets")
     {
         auto& renderer = *host.Renderer;

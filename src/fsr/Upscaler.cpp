@@ -30,7 +30,7 @@ namespace graphics::fsr
             history.reset();
     }
 
-    void Upscaler::Capture(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& view, Options options, std::uint32_t channel)
+    void Upscaler::Capture(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& view, Options options, std::uint32_t channel)
     {
         programs.Begin(pass);
         if (history && previousChannel != channel)
@@ -41,7 +41,7 @@ namespace graphics::fsr
         captured = info;
     }
 
-    bool Upscaler::Resolve(runner::render::Backend& backend, const runner::render::SceneInfo& scene, const runner::render::PassInfo& target, [[maybe_unused]] Provider* provider, scene::Poses& poses)
+    bool Upscaler::Resolve(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& scene, const foundry::host::render::PassInfo& target, [[maybe_unused]] Provider* provider, scene::Poses& poses)
     {
         if (!captured.Depth || captured.Frame != scene.Frame || captured.Size != scene.Size || captured.Color != scene.Source || !scene.Sample.Resolve)
             return false;

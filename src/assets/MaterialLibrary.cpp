@@ -49,10 +49,10 @@ namespace graphics::assets
         /// @param base Level zero.
         /// @param surface Disc texture the image replaces.
         /// @return The image with as many levels as the disc texture keeps, down to the same smallest size.
-        std::shared_ptr<runner::nv2a::TextureImage> Chain(Image base, const Surface& surface)
+        std::shared_ptr<foundry::host::nv2a::TextureImage> Chain(Image base, const Surface& surface)
         {
             const auto last = std::max(1u, std::max(surface.Width, surface.Height) >> (std::max(surface.Levels, 1u) - 1));
-            auto result = std::make_shared<runner::nv2a::TextureImage>();
+            auto result = std::make_shared<foundry::host::nv2a::TextureImage>();
             result->Size = { base.Width, base.Height };
             result->Pixels = base.Pixels;
             auto level = std::move(base);

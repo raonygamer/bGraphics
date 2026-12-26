@@ -9,7 +9,7 @@
 
 namespace graphics
 {
-    TextureSource::TextureSource(const runner::Disc& source, runner::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data) :
+    TextureSource::TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data) :
         disc(source),
         gpu(destination),
         models(package / "assets" / "models"),
@@ -180,7 +180,7 @@ namespace graphics
         return task != Task::Idle;
     }
 
-    runner::nv2a::TextureChoice TextureSource::Resolve(std::uint32_t format, std::uint64_t hash, std::uint64_t current) noexcept
+    foundry::host::nv2a::TextureChoice TextureSource::Resolve(std::uint32_t format, std::uint64_t hash, std::uint64_t current) noexcept
     {
         if (!indexed)
             return {};
@@ -203,7 +203,7 @@ namespace graphics
         constexpr std::uint64_t UnlitID = ~std::uint64_t{ 0 };
         if (unlit)
             if (const auto* set = materials.Find(hash))
-                return current == UnlitID ? runner::nv2a::TextureChoice{ current, {} } : runner::nv2a::TextureChoice{ UnlitID, set->Colour };
+                return current == UnlitID ? foundry::host::nv2a::TextureChoice{ current, {} } : foundry::host::nv2a::TextureChoice{ UnlitID, set->Colour };
         if (!hd || !surface->Eligible())
             return {};
         std::unique_lock lock(mutex, std::try_to_lock);

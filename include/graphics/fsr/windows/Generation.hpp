@@ -1,8 +1,8 @@
 #pragma once
 
+#include <foundry/host/render/vulkan/Presentation.hpp>
 #include <graphics/fsr/OutputRate.hpp>
 #include <graphics/fsr/windows/Provider.hpp>
-#include <runner/render/vulkan/Presentation.hpp>
 
 #include <framegeneration/include/ffx_framegeneration.h>
 #include <framegeneration/include/vk/ffx_api_framegeneration_vk.h>
@@ -18,7 +18,7 @@ namespace graphics::fsr::windows
 {
 
     /// Drives the SDK swapchain and interpolator from the same device and submitted scene.
-    class Generation final : public runner::render::vulkan::Presentation
+    class Generation final : public foundry::host::render::vulkan::Presentation
     {
     public:
         /// @param source SDK entry points and renderer device.
@@ -44,10 +44,10 @@ namespace graphics::fsr::windows
         /// @param queues Three independently synchronized renderer queues.
         /// @param functions Presentation entry points to install on success.
         /// @return Replacement swapchain or null on failure.
-        VkSwapchainKHR Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept override;
+        VkSwapchainKHR Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept override;
         /// @param commands Recording after acquisition and before final blit.
         /// @param frame Frame to present.
-        void Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept override;
+        void Prepare(VkCommandBuffer commands, const foundry::host::render::PresentInfo& frame) noexcept override;
         /// Waits for the SDK's presentation worker.
         void Drain() noexcept override;
         /// Releases effect, swapchain and function table in dependency order.

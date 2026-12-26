@@ -25,7 +25,7 @@ namespace graphics::fsr
         /// @param frame Current signals.
         /// @param colour The scene before HUD rendering.
         /// @param reset Discard feedback on a cut.
-        void Run(const Reconstruction& frame, const runner::render::vulkan::Input& colour, bool reset);
+        void Run(const Reconstruction& frame, const foundry::host::render::vulkan::Input& colour, bool reset);
 
     private:
         const ffxFunctions& api;                          ///< Library outlives all contexts.

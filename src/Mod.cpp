@@ -5,8 +5,8 @@
 #include <foundry/display/DisplaySettings.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
-#include <runner/nv2a/GPU.hpp>
-#include <runner/render/Renderer.hpp>
+#include <foundry/host/nv2a/GPU.hpp>
+#include <foundry/host/render/Renderer.hpp>
 
 #include <algorithm>
 #include <array>
@@ -58,8 +58,8 @@ namespace graphics
             /// @param context Borrowed bFoundry configuration and hooks.
             /// @param supportsBlur Whether the instruction sites have been verified.
             Graphics(foundry::ModContext& context, bool supportsBlur) :
-                gpu(*context.Runner.GPU),
-                textures(*context.Runner.Disc, context.Runner.GPU->GetTextureCache(), context.Directory, context.DataDirectory),
+                gpu(*context.Host.GPU),
+                textures(*context.Runner.Disc, context.Host.GPU->GetTextureCache(), context.Directory, context.DataDirectory),
                 settings(context, textures, supportsBlur)
             {
                 if (supportsBlur)
@@ -73,7 +73,7 @@ namespace graphics
                 gpu.SetTextureSampling(&Settings::Filter);
                 // Temporary fix for Navi 33 while the Linux firmware lacks graphics UserQ.
                 // Use the presenter's measured frame time, including when MONITOR is set to unlimited.
-                const auto& caps = context.Runner.Renderer->GetCapabilities();
+                const auto& caps = context.Host.Renderer->GetCapabilities();
                 if (BGRAPHICS_LINUX && caps.FrameTiming && IsNavi33(caps.DeviceName))
                     pacedDisplay = foundry::GetRuntime().GetFeatures().GetDisplay();
                 if (pacedDisplay)
@@ -93,7 +93,7 @@ namespace graphics
             }
 
         private:
-            runner::nv2a::GPU& gpu;                                    ///< Owner of the sampling callback.
+            foundry::host::nv2a::GPU& gpu;                             ///< Owner of the sampling callback.
             TextureSource textures;                                    ///< Disconnected after the settings are removed.
             Settings settings;                                         ///< Settings contributed to the display pages.
             foundry::display::DisplaySettings* pacedDisplay = nullptr; ///< Runtime that accepted the temporary ceiling.
@@ -106,7 +106,7 @@ namespace graphics
         /// @return Whether the module started successfully.
         bool Start(foundry::ModContext& context)
         {
-            if (context.Runner.Version != runner::Context::CurrentVersion || !context.Runner.GPU || !context.Runner.Renderer || !context.Runner.Disc || !context.Runner.Machine || Active)
+            if (context.Runner.Version != runner::Context::CurrentVersion || !context.Host.GPU || !context.Host.Renderer || !context.Runner.Disc || !context.Runner.Machine || Active)
                 return false;
             foundry::Mod::Initialize(context);
             try

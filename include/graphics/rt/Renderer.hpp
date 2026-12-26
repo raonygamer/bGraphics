@@ -36,7 +36,7 @@ namespace graphics::rt
         /// @param poses Animated draw data shared with reconstruction.
         /// @param lights Local sources at the current world boundary.
         /// @param lens Original projection before subpixel jitter.
-        void Record(runner::render::Backend& backend, gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
+        void Record(foundry::host::render::Backend& backend, gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& camera, const Options& options, const scene::Geometry& data, scene::Poses& poses, const scene::Camera::Vector& lens, const raster::LightSet& lights);
 
         /// Selects where the next recording copies its signals.
         ///
@@ -49,23 +49,23 @@ namespace graphics::rt
         /// Resolves a lighting diagnostic again after the title's translucent effects.
         /// @param backend Playback backend for the original attachments.
         /// @param scene Colour source before the interface and reconstruction.
-        void BeforeInterface(runner::render::Backend& backend, const runner::render::SceneInfo& scene);
+        void BeforeInterface(foundry::host::render::Backend& backend, const foundry::host::render::SceneInfo& scene);
 
         /// @param pass Same submission after a deferred first-person draw.
         /// @param info Attachments containing the late model and its stencil.
         /// @param relight Replace the model's original illumination.
         /// @param reflect Include its reflective materials.
-        void Foreground(const gpu::Pass& pass, const runner::render::PassInfo& info, bool relight, bool reflect);
+        void Foreground(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, bool relight, bool reflect);
 
     private:
         /// Lighting fields owned by the current submission, valid through the interface boundary.
         struct Diagnostic
         {
-            runner::render::PassInfo Source = {}; ///< Original depth and colour attachment identities.
-            const gpu::Image* Guides = nullptr;   ///< Surface or volume guide at the selected frame index.
-            const gpu::Image* Signal = nullptr;   ///< Filtered light before the game's later passes.
-            const gpu::Image* Sun = nullptr;      ///< Sun visibility at every pixel, when traced there.
-            bool Air = false;                     ///< Whether to use the scattering resolve.
+            foundry::host::render::PassInfo Source = {}; ///< Original depth and colour attachment identities.
+            const gpu::Image* Guides = nullptr;          ///< Surface or volume guide at the selected frame index.
+            const gpu::Image* Signal = nullptr;          ///< Filtered light before the game's later passes.
+            const gpu::Image* Sun = nullptr;             ///< Sun visibility at every pixel, when traced there.
+            bool Air = false;                            ///< Whether to use the scattering resolve.
         };
 
         Diagnostic diagnostic; ///< Empty outside lighting inspection.
@@ -84,7 +84,7 @@ namespace graphics::rt
         /// @param lights Emitters captured from the game.
         /// @param mask Foreground and material stencil, if available.
         /// @return Current diffuse history for compatible hemisphere samples.
-        const gpu::Image* Illuminate(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
+        const gpu::Image* Illuminate(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, bool fixedView, const Options& options, const scene::Geometry& data, const raster::LightSet& lights, VkImageView mask);
         /// Traces occlusion and the sun at every pixel and filters them as one signal.
         ///
         /// @param pass Active recording and attachments.
@@ -97,13 +97,13 @@ namespace graphics::rt
         /// @param steady Whether the previous frame's sun is this one.
         /// @param mask Foreground and material stencil.
         /// @return The sun's filtered visibility.
-        const gpu::Image* FilterJointly(const gpu::Pass& pass, const runner::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask);
+        const gpu::Image* FilterJointly(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, Submission& frame, const scene::Camera& camera, const scene::Camera& prior, const Options& options, const scene::Geometry& data, bool steady, VkImageView mask);
         /// Adds in-scattered light after the last surface operation.
         /// @param backend Renderer that finished the surface lighting.
         /// @param info Destination world attachments.
         /// @param frame Slot retaining the integrated volume.
         /// @param mask Foreground stencil, if available.
-        void DrawAir(runner::render::Backend& backend, const runner::render::PassInfo& info, Submission& frame, VkImageView mask);
+        void DrawAir(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& info, Submission& frame, VkImageView mask);
         /// Copies a finished signal when this frame is being captured.
         ///
         /// @param pass Recording scope outside rendering.

@@ -57,7 +57,7 @@ namespace
         Check(image->Size.Width == 12 && image->Size.Height == 6, "base extent");
         if (compressed)
         {
-            Check(image->PixelFormat == runner::render::Format::BC7 && image->Pixels.size() == 40, "BC7 blocks");
+            Check(image->PixelFormat == foundry::host::render::Format::BC7 && image->Pixels.size() == 40, "BC7 blocks");
         }
         else
         {

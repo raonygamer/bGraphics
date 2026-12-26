@@ -49,7 +49,7 @@ namespace graphics::raster
         return idle && last == UINT32_MAX;
     }
 
-    void Bloom::Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Lens& options)
+    void Bloom::Record(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Lens& options)
     {
         last = pass.Slot;
         auto& slot = frames.at(pass.Slot);
