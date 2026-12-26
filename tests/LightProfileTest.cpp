@@ -1,5 +1,6 @@
 #include <graphics/scene/Emitter.hpp>
 #include <graphics/scene/LightProfile.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -22,7 +23,7 @@ namespace
 }
 
 /// @return Zero if campaign recipes, local overrides and emitter packing agree.
-int main()
+static int Run()
 {
     using namespace graphics::scene;
     unsigned total = 0;
@@ -149,3 +150,5 @@ int main()
     }
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

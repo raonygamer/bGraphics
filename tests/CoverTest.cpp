@@ -1,4 +1,5 @@
 #include <graphics/scene/Emitter.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -55,7 +56,7 @@ namespace
 }
 
 /// @return Zero if the opening and louvre of a strip light are measured in any placement and reach the packed record.
-int main()
+static int Run()
 {
     // Dimensions of the louvred strips in Tivliz Asylum, in metres.
     for (const bool turned : { false, true })
@@ -136,3 +137,5 @@ int main()
     }
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

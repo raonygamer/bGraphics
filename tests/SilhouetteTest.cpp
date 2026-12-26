@@ -1,4 +1,5 @@
 #include <graphics/scene/SilhouetteLibrary.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -33,7 +34,7 @@ namespace
     }
 }
 
-int main()
+static int Run()
 {
     auto mesh = Silhouette::Load(MESH_DIRECTORY "/TreeHero.bin");
     if (!mesh || mesh->GetIdentity().Width != 256 || mesh->GetIdentity().Height != 256)
@@ -65,3 +66,5 @@ int main()
         return 6;
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

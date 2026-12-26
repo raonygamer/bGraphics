@@ -1,12 +1,13 @@
 #include <graphics/raster/ParticleTracker.hpp>
 #include <graphics/scene/Fixture.hpp>
 #include <runner/d3d/D3DLayout.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <cmath>
 
 /// @return Zero if world lights, spot cones, clustering and temporal response match the active view.
-int main()
+static int Run()
 {
     using namespace graphics::raster;
     runner::d3d::layout::Light light = {};
@@ -748,3 +749,5 @@ int main()
     }
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

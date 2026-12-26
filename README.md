@@ -140,7 +140,8 @@ git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan
 git -C vendor/Real-ESRGAN-ncnn-vulkan -c url.https://github.com/.insteadOf=git@github.com: submodule update --init src/ncnn
 git -C vendor/Real-ESRGAN-ncnn-vulkan/src/ncnn submodule update --init glslang
 cmake --preset linux-release
-cmake --build --preset linux-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+cmake --build --preset linux-release --target bGraphics brunner-tests -j "$(( $(nproc) * 4 / 5 ))"
+out/build/linux-release/tests/brunner-tests --list
 ctest --test-dir out/build/linux-release --output-on-failure
 bash tools/format.sh --check
 doxygen Doxyfile
@@ -155,7 +156,7 @@ cmake -S ../bRunner --preset android-a64-release -DBRUNNER_ANDROID_MOD_SOURCES="
 cmake --build ../bRunner/out/build/android-a64-release --target bRunnerApk -j2
 ```
 
-To build the Android unit tests, configure with `-DBGRAPHICS_BUILD_TESTS=ON` and build the `bGraphicsTests` target. Run the test programs on the target alongside their shared libraries, with `assets/lighting` and `assets/meshes` relative to the working directory.
+To build the Android unit tests, configure with `-DBGRAPHICS_BUILD_TESTS=ON` and build the `brunner-tests` target. Run `tests/brunner-tests` on the target alongside their shared libraries, with `assets/lighting` and `assets/meshes` relative to the working directory.
 
 The [Real-ESRGAN fork](https://github.com/raonygamer/Real-ESRGAN-ncnn-vulkan) adds a switch for tile progress on stderr. bGraphics switches it off because the Texture Upscaler page already reports generation progress. Model loading and inference errors remain visible.
 
@@ -165,7 +166,7 @@ To cross-compile for Windows x64 on Linux, set `XWIN_ROOT` to the directory prod
 
 ```sh
 cmake --preset windows-release -DCMAKE_TOOLCHAIN_FILE="$PWD/../bRunner/cmake/toolchains/xwin.cmake"
-cmake --build --preset windows-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+cmake --build --preset windows-release --target bGraphics brunner-tests -j "$(( $(nproc) * 4 / 5 ))"
 ```
 
 ## Source and licenses

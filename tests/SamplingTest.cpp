@@ -1,11 +1,12 @@
 #include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/OutputRate.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <cmath>
 
 /// @return Zero when sampling follows monitor settings and recovers the unmodified renderer.
-int main()
+static int Run()
 {
     using namespace graphics::fsr;
     using namespace std::chrono_literals;
@@ -63,3 +64,5 @@ int main()
     const auto off = Sample(0, Input, 0, Output);
     return off.Resolve || off.Height || off.X || off.Y || off.LevelBias ? 6 : 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

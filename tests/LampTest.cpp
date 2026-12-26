@@ -1,6 +1,7 @@
 #include <graphics/scene/LightProfile.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <bjit/guest/Machine.hpp>
 #include <foundry/black/Streaming.hpp>
@@ -23,7 +24,7 @@ namespace
 }
 
 /// @return Zero if area switching preserves both offscreen casters and lights while damage removes the right parts.
-int main()
+static int Run()
 {
     using namespace graphics::scene;
     using foundry::GPointer;
@@ -123,3 +124,5 @@ int main()
         return 10;
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

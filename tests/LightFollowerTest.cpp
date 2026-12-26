@@ -1,9 +1,10 @@
 #include <graphics/rt/LightFollower.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <cmath>
 
 /// @return Zero if stored light can follow the live lights from frame to frame.
-int main()
+static int Run()
 {
     using namespace graphics;
     using Event = scene::LightChange::Event;
@@ -69,3 +70,5 @@ int main()
     follower.Follow(lights, true);
     return follower.GetHeirs().empty() && follower.GetChanges().size() == 2 ? 0 : 8;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

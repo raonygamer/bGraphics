@@ -4,9 +4,10 @@
 #include <graphics/raster/Lighting.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Poses.hpp>
+#include <runner/tests/Suite.hpp>
 
 /// @return Whether the captured view preserves the guest camera, including its principal point and depth.
-int main()
+static int Run()
 {
     using graphics::scene::Camera;
     black::RenderCamera source = {};
@@ -220,3 +221,5 @@ int main()
     }
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

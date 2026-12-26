@@ -1,5 +1,6 @@
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Actors.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -7,7 +8,7 @@
 #include <cstring>
 
 /// @return Zero when the model stream agrees with camera projection, blended vertices and receiver cells.
-int main()
+static int Run()
 {
     using namespace graphics::scene;
     {
@@ -533,3 +534,5 @@ int main()
         return 30;
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);
