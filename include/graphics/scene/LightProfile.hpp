@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/scene/Fixture.hpp>
 
 #include <filesystem>
@@ -94,7 +96,7 @@ namespace graphics::scene
         /// @param root Directory containing unit JSON files.
         /// @param area Expected file identity.
         /// @return Fully validated data, throwing before publication on failure.
-        static LightProfile Read(const std::filesystem::path& root, Area area);
+        static LightProfile Read(const runner::package::Path& root, Area area);
         /// Replace one writable override after completing a sibling temporary file.
         /// @param root User lighting directory.
         /// @param area Target unit.

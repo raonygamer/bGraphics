@@ -9,7 +9,7 @@
 
 namespace graphics
 {
-    TextureSource::TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data) :
+    TextureSource::TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const runner::package::Path& package, const std::filesystem::path& data) :
         disc(source),
         gpu(destination),
         models(package / "assets" / "models"),

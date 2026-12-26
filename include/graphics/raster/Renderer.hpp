@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Dispatch.hpp>
 #include <graphics/gpu/LightBuffer.hpp>
 #include <graphics/raster/Options.hpp>
@@ -13,7 +15,7 @@ namespace graphics::raster
     public:
         /// @param pass Recording context for device discovery.
         /// @param directory Packaged shader directory.
-        Renderer(const gpu::Pass& pass, const std::filesystem::path& directory);
+        Renderer(const gpu::Pass& pass, const runner::package::Path& directory);
         /// Drains pending uses before the last resources disappear.
         ~Renderer();
         /// @param slot Completed frame.
@@ -33,7 +35,7 @@ namespace graphics::raster
     private:
         std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
         struct Targets;
-        std::filesystem::path path;                              ///< Packaged material shaders.
+        runner::package::Path path;                              ///< Packaged material shaders.
         gpu::Device device;                                      ///< Allocation and format limits.
         std::unique_ptr<Shadows> shadows;                        ///< Optional directional program.
         bool fallback = false;                                   ///< Use contact shadows on devices without layered depth support.

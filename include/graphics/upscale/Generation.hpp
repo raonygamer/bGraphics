@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/upscale/Cache.hpp>
 
 namespace graphics::upscale
@@ -14,7 +16,7 @@ namespace graphics::upscale
         /// @param models Directory of packaged weights.
         /// @param settings Player's recipe for this pass.
         /// @return Empty when inference is available.
-        std::string Start(const std::filesystem::path& models, const Options& settings);
+        std::string Start(const runner::package::Path& models, const Options& settings);
         /// Processes exactly one missing entry.
         /// @param surface Eligible image with source location.
         /// @param cache Destination recipe.

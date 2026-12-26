@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Dispatch.hpp>
 #include <graphics/scene/LightProfile.hpp>
 
@@ -11,7 +13,7 @@ namespace graphics::raster
     public:
         /// @param pass Initial playback scope.
         /// @param folder Raster shader directory.
-        Bloom(const gpu::Pass& pass, const std::filesystem::path& folder);
+        Bloom(const gpu::Pass& pass, const runner::package::Path& folder);
         /// Drain any final submissions during shutdown.
         ~Bloom();
         /// @param slot Completed renderer slot.

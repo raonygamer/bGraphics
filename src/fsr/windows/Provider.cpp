@@ -18,9 +18,19 @@ namespace graphics::fsr
         }
     }
 
-    Provider::Provider(const std::filesystem::path& directory)
+    Provider::Provider(const runner::package::Path& directory)
     {
-        const auto folder = std::filesystem::absolute(directory);
+        try
+        {
+            files.emplace(directory / "amd_fidelityfx_loader_vk.dll", runner::platform::NativeFile::Kind::Library);
+        }
+        catch (const std::exception& error)
+        {
+            ready = true;
+            foundry::Logger::Warn("fsr: provider files unavailable ({})", error.what());
+            return;
+        }
+        const auto folder = files->GetPath().parent_path();
         generator = Load(folder, L"amd_fidelityfx_framegeneration_vk.dll");
         upscaler = Load(folder, L"amd_fidelityfx_upscaler_vk.dll");
         loader = Load(folder, L"amd_fidelityfx_loader_vk.dll");

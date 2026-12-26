@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <foundry/host/Context.hpp>
 #include <foundry/host/render/DrawTypes.hpp>
 #include <foundry/host/render/PassObserver.hpp>
@@ -81,7 +83,7 @@ namespace graphics::antialiasing
         foundry::host::render::TargetHandle edges;     ///< Luma discontinuities.
         foundry::host::render::TargetHandle weights;   ///< Neighbour influence.
         foundry::host::render::Extent extent;          ///< Dimensions shared by the intermediate targets.
-        std::filesystem::path assets;                  ///< Package root for explicit activation.
+        runner::package::Path assets;                  ///< Package root for explicit activation.
         std::mutex packageMutex;                       ///< Held only while transferring a newly enabled filter.
         std::unique_ptr<Package> pending;              ///< Data in transit to the playback thread.
         bool available = false;                        ///< Registered for ordered playback.

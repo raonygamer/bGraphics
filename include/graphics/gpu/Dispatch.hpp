@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 
 #include <array>
@@ -35,7 +37,7 @@ namespace graphics::gpu
         /// @param folder Directory containing the shader modules.
         /// @param slots Number of renderer completion slots.
         /// @param linear Binding of the shared linear sampler.
-        Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots, std::uint32_t linear = 1);
+        Dispatch(const Device& device, runner::package::Path folder, std::uint32_t slots, std::uint32_t linear = 1);
         /// Destroys pipelines after the last submission has drained.
         ~Dispatch();
         /// No shared ownership of handles.
@@ -101,7 +103,7 @@ namespace graphics::gpu
         std::pair<const Program&, VkDescriptorSet> Bind(const Pass& pass, std::string_view shader, std::initializer_list<Binding> images, std::span<const VkDescriptorBufferInfo> uniforms, Output output);
         static constexpr VkDeviceSize Capacity = 8192;                                                     ///< Uniform budget for one frame.
         VkDevice owner;                                                                                    ///< Borrowed from the renderer.
-        std::filesystem::path directory;                                                                   ///< Packaged programs.
+        runner::package::Path directory;                                                                   ///< Packaged programs.
         std::vector<Arena> frames;                                                                         ///< One per submission slot.
         Arena* current = nullptr;                                                                          ///< Recycled arena on the playback thread.
         VkDeviceSize alignment;                                                                            ///< Required alignment for descriptor offsets.

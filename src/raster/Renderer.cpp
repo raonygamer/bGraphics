@@ -35,7 +35,7 @@ namespace graphics::raster
         }
     };
 
-    Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& directory) :
+    Renderer::Renderer(const gpu::Pass& pass, const runner::package::Path& directory) :
         path(directory),
         device(pass),
         emitters(pass.SlotCount),

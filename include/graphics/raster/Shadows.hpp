@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Programs.hpp>
 #include <graphics/raster/Lighting.hpp>
 
@@ -12,7 +14,7 @@ namespace graphics::raster
         /// @param device Renderer device.
         /// @param pass Scope for device function lookup.
         /// @param path Packaged shader directory.
-        Shadows(const gpu::Device& device, const gpu::Pass& pass, const std::filesystem::path& path);
+        Shadows(const gpu::Device& device, const gpu::Pass& pass, const runner::package::Path& path);
         /// Releases depth pipelines and layouts after idle.
         ~Shadows();
         /// @param slot Completed submission.
@@ -40,7 +42,7 @@ namespace graphics::raster
         /// @param path Shader directory.
         /// @param cutouts True for alpha-tested material ranges.
         /// @return Pipeline for the selected vertex stream.
-        VkPipeline CreatePipeline(const std::filesystem::path& path, bool cutouts);
+        VkPipeline CreatePipeline(const runner::package::Path& path, bool cutouts);
         /// Releases partially or completely initialized resources.
         void Destroy() noexcept;
         const gpu::Device& device;             ///< Allocation domain of the raster renderer.

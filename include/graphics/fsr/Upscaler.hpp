@@ -1,8 +1,10 @@
 #pragma once
+
 #include <graphics/fsr/History.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/SkinMotion.hpp>
 #include <graphics/gpu/Dispatch.hpp>
+#include <runner/package/Path.hpp>
 
 namespace graphics::fsr
 {
@@ -14,7 +16,7 @@ namespace graphics::fsr
     public:
         /// @param pass First valid view.
         /// @param directory Packaged compute programs.
-        Upscaler(const gpu::Pass& pass, const std::filesystem::path& directory);
+        Upscaler(const gpu::Pass& pass, const runner::package::Path& directory);
         /// Waits for outstanding work at shutdown only.
         ~Upscaler();
         /// @param slot Completed renderer frame.

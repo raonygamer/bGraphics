@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <numbers>
 #include <numeric>
+#include <runner/package/Input.hpp>
 #include <stdexcept>
 
 namespace graphics::scene
@@ -150,11 +151,11 @@ namespace graphics::scene
         return { 1, std::exp(mass * (Depth[0] - Depth[1])), std::exp(mass * (Depth[0] - Depth[2])) };
     }
 
-    LightProfile LightProfile::Read(const std::filesystem::path& root, Area area)
+    LightProfile LightProfile::Read(const runner::package::Path& root, Area area)
     {
         const auto file = root / area.File();
-        Require(std::filesystem::file_size(file) <= 4u * 1024u * 1024u);
-        std::ifstream stream(file);
+        Require(file.GetSize() <= 4u * 1024u * 1024u);
+        runner::package::Input stream(file);
         const auto document = JSON::parse(stream);
         Require(document.at("version") == 1 && document.at("level") == area.Level && document.at("unit") == area.Unit);
         LightProfile profile;

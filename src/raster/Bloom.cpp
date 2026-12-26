@@ -26,7 +26,7 @@ namespace graphics::raster
         }
     };
 
-    Bloom::Bloom(const gpu::Pass& pass, const std::filesystem::path& folder) :
+    Bloom::Bloom(const gpu::Pass& pass, const runner::package::Path& folder) :
         device(pass),
         programs(device, folder, pass.SlotCount),
         frames(pass.SlotCount)

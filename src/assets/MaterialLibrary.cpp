@@ -6,8 +6,8 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <fstream>
 #include <optional>
+#include <runner/package/Input.hpp>
 
 namespace graphics::assets
 {
@@ -24,9 +24,9 @@ namespace graphics::assets
         /// Reads the base level of an uncompressed BGRA8 DDS.
         /// @param path File to read.
         /// @return The image, or empty for a missing, malformed or differently encoded file.
-        std::optional<Image> ReadDDS(const std::filesystem::path& path)
+        std::optional<Image> ReadDDS(const runner::package::Path& path)
         {
-            std::ifstream file(path, std::ios::binary);
+            runner::package::Input file(path, std::ios::binary);
             std::array<std::uint32_t, 32> header = {};
             if (!file || !file.read(reinterpret_cast<char*>(header.data()), sizeof(header)))
                 return {};
@@ -94,17 +94,27 @@ namespace graphics::assets
         }
     }
 
-    void MaterialLibrary::Load(const std::filesystem::path& directory, const Catalog& catalog, std::stop_token stop)
+    void MaterialLibrary::Load(const runner::package::Path& directory, const Catalog& catalog, std::stop_token stop)
     {
         if (ready.load(std::memory_order_acquire))
             return;
-        std::error_code error;
-        for (std::filesystem::recursive_directory_iterator it(directory, error), end; !error && it != end && !stop.stop_requested(); it.increment(error))
+        auto entries = directory.GetChildren();
+        while (!entries.empty() && !stop.stop_requested())
         {
-            const auto& path = it->path();
-            const auto stem = path.stem().string();
-            if (path.extension() != ".dds")
+            auto path = std::move(entries.back());
+            entries.pop_back();
+            if (path.IsDirectory())
+            {
+                if (!path.IsArchived() && std::filesystem::is_symlink(path.GetPath()))
+                    continue;
+                for (auto& child : path.GetChildren())
+                    entries.push_back(std::move(child));
                 continue;
+            }
+            const auto name = path.GetName();
+            if (name.extension() != ".dds")
+                continue;
+            const auto stem = name.stem().string();
             // A channel file is read with its colour, unless it names a disc texture itself.
             const bool channel = stem.size() > 2 && stem[stem.size() - 2] == '_' && std::string_view("srn").contains(stem.back());
             const auto found = catalog.Named(stem);
@@ -123,7 +133,7 @@ namespace graphics::assets
             }
             const auto sibling = [&](const char* suffix)
             {
-                return ReadDDS(path.parent_path() / (stem + suffix + ".dds"));
+                return ReadDDS(path.GetParent() / (stem + suffix + ".dds"));
             };
             const auto specular = sibling("_s"), roughness = sibling("_r"), normal = sibling("_n");
             const auto w = colour->Width, h = colour->Height;

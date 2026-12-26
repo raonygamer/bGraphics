@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <foundry/GPointer.hpp>
 #include <foundry/debug/http/ModCommand.hpp>
 #include <foundry/host/Context.hpp>
@@ -196,7 +198,7 @@ namespace graphics::scene
         std::uint64_t shaded = UINT64_MAX;                                           ///< Last frame with raster enhancements.
         std::atomic<bool> rasterFailed = { false };                                  ///< Raster programs failed to initialize.
         scene::Level level;                                                          ///< Checked snapshots of the two streaming slots.
-        std::filesystem::path directory;                                             ///< Packaged shader modules.
+        runner::package::Path directory;                                             ///< Packaged shader modules.
         fsr::Options reconstruction;                                                 ///< Temporal settings captured with the next camera.
         std::unique_ptr<fsr::Upscaler> upscaler;                                     ///< Playback state for the active frame slots.
         std::atomic<bool> unavailable = { false };                                   ///< Reconstruction failure on this device.

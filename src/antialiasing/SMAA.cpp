@@ -6,7 +6,7 @@
 #include <foundry/host/render/Backend.hpp>
 #include <foundry/host/render/Renderer.hpp>
 
-#include <fstream>
+#include <runner/package/Input.hpp>
 #include <span>
 #include <vector>
 
@@ -21,9 +21,9 @@ namespace graphics::antialiasing
         /// @param expected Exact element count for lookup tables, zero for shader modules.
         /// @return Complete data or an empty vector for an unreadable or malformed asset.
         template <typename T>
-        std::vector<T> Read(const std::filesystem::path& path, std::size_t expected = 0)
+        std::vector<T> Read(const runner::package::Path& path, std::size_t expected = 0)
         {
-            std::ifstream file(path, std::ios::binary | std::ios::ate);
+            runner::package::Input file(path, std::ios::binary | std::ios::ate);
             const std::streamoff bytes = file.tellg();
             if (bytes <= 0 || bytes > 1024 * 1024 || bytes % sizeof(T) || (expected && static_cast<std::size_t>(bytes) != expected * sizeof(T)))
                 return {};

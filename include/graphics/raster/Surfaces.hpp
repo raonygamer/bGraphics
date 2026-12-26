@@ -1,4 +1,5 @@
 #pragma once
+
 #include <array>
 #include <filesystem>
 #include <foundry/host/nv2a/Kelvin.hpp>
@@ -8,6 +9,7 @@
 #include <graphics/raster/Options.hpp>
 #include <graphics/raster/ParticleLighting.hpp>
 #include <graphics/scene/Camera.hpp>
+#include <runner/package/Path.hpp>
 #include <unordered_map>
 
 namespace foundry::host::nv2a
@@ -41,7 +43,7 @@ namespace graphics::raster
         /// @param textures Recorded texture identities.
         /// @param path Directory containing the compiled material programs.
         /// @param sets Unlit texture sets supplying material channels.
-        Surfaces(foundry::host::render::Renderer& recorder, const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets);
+        Surfaces(foundry::host::render::Renderer& recorder, const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures, const runner::package::Path& path, const assets::MaterialLibrary& sets);
         /// Releases shader handles after the final draw has been recorded.
         ~Surfaces();
         /// @param options Published material settings.
@@ -134,7 +136,7 @@ namespace graphics::raster
         const bjit::guest::Machine& machine;                                          ///< Owner of original texture memory.
         const foundry::host::nv2a::TextureCache& cache;                               ///< Content identities.
         std::unique_ptr<ParticleLighting> emitters;                                   ///< Only allocated while collecting local lights.
-        std::filesystem::path directory;                                              ///< Packaged material programs.
+        runner::package::Path directory;                                              ///< Packaged material programs.
         foundry::host::render::Renderer& renderer;                                    ///< Shader owner.
         foundry::host::render::ShaderHandle foliage;                                  ///< Alpha-tested coverage material.
         foundry::host::render::ShaderHandle model;                                    ///< Opaque model material.

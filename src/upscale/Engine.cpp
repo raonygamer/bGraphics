@@ -6,6 +6,7 @@
 #include <graphics/upscale/Engine.hpp>
 #include <ranges>
 #include <realesrgan.h>
+#include <runner/platform/NativeFile.hpp>
 #include <utility>
 
 namespace graphics::upscale
@@ -68,7 +69,7 @@ namespace graphics::upscale
             ncnn::destroy_gpu_instance();
     }
 
-    std::string Engine::Open(const std::filesystem::path& models, const Options& settings)
+    std::string Engine::Open(const runner::package::Path& models, const Options& settings)
     {
         options = settings;
         factor = options.Network == Model::Fast ? options.Scale : 4;
@@ -79,8 +80,7 @@ namespace graphics::upscale
             name = std::format("realesr-animevideov3-x{}", factor);
         const auto params = models / (name + ".param");
         const auto weights = models / (name + ".bin");
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(params, error) || !std::filesystem::is_regular_file(weights, error))
+        if (!params.IsFile() || !weights.IsFile())
             return "MODEL FILES MISSING";
         if (ncnn::create_gpu_instance() != 0)
             return "GPU INITIALIZATION FAILED";
@@ -100,7 +100,9 @@ namespace graphics::upscale
             tile = 200;
         network = std::make_unique<RealESRGAN>(device, options.Augment);
         network->report_progress = false;
-        if (network->load(params.native(), weights.native()) != 0)
+        const runner::platform::NativeFile parameters(params);
+        const runner::platform::NativeFile model(weights);
+        if (network->load(parameters.GetPath().native(), model.GetPath().native()) != 0)
             return "MODEL LOAD FAILED";
         network->scale = static_cast<int>(factor);
         network->prepadding = Margin;

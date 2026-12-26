@@ -1,9 +1,11 @@
 #pragma once
+
 #include <filesystem>
 #include <graphics/assets/Catalog.hpp>
 #include <graphics/upscale/ImageOps.hpp>
 #include <memory>
 #include <optional>
+#include <runner/package/Path.hpp>
 #include <string>
 #include <string_view>
 
@@ -60,7 +62,7 @@ namespace graphics::upscale
         /// @param models Package model directory.
         /// @param settings Selected network and tile options.
         /// @return An actionable error, empty on success.
-        std::string Open(const std::filesystem::path& models, const Options& settings);
+        std::string Open(const runner::package::Path& models, const Options& settings);
         /// @param surface Source texture.
         /// @return Pixel count including the border supplied to the network.
         static std::uint64_t InputPixels(const assets::Surface& surface);

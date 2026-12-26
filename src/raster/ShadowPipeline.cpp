@@ -3,7 +3,7 @@
 
 namespace graphics::raster
 {
-    Shadows::Shadows(const gpu::Device& owner, const gpu::Pass& pass, const std::filesystem::path& path) :
+    Shadows::Shadows(const gpu::Device& owner, const gpu::Pass& pass, const runner::package::Path& path) :
         device(owner),
         pending(pass.SlotCount)
     {
@@ -45,7 +45,7 @@ namespace graphics::raster
         vkDestroyDescriptorSetLayout(device.Handle, set, nullptr);
     }
 
-    VkPipeline Shadows::CreatePipeline(const std::filesystem::path& path, bool cutouts)
+    VkPipeline Shadows::CreatePipeline(const runner::package::Path& path, bool cutouts)
     {
         using Vertex = scene::Canopy::Vertex;
         const VkVertexInputBindingDescription binding = { 0, cutouts ? std::uint32_t(sizeof(Vertex)) : 12u, VK_VERTEX_INPUT_RATE_VERTEX };

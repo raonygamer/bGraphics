@@ -44,7 +44,7 @@ namespace graphics::raster
         }
     }
 
-    Surfaces::Surfaces(foundry::host::render::Renderer& recorder, const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures, const std::filesystem::path& path, const assets::MaterialLibrary& sets) :
+    Surfaces::Surfaces(foundry::host::render::Renderer& recorder, const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures, const runner::package::Path& path, const assets::MaterialLibrary& sets) :
         machine(source),
         cache(textures),
         directory(path),

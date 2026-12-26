@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <foundry/host/render/vulkan/Presentation.hpp>
 #include <graphics/fsr/Interpolation.hpp>
 #include <graphics/fsr/OutputRate.hpp>
@@ -14,7 +16,7 @@ namespace graphics::fsr
     {
     public:
         /// @param shaders Directory of the optical flow and interpolation programs.
-        explicit Generation(std::filesystem::path shaders) :
+        explicit Generation(runner::package::Path shaders) :
             directory(std::move(shaders))
         {
         }
@@ -100,7 +102,7 @@ namespace graphics::fsr
         Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
         bool delegated = false;                               ///< The alternative currently owns the presentation chain.
         static thread_local Generation* Current;              ///< Native swapchain owner from Open through Close on the playback thread.
-        std::filesystem::path directory;                      ///< Shader modules.
+        runner::package::Path directory;                      ///< Shader modules.
         VkPhysicalDevice physical = {};                       ///< Renderer adapter.
         VkDevice device = {};                                 ///< Renderer device.
         bool supported = false;                               ///< Required compute features.

@@ -10,7 +10,7 @@ namespace graphics::rt
         return Names[static_cast<std::size_t>(stage)];
     }
 
-    Programs::Programs(const gpu::Device& device, std::filesystem::path path) :
+    Programs::Programs(const gpu::Device& device, runner::package::Path path) :
         owner(device.Handle),
         directory(std::move(path))
     {
@@ -73,7 +73,7 @@ namespace graphics::rt
             return handle;
         const auto suffix = stage >= Stage::Irradiance && stage < Stage::Scattering ? "Masked" : "Metrics";
         const auto name = std::string(Name(stage == Stage::ForegroundResolve ? Stage::RoughResolve : stage)) + (variant ? suffix : "") + (multi ? "MS.spv" : ".spv");
-        handle = gpu::LoadShader(owner, (stage == Stage::Fullscreen ? directory.parent_path() : directory) / name);
+        handle = gpu::LoadShader(owner, (stage == Stage::Fullscreen ? directory.GetParent() : directory) / name);
         return handle;
     }
 

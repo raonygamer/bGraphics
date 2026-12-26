@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/assets/MaterialLibrary.hpp>
 #include <graphics/upscale/Cache.hpp>
 
@@ -20,7 +22,7 @@ namespace graphics
         /// @param destination GPU-side texture cache.
         /// @param package Mod directory.
         /// @param data Writable mod data directory.
-        TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const std::filesystem::path& package, const std::filesystem::path& data);
+        TextureSource(const runner::Disc& source, foundry::host::nv2a::TextureCache& destination, const runner::package::Path& package, const std::filesystem::path& data);
         /// Detaches from drawing before waiting for an in-flight inference.
         ~TextureSource();
         /// @param baked Whether to sample original lightmaps.
@@ -103,9 +105,9 @@ namespace graphics
         void Reset();
         const runner::Disc& disc;                                                                             ///< Disc lives through Stop.
         foundry::host::nv2a::TextureCache& gpu;                                                               ///< GPU cache receiving images.
-        const std::filesystem::path models;                                                                   ///< Compute assets.
+        const runner::package::Path models;                                                                   ///< Compute assets.
         const std::filesystem::path root;                                                                     ///< Per-player generated images.
-        const std::filesystem::path sets;                                                                     ///< Unlit texture sets in the package.
+        const runner::package::Path sets;                                                                     ///< Unlit texture sets in the package.
         assets::MaterialLibrary materials;                                                                    ///< Read once after the disc index.
         std::atomic<bool> unlit = false;                                                                      ///< Replace colours with unlit sets.
         std::unordered_map<std::uint64_t, std::shared_ptr<const foundry::host::nv2a::TextureImage>> lighting; ///< Constant image for each non-empty lightmap.

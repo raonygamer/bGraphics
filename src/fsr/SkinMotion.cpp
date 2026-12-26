@@ -57,7 +57,7 @@ namespace graphics::fsr
         std::vector<Strip> Draws;               ///< Retained streams in submission order.
     };
 
-    SkinMotion::SkinMotion(const gpu::Device& owner, std::uint32_t slots, const std::filesystem::path& directory) :
+    SkinMotion::SkinMotion(const gpu::Device& owner, std::uint32_t slots, const runner::package::Path& directory) :
         device(owner),
         path(directory),
         frames(slots)

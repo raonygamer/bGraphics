@@ -50,7 +50,7 @@ namespace graphics::rt
         }
     }
 
-    Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& path) :
+    Renderer::Renderer(const gpu::Pass& pass, const runner::package::Path& path) :
         device(pass),
         programs(device, path)
     {

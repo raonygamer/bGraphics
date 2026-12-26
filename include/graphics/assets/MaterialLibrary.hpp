@@ -1,6 +1,8 @@
 #pragma once
+
 #include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/assets/Catalog.hpp>
+#include <runner/package/Path.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -32,7 +34,7 @@ namespace graphics::assets
         /// @param directory Root of the mod's texture sets.
         /// @param catalog Indexed disc textures.
         /// @param stop Cancellation between files.
-        void Load(const std::filesystem::path& directory, const Catalog& catalog, std::stop_token stop);
+        void Load(const runner::package::Path& directory, const Catalog& catalog, std::stop_token stop);
         /// @param hash Disc texture fingerprint.
         /// @return Its set, or null before loading completes and for textures without one. Any thread.
         const Material* Find(std::uint64_t hash) const noexcept;

@@ -1,5 +1,10 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
+#include <optional>
+#include <runner/platform/NativeFile.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 
 #include <api/include/ffx_api_loader.h>
@@ -13,7 +18,7 @@ namespace graphics::fsr
     {
     public:
         /// @param directory Private package directory containing the signed libraries.
-        explicit Provider(const std::filesystem::path& directory);
+        explicit Provider(const runner::package::Path& directory);
         /// Unloads after the last GPU submission and context.
         ~Provider();
         /// Retains sole ownership of the module handles.
@@ -64,13 +69,14 @@ namespace graphics::fsr
         }
 
     private:
-        HMODULE generator = nullptr; ///< Frame interpolation and swapchain provider.
-        HMODULE upscaler = nullptr;  ///< Loaded before the dispatcher resolves its providers.
-        HMODULE loader = nullptr;    ///< Dispatcher.
-        ffxFunctions api = {};       ///< API entry points.
-        VkDeviceContext device = {}; ///< Renderer-owned device.
-        std::uint64_t version = 0;   ///< Preferred supported 4.x release.
-        bool derivatives = false;    ///< Required by the interpolation shader.
-        bool ready = false;          ///< Complete even if the optional provider is missing.
+        std::optional<runner::platform::NativeFile> files; ///< Native sibling DLLs retained until the provider closes.
+        HMODULE generator = nullptr;                       ///< Frame interpolation and swapchain provider.
+        HMODULE upscaler = nullptr;                        ///< Loaded before the dispatcher resolves its providers.
+        HMODULE loader = nullptr;                          ///< Dispatcher.
+        ffxFunctions api = {};                             ///< API entry points.
+        VkDeviceContext device = {};                       ///< Renderer-owned device.
+        std::uint64_t version = 0;                         ///< Preferred supported 4.x release.
+        bool derivatives = false;                          ///< Required by the interpolation shader.
+        bool ready = false;                                ///< Complete even if the optional provider is missing.
     };
 }

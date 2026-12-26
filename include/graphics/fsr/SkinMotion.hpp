@@ -1,6 +1,8 @@
 #pragma once
+
 #include <graphics/fsr/Reconstruction.hpp>
 #include <graphics/scene/Poses.hpp>
+#include <runner/package/Path.hpp>
 
 namespace graphics::fsr
 {
@@ -11,7 +13,7 @@ namespace graphics::fsr
         /// @param owner Renderer device.
         /// @param slots Number of submissions in flight.
         /// @param directory Compiled skinning shaders.
-        SkinMotion(const gpu::Device& owner, std::uint32_t slots, const std::filesystem::path& directory);
+        SkinMotion(const gpu::Device& owner, std::uint32_t slots, const runner::package::Path& directory);
         /// Releases the pipeline after the upscaler has drained.
         ~SkinMotion();
         /// Resources belong to one device.
@@ -41,7 +43,7 @@ namespace graphics::fsr
         /// @return Reusable GPU upload.
         std::shared_ptr<Streams> Upload(const std::shared_ptr<const scene::Skin>& mesh);
         const gpu::Device& device;                  ///< Device owned by the upscaler.
-        std::filesystem::path path;                 ///< Compiled modules.
+        runner::package::Path path;                 ///< Compiled modules.
         VkDescriptorSetLayout set = {};             ///< Depth and two palettes.
         VkPipelineLayout layout = {};               ///< Draw layout.
         std::array<VkPipeline, 3> pipelines = {};   ///< One velocity pipeline per animation layout.

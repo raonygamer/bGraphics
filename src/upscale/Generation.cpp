@@ -10,7 +10,7 @@ namespace graphics::upscale
     {
     }
 
-    std::string Generation::Start(const std::filesystem::path& models, const Options& settings)
+    std::string Generation::Start(const runner::package::Path& models, const Options& settings)
     {
         return engine.Open(models, settings);
     }

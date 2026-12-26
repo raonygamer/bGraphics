@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Capture.hpp>
 #include <graphics/gpu/Timer.hpp>
 #include <graphics/raster/LightSet.hpp>
@@ -18,7 +20,7 @@ namespace graphics::rt
     public:
         /// @param pass First marked pass on the renderer.
         /// @param path Shader module directory.
-        Renderer(const gpu::Pass& pass, const std::filesystem::path& path);
+        Renderer(const gpu::Pass& pass, const runner::package::Path& path);
         /// Waits only at unload, before the last device objects are destroyed.
         ~Renderer();
         /// @param options Initial lighting preferences copied for the compiler before any world pass.

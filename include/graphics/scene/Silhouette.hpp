@@ -1,5 +1,7 @@
 #pragma once
 
+#include <runner/package/Path.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +46,7 @@ namespace graphics::scene
 
         /// @param file Little-endian: width, height, 64-bit hash, point count and index count, then the points and the triangle list.
         /// @return The mesh, or none if the file is missing or damaged.
-        static std::optional<Silhouette> Load(const std::filesystem::path& file);
+        static std::optional<Silhouette> Load(const runner::package::Path& file);
 
         /// @return Picture the mesh was traced from.
         const Identity& GetIdentity() const noexcept
