@@ -10,7 +10,7 @@ namespace recorder
         /// @return Whether the mod started.
         bool Start(foundry::ModContext& context)
         {
-            if (context.Runner.Version != runner::Context::CurrentVersion || !context.Runner.Renderer || !context.Runner.Direct3D || !context.Runner.Machine || Active)
+            if (context.Runner.Version != runner::Context::CurrentVersion || !context.Host.Renderer || !context.Host.Direct3D || !context.Runner.Machine || Active)
                 return false;
             foundry::Mod::Initialize(context);
             try
@@ -37,6 +37,6 @@ namespace recorder
 /// @return This library's callback table, or null for an incompatible loader.
 FOUNDRY_EXPORT const foundry::ModModule* FoundryQueryMod(std::uint32_t version)
 {
-    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &recorder::Start, &recorder::Stop };
+    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &recorder::Start, &recorder::Stop, FOUNDRY_MOD_NAMESPACE };
     return version == Module.Version ? &Module : nullptr;
 }

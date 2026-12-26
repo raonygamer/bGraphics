@@ -5,7 +5,7 @@
 
 #include <foundry/Mod.hpp>
 #include <foundry/debug/http/ModCommand.hpp>
-#include <runner/render/PassObserver.hpp>
+#include <foundry/host/render/PassObserver.hpp>
 
 #include <cstdint>
 #include <deque>
@@ -31,7 +31,7 @@ namespace recorder
     /// numbers of its own, and holds the trigger and the camera when the track says so. What burns, flickers and flies at a
     /// tick is then the same in every recording, however fast a build draws. Playback copies the marked frames as they are
     /// presented, after every mod loaded before this one has drawn.
-    class Recorder final : runner::render::PassObserver
+    class Recorder final : foundry::host::render::PassObserver
     {
     public:
         /// @param context Runner, hooks and data folder of this mod.
@@ -100,11 +100,11 @@ namespace recorder
         /// @param reason First failure of the current request.
         void Fail(std::string reason);
 
-        void MarkedPass(runner::render::Backend& backend, const runner::render::PassInfo& pass, std::span<const std::byte> data) override;
-        void Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame) override;
-        void FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo& frame) override;
+        void MarkedPass(foundry::host::render::Backend& backend, const foundry::host::render::PassInfo& pass, std::span<const std::byte> data) override;
+        void Present(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame) override;
+        void FrameBegin(foundry::host::render::Backend& backend, const foundry::host::render::FrameInfo& frame) override;
 
-        runner::Context& host;                                  ///< Renderer and title.
+        foundry::host::Context& host;                           ///< Renderer and title.
         std::filesystem::path directory;                        ///< Folder of the recordings.
         std::optional<Playback> playback;                       ///< Title thread only.
         std::optional<std::pair<std::uint64_t, Mark>> pending;  ///< Frame and role of the latest mark, playback thread only.

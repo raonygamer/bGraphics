@@ -134,6 +134,6 @@ namespace graphics
 /// @return This library's callback table, or null for an incompatible loader.
 FOUNDRY_EXPORT const foundry::ModModule* FoundryQueryMod(std::uint32_t version)
 {
-    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &graphics::Start, &graphics::Stop };
+    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &graphics::Start, &graphics::Stop, FOUNDRY_MOD_NAMESPACE };
     return version == Module.Version ? &Module : nullptr;
 }

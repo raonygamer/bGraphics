@@ -8,10 +8,10 @@
 #include <foundry/fixes/FrameClock.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
-#include <runner/d3d/Direct3D.hpp>
-#include <runner/nv2a/GPUThread.hpp>
-#include <runner/render/Backend.hpp>
-#include <runner/render/Renderer.hpp>
+#include <foundry/host/d3d/Direct3D.hpp>
+#include <foundry/host/nv2a/GPUThread.hpp>
+#include <foundry/host/render/Backend.hpp>
+#include <foundry/host/render/Renderer.hpp>
 
 #include <algorithm>
 #include <array>
@@ -70,11 +70,11 @@ namespace recorder
     }
 
     Recorder::Recorder(const foundry::ModContext& context) :
-        host(context.Runner),
+        host(context.Host),
         directory(context.DataDirectory / "recordings")
     {
-        const bool present = black::World::Current && black::GameTimer::Frame && black::Random::Particles && black::Random::Weapons && black::WeaponInstance::UpdateFire && black::Display::Current && black::GameCamera::Update && black::DrawList::Draw && foundry::game::Present(foundry::game::CodeSearch(*host.Machine), "recorder", ClockUpdated);
-        if (!present || host.Renderer->GetCapabilities().Backend != runner::render::BackendKind::Vulkan)
+        const bool present = black::World::Current && black::GameTimer::Frame && black::Random::Particles && black::Random::Weapons && black::WeaponInstance::UpdateFire && black::Display::Current && black::GameCamera::Update && black::DrawList::Draw && foundry::game::Present(foundry::game::CodeSearch(*host.Runner.Machine), "recorder", ClockUpdated);
+        if (!present || host.Renderer->GetCapabilities().Backend != foundry::host::render::BackendKind::Vulkan)
             throw std::runtime_error("needs Vulkan and the game's clock, camera and weapons");
         std::filesystem::create_directories(directory);
         context.Hooks.HookInstruction(ClockUpdated[0].Address, [this](bjit::hook::InstructionContext& cpu)
@@ -261,7 +261,7 @@ namespace recorder
             error = std::move(reason);
     }
 
-    void Recorder::MarkedPass(runner::render::Backend&, const runner::render::PassInfo& pass, std::span<const std::byte> data)
+    void Recorder::MarkedPass(foundry::host::render::Backend&, const foundry::host::render::PassInfo& pass, std::span<const std::byte> data)
     {
         Mark mark;
         if (data.size() != sizeof(mark))
@@ -270,7 +270,7 @@ namespace recorder
         pending = { pass.Frame, mark };
     }
 
-    void Recorder::Present(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
+    void Recorder::Present(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame)
     {
         const auto marked = std::exchange(pending, std::nullopt);
         if (!marked || marked->first != frame.Frame)
@@ -316,7 +316,7 @@ namespace recorder
         }
     }
 
-    void Recorder::FrameBegin(runner::render::Backend& backend, const runner::render::FrameInfo&)
+    void Recorder::FrameBegin(foundry::host::render::Backend& backend, const foundry::host::render::FrameInfo&)
     {
         // A frame's slot has returned from the device once as many frames have begun after it.
         while (!copies.empty() && backend.GetFrameIndex() >= copies.front().Frame + copies.front().Slots)
