@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/host/render/vulkan/Pass.hpp>
 
 #include <memory>
@@ -12,10 +14,10 @@ namespace graphics::gpu
     using foundry::host::render::vulkan::Pass;
     /// @param result Result of a required operation.
     /// @param name Operation reported on failure.
-    void Check(VkResult result, std::string_view name);
+    GRAPHICS_API void Check(VkResult result, std::string_view name);
 
     /// Non-owning device information captured on the renderer's playback thread.
-    struct Device
+    struct GRAPHICS_API Device
     {
         VkDevice Handle;                              ///< Renderer device.
         VkPhysicalDeviceMemoryProperties Memory = {}; ///< Available memory types on that device.
@@ -31,7 +33,7 @@ namespace graphics::gpu
     };
 
     /// One buffer and its allocation. Host writes are permitted only on coherent mapped allocations.
-    struct Buffer
+    struct GRAPHICS_API Buffer
     {
         VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
         VkDeviceSize Size = 0;                  ///< Bound storage available for reuse.
@@ -60,7 +62,7 @@ namespace graphics::gpu
     };
 
     /// Image shared between compute dispatches as a storage or sampled image.
-    struct Image
+    struct GRAPHICS_API Image
     {
         VkDevice Owner = VK_NULL_HANDLE;        ///< Device used for destruction.
         VkImage Handle = VK_NULL_HANDLE;        ///< Signal or guide image.

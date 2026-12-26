@@ -1,5 +1,7 @@
 #pragma once
+
 #include <cstdint>
+#include <graphics/Export.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -11,7 +13,7 @@ namespace graphics::assets
 {
     /// Collects what the materials of every container do with the textures of the disc. Containers are added one at a
     /// time, with the textures found in each; a texture named by several materials takes all their roles.
-    class MaterialUsage
+    class GRAPHICS_API MaterialUsage
     {
     public:
         /// A texture referenced by name or by its position in a container.

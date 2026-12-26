@@ -1,4 +1,6 @@
 #pragma once
+
+#include <graphics/Export.hpp>
 #include <graphics/raster/Options.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/Level.hpp>
@@ -7,7 +9,7 @@
 namespace graphics::raster
 {
     /// Scene constants shared by surface, ambient and volumetric passes at b0.
-    struct Lighting
+    struct GRAPHICS_API Lighting
     {
         using Vector = scene::Camera::Vector;   ///< HLSL float4.
         using Rows = std::array<Vector, 6>;     ///< Light-space projection rows for two cascades.
@@ -37,7 +39,7 @@ namespace graphics::raster
         Lighting(const scene::Camera& camera, const Options& options, const Environment& atmosphere, unsigned width, unsigned height);
 
         /// Directional emitter shared by cascade preparation and ray queries.
-        struct Sun
+        struct GRAPHICS_API Sun
         {
             Vector Direction;                            ///< World direction towards the disc.
             Vector Tint;                                 ///< Colour and radiance.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <array>
 #include <deque>
 #include <graphics/gpu/Resources.hpp>
@@ -11,7 +13,7 @@
 namespace graphics::rt
 {
     /// Ray query functions belonging to the active bRunner device.
-    struct RayDevice final : gpu::Device
+    struct GRAPHICS_API RayDevice final : gpu::Device
     {
         PFN_vkCreateAccelerationStructureKHR Create;            ///< Creates a view over the structure's backing allocation.
         PFN_vkDestroyAccelerationStructureKHR Destroy;          ///< Destroys the view before freeing its storage.
@@ -36,7 +38,7 @@ namespace graphics::rt
     };
 
     /// Triangles of one geometry in a bottom-level structure.
-    struct TriangleStream
+    struct GRAPHICS_API TriangleStream
     {
         VkDeviceAddress Positions = 0; ///< First position. Cutouts have the canopy's interleaved vertices, the others bare triples.
         std::uint32_t Vertices = 0;    ///< Vertex count.
@@ -49,7 +51,7 @@ namespace graphics::rt
     };
 
     /// A build result retained until the last frame referring to it retires.
-    class Acceleration
+    class GRAPHICS_API Acceleration
     {
     public:
         /// @param device Device outliving all builds.
@@ -86,7 +88,7 @@ namespace graphics::rt
     };
 
     /// Interleaved cutout triangles and their shader-readable opacity data.
-    struct Foliage
+    struct GRAPHICS_API Foliage
     {
         /// @param device Renderer device.
         explicit Foliage(const RayDevice& device) :
@@ -136,7 +138,7 @@ namespace graphics::rt
     };
 
     /// World-space instances retained independently of the guest's streaming buffers.
-    struct World
+    struct GRAPHICS_API World
     {
         /// @param device Renderer device.
         explicit World(const RayDevice& device) :

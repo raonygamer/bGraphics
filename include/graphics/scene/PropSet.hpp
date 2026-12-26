@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/scene/Camera.hpp>
 #include <memory>
 #include <span>
@@ -8,7 +10,7 @@
 namespace graphics::scene
 {
     /// Immutable local-space triangles from one part of a resident unit model.
-    struct PropMesh
+    struct GRAPHICS_API PropMesh
     {
         using Point = std::array<float, 3>; ///< Model-space coordinates in metres.
         std::uint32_t Stream = 0;           ///< Physical start of the position stream.
@@ -36,7 +38,7 @@ namespace graphics::scene
     };
 
     /// One current placement of a part, independent of the raster draw list.
-    struct RigidPart
+    struct GRAPHICS_API RigidPart
     {
         std::shared_ptr<const PropMesh> Shape; ///< Shared geometry from the resident dictionary.
         Camera::Matrix Rows;                   ///< Three model-to-world dot products.
@@ -70,7 +72,7 @@ namespace graphics::scene
     };
 
     /// A pose snapshot published only on placement, damage or motion changes.
-    struct PropSet
+    struct GRAPHICS_API PropSet
     {
         std::vector<RigidPart> Parts;       ///< Live instances ordered by ID.
         std::vector<std::uint32_t> Streams; ///< Sorted, unique sources already represented in Parts.

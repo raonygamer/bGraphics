@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <foundry/host/Context.hpp>
@@ -22,7 +24,7 @@ namespace foundry
 namespace graphics::antialiasing
 {
     /// Luma edge detection, area and search weighting, and neighbourhood blending.
-    class SMAA final : public foundry::host::render::PassObserver
+    class GRAPHICS_API SMAA final : public foundry::host::render::PassObserver
     {
     public:
         /// @param context Runtime resources available until shutdown.

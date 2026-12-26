@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/Reconstruction.hpp>
 #include <graphics/scene/Poses.hpp>
 #include <runner/package/Path.hpp>
@@ -7,7 +9,7 @@
 namespace graphics::fsr
 {
     /// Reprojects the same animated triangle from two consecutive title frames.
-    class SkinMotion
+    class GRAPHICS_API SkinMotion
     {
     public:
         /// @param owner Renderer device.

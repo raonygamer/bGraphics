@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <cstdint>
 #include <graphics/scene/Emitter.hpp>
 #include <string_view>
@@ -12,7 +14,7 @@ namespace foundry::host::d3d::layout
 namespace graphics::raster
 {
     /// World-space lights gathered from live effects and the title's device state.
-    class LightSet
+    class GRAPHICS_API LightSet
     {
     public:
         using Vector = scene::Camera::Vector; ///< Four shader components.

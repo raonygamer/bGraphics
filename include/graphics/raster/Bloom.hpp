@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Dispatch.hpp>
@@ -8,7 +10,7 @@
 namespace graphics::raster
 {
     /// Optical spread applied to the resolved scene after illumination and before the HUD.
-    class Bloom
+    class GRAPHICS_API Bloom
     {
     public:
         /// @param pass Initial playback scope.

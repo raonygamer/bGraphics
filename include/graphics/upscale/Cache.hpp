@@ -1,12 +1,14 @@
 #pragma once
+
 #include <foundry/host/nv2a/TextureCache.hpp>
+#include <graphics/Export.hpp>
 #include <graphics/upscale/Engine.hpp>
 
 /// Player-generated files and GPU inference.
 namespace graphics::upscale
 {
     /// A BC7 or lossless BGRA8 DDS cache. All file operations run on workers.
-    class Cache
+    class GRAPHICS_API Cache
     {
     public:
         /// @param root Per-mod cache root.

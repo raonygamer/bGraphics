@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/TextureSource.hpp>
 #include <graphics/antialiasing/SMAA.hpp>
 #include <graphics/scene/Effects.hpp>
@@ -21,7 +23,7 @@ namespace foundry::host::nv2a
 namespace graphics
 {
     /// The bFoundry settings page and its task controls.
-    class Settings
+    class GRAPHICS_API Settings
     {
     public:
         /// @param context bFoundry registration and data directories.

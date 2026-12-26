@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <foundry/ui/debug/DebugTab.hpp>
@@ -11,7 +13,7 @@
 namespace graphics::scene
 {
     /// Title-thread owner of editable profiles. The render thread sees only published snapshots.
-    class LightEditor final : public foundry::ui::debug::DebugTab
+    class GRAPHICS_API LightEditor final : public foundry::ui::debug::DebugTab
     {
     public:
         /// @param assets Installed lighting directory.

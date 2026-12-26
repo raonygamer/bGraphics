@@ -131,6 +131,8 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 ## Build
 
+Link `bGraphics::SDK` to use the [scene and lighting headers](include/graphics/scene) from another native mod. Declare the mod dependency in your manifest so the loader starts it first. Build against the same SDK revision and toolchain as the installed library.
+
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
 Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner](https://github.com/raonygamer/bRunner) 1.1.1 or newer and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.

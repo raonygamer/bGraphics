@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Capture.hpp>
@@ -15,7 +17,7 @@
 namespace graphics::rt
 {
     /// Playback-only world ray queries, temporal accumulation and edge-aware filtering.
-    class Renderer
+    class GRAPHICS_API Renderer
     {
     public:
         /// @param pass First marked pass on the renderer.

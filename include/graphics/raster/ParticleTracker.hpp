@@ -1,11 +1,13 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/raster/LightSet.hpp>
 
 namespace graphics::raster
 {
     /// Combines overlapping sprites and follows their world positions between observations.
-    class ParticleTracker
+    class GRAPHICS_API ParticleTracker
     {
     public:
         using Vector = LightSet::Vector; ///< Four components.

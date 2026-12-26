@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/Fixture.hpp>
 
@@ -17,7 +19,7 @@ namespace graphics::scene
     /// store the cosine exponent and normalized peak intensity.
     /// A fire stores its vertical quantile coefficients in Cone.xy and
     /// the height of its radiance centroid above the effect pivot in Cone.z.
-    struct Emitter
+    struct GRAPHICS_API Emitter
     {
         static constexpr float Explosion = -3; ///< Isotropic transient with an authored world origin.
         static constexpr float Fire = -2;      ///< Isotropic flame with its own additive sprites, only ever a live source.

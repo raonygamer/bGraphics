@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/host/render/DrawTypes.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/DiffuseMip.hpp>
@@ -26,7 +28,7 @@ namespace graphics::scene
     };
 
     /// Immutable indexed animation stream shared by instances and consecutive frames.
-    struct Skin
+    struct GRAPHICS_API Skin
     {
         /// Interleaved stream of the retail four-weight vertex programs.
         struct Vertex
@@ -77,7 +79,7 @@ namespace graphics::scene
     };
 
     /// Matrices consumed by the skinned vertex program.
-    struct Pose
+    struct GRAPHICS_API Pose
     {
         Camera::Matrix Clip;                     ///< Local-to-clip dot products in c10 through c13.
         std::array<Camera::Vector, 132> Palette; ///< Affine rows or clump translations starting at c60.
@@ -115,7 +117,7 @@ namespace graphics::scene
     };
 
     /// Transfers skinned draws from the NV2A thread to the resolve pass.
-    class Poses
+    class GRAPHICS_API Poses
     {
     public:
         /// @param frame Renderer frame being recorded.

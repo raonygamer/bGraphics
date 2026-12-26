@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/upscale/Cache.hpp>
@@ -7,7 +9,7 @@
 namespace graphics::upscale
 {
     /// One generation pass. Keeps just the current source container in memory.
-    class Generation
+    class GRAPHICS_API Generation
     {
     public:
         /// @param mounted Mounted disc, borrowed until shutdown.

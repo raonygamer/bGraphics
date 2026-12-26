@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Resources.hpp>
@@ -77,10 +79,10 @@ namespace graphics::rt
 
     /// @param stage Entry point.
     /// @return Its enumerator name, which also names its shader module.
-    std::string_view Name(Stage stage) noexcept;
+    GRAPHICS_API std::string_view Name(Stage stage) noexcept;
 
     /// Cached observer pipelines for a single device.
-    class Programs
+    class GRAPHICS_API Programs
     {
     public:
         /// @param device Active device.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Resources.hpp>
@@ -30,7 +32,7 @@ namespace graphics::gpu
     };
 
     /// Compiled compute programs and per-slot descriptor storage for one effect.
-    class Dispatch
+    class GRAPHICS_API Dispatch
     {
     public:
         /// @param device Device for all pipelines.
@@ -114,5 +116,5 @@ namespace graphics::gpu
 
     /// Orders shader and clear accesses to shared intermediate images.
     /// @param commands Borrowed command buffer.
-    void Synchronize(VkCommandBuffer commands);
+    GRAPHICS_API void Synchronize(VkCommandBuffer commands);
 }

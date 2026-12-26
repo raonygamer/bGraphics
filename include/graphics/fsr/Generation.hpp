@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <foundry/host/render/vulkan/Presentation.hpp>
@@ -12,7 +14,7 @@
 namespace graphics::fsr
 {
     /// Native FidelityFX frame interpolation and ordered Vulkan presentation.
-    class Generation final : public foundry::host::render::vulkan::Presentation
+    class GRAPHICS_API Generation final : public foundry::host::render::vulkan::Presentation
     {
     public:
         /// @param shaders Directory of the optical flow and interpolation programs.
@@ -101,7 +103,6 @@ namespace graphics::fsr
         void Transfer(VkCommandBuffer commands, VkImage destination, const foundry::host::render::PresentInfo& frame) const noexcept;
         Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
         bool delegated = false;                               ///< The alternative currently owns the presentation chain.
-        static thread_local Generation* Current;              ///< Native swapchain owner from Open through Close on the playback thread.
         runner::package::Path directory;                      ///< Shader modules.
         VkPhysicalDevice physical = {};                       ///< Renderer adapter.
         VkDevice device = {};                                 ///< Renderer device.

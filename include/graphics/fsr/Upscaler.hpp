@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/History.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/SkinMotion.hpp>
@@ -11,7 +13,7 @@ namespace graphics::fsr
     class Provider;
 
     /// One device's reconstruction resources. Called only on the playback thread.
-    class Upscaler
+    class GRAPHICS_API Upscaler
     {
     public:
         /// @param pass First valid view.

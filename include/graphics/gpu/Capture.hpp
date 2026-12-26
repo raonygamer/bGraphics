@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 
 #include <atomic>
@@ -19,7 +21,7 @@ namespace graphics::gpu
     /// The title thread requests a capture. Passes of the next frame add their images as they finish with them, and a
     /// worker writes one NumPy array per surface once the frame's slot returns, so no thread waits on the device.
     /// Without a request each pass only tests a flag.
-    class Capture
+    class GRAPHICS_API Capture
     {
     public:
         /// Progress of the latest request.

@@ -1,5 +1,7 @@
 #pragma once
+
 #include <cstdint>
+#include <graphics/Export.hpp>
 #include <vector>
 
 /// Image operations shared by generation and mip construction.
@@ -28,18 +30,18 @@ namespace graphics::upscale
     /// @param margin Border width.
     /// @param repeats Whether to wrap instead of extending edge pixels.
     /// @return The padded surface.
-    Pixels Pad(const Pixels& image, std::uint32_t margin, bool repeats);
+    GRAPHICS_API Pixels Pad(const Pixels& image, std::uint32_t margin, bool repeats);
 
     /// @param image Model output.
     /// @param margin Scaled context border to discard from all sides.
     /// @return The central image.
-    Pixels Crop(const Pixels& image, std::uint32_t margin);
+    GRAPHICS_API Pixels Crop(const Pixels& image, std::uint32_t margin);
 
     /// @param image Source surface.
     /// @param width Target width up to the source width.
     /// @param height Target height up to the source height.
     /// @return Area-averaged surface.
-    Pixels Shrink(const Pixels& image, std::uint32_t width, std::uint32_t height);
+    GRAPHICS_API Pixels Shrink(const Pixels& image, std::uint32_t width, std::uint32_t height);
 
     /// Corrects low-frequency differences after inference.
     struct Fidelity
@@ -54,5 +56,5 @@ namespace graphics::upscale
     /// @param repeats Whether to interpolate across opposite edges.
     /// @param colour RGB correction.
     /// @param alpha Coverage or reflection correction.
-    void Restore(Pixels& result, const Pixels& original, bool repeats, Fidelity colour, Fidelity alpha);
+    GRAPHICS_API void Restore(Pixels& result, const Pixels& original, bool repeats, Fidelity colour, Fidelity alpha);
 }

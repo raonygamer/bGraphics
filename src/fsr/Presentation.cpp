@@ -6,7 +6,11 @@
 
 namespace graphics::fsr
 {
-    thread_local Generation* Generation::Current = nullptr;
+    namespace
+    {
+        /// Swapchain owner used by the native presentation callbacks from Open through Close.
+        thread_local Generation* Current = nullptr;
+    }
 
     VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept
     {

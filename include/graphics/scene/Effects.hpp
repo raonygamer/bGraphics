@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <foundry/GPointer.hpp>
@@ -64,7 +66,7 @@ namespace graphics::fsr
 namespace graphics::scene
 {
     /// Captures game state at the world boundary and dispatches on the playback thread.
-    class Effects final : public foundry::host::nv2a::SceneObserver
+    class GRAPHICS_API Effects final : public foundry::host::nv2a::SceneObserver
     {
     public:
         /// @param context Loader resources and lifetime-scoped hooks.

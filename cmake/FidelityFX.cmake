@@ -107,7 +107,7 @@ if(WIN32)
     graphics_fetch_ffx("${CMAKE_CURRENT_LIST_DIR}/FidelityFXWindows.sha256")
     target_sources(bGraphics PRIVATE src/fsr/windows/Provider.cpp src/fsr/windows/SuperResolution.cpp
         src/fsr/windows/Presentation.cpp src/fsr/windows/Generation.cpp)
-    target_include_directories(bGraphics SYSTEM PRIVATE "${ffx}")
+    target_include_directories(bGraphics SYSTEM PUBLIC "${ffx}")
     target_compile_definitions(bGraphics PRIVATE PLATFORM_WINDOWS NOMINMAX)
     foreach(effect loader upscaler framegeneration)
         set(dll "amd_fidelityfx_${effect}_vk.dll")

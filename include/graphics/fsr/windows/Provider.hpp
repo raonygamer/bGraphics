@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <optional>
@@ -14,7 +16,7 @@
 namespace graphics::fsr
 {
     /// Owns Windows SDK modules for the lifetime of the renderer observer.
-    class Provider
+    class GRAPHICS_API Provider
     {
     public:
         /// @param directory Private package directory containing the signed libraries.

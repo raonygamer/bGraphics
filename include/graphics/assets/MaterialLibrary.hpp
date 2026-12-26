@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/assets/Catalog.hpp>
 #include <runner/package/Path.hpp>
@@ -16,7 +18,7 @@ namespace graphics::assets
     /// channels traced lighting takes from it. A set is named for the disc texture it replaces: `name.dds` is
     /// the colour, `name_s.dds` the specular mask, `name_r.dds` the roughness and `name_n.dds` the tangent-space
     /// normal. Only the colour is required. Each file is an uncompressed BGRA8 DDS of any power-of-two size.
-    class MaterialLibrary
+    class GRAPHICS_API MaterialLibrary
     {
     public:
         /// Channels of one set, ready to upload.

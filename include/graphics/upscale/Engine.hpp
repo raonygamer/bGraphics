@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <filesystem>
 #include <graphics/assets/Catalog.hpp>
 #include <graphics/upscale/ImageOps.hpp>
@@ -23,7 +25,7 @@ namespace graphics::upscale
     };
 
     /// Immutable for one generation pass.
-    struct Options
+    struct GRAPHICS_API Options
     {
         Model Network = Model::General; ///< Selected weights.
         std::uint32_t Scale = 4;        ///< Requested linear enlargement.
@@ -51,7 +53,7 @@ namespace graphics::upscale
     };
 
     /// Owns the compute device instance and a single loaded model.
-    class Engine
+    class GRAPHICS_API Engine
     {
     public:
         /// Leaves the GPU idle until Open.

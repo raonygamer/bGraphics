@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/windows/Provider.hpp>
 #include <upscalers/include/ffx_upscale.h>
 
@@ -8,7 +10,7 @@ namespace graphics::fsr
     struct Reconstruction;
 
     /// Persistent context for one reconstruction history and one renderer device.
-    class SuperResolution
+    class GRAPHICS_API SuperResolution
     {
     public:
         /// @param provider Device and loaded SDK.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Programs.hpp>
@@ -8,7 +10,7 @@
 namespace graphics::raster
 {
     /// Two directional depth cascades and immutable per-unit caster buffers.
-    class Shadows
+    class GRAPHICS_API Shadows
     {
     public:
         /// @param device Renderer device.

@@ -1,12 +1,14 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/host/nv2a/TextureCache.hpp>
 #include <graphics/raster/ParticleTracker.hpp>
 
 namespace graphics::raster
 {
     /// Sprite illumination owned by the NV2A recording thread while local lights are enabled.
-    class ParticleLighting
+    class GRAPHICS_API ParticleLighting
     {
     public:
         /// @param source Title containing the original sprite images.

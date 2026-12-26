@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/host/render/vulkan/Presentation.hpp>
 #include <graphics/fsr/OutputRate.hpp>
 #include <graphics/fsr/windows/Provider.hpp>
@@ -18,7 +20,7 @@ namespace graphics::fsr::windows
 {
 
     /// Drives the SDK swapchain and interpolator from the same device and submitted scene.
-    class Generation final : public foundry::host::render::vulkan::Presentation
+    class GRAPHICS_API Generation final : public foundry::host::render::vulkan::Presentation
     {
     public:
         /// @param source SDK entry points and renderer device.

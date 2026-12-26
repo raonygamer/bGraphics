@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <array>
 #include <filesystem>
 #include <foundry/host/nv2a/Kelvin.hpp>
@@ -35,7 +37,7 @@ namespace graphics::raster
     };
 
     /// Material programs drawing on the game's original geometry.
-    class Surfaces
+    class GRAPHICS_API Surfaces
     {
     public:
         /// @param recorder Command queue used by the GPU.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.27.35 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.36 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -11,7 +11,7 @@ foundry_mods_dir(mods)
 set(package "${mods}/bgraphics")
 include(cmake/Inference.cmake)
 
-add_library(graphics STATIC
+add_library(graphics OBJECT
     src/fsr/Sampling.cpp
     src/raster/Lighting.cpp
     src/raster/LightSet.cpp
@@ -33,6 +33,7 @@ add_library(graphics STATIC
     src/assets/Catalog.cpp src/assets/MaterialClasses.cpp src/assets/MaterialLibrary.cpp src/assets/MaterialUsage.cpp
     src/upscale/Engine.cpp src/upscale/Cache.cpp src/upscale/Compression.cpp src/upscale/ImageOps.cpp)
 target_link_libraries(graphics PUBLIC bFoundry::SDK PRIVATE inference compression)
+target_compile_definitions(graphics PRIVATE GRAPHICS_BUILD)
 target_compile_features(graphics PUBLIC cxx_std_23)
 # The upstream pre- and postprocessors use BGRA on Windows and RGBA elsewhere.
 target_compile_definitions(graphics PRIVATE BGRAPHICS_NETWORK_BGRA=$<BOOL:${WIN32}>)
@@ -105,7 +106,10 @@ foreach(set IN LISTS sets)
     configure_file("assets/textures/${set}" "${package}/assets/textures/${set}" COPYONLY)
 endforeach()
 set_property(TARGET bGraphics APPEND PROPERTY LINK_DEPENDS "${package}/mod.json" "${package}/assets/translations/menu.json")
-target_link_libraries(bGraphics PRIVATE graphics)
+add_library(bGraphics::SDK ALIAS bGraphics)
+target_include_directories(bGraphics PUBLIC include)
+target_compile_definitions(bGraphics PRIVATE GRAPHICS_BUILD)
+target_link_libraries(bGraphics PRIVATE graphics PUBLIC bFoundry::SDK)
 target_compile_definitions(bGraphics PRIVATE BGRAPHICS_LINUX=$<PLATFORM_ID:Linux>)
 set_target_properties(bGraphics PROPERTIES SKIP_BUILD_RPATH ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 if(NOT MSVC)
@@ -133,17 +137,17 @@ if(BGRAPHICS_BUILD_TESTS)
     else()
         set(test_assets "${CMAKE_CURRENT_SOURCE_DIR}/assets")
     endif()
-    brunner_add_test(graphics-cache tests/CacheTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-camera tests/CameraTest.cpp LIBRARIES graphics DEFINITIONS LIGHTING_DIRECTORY="${test_assets}/lighting")
+    brunner_add_test(graphics-cache tests/CacheTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-camera tests/CameraTest.cpp LIBRARIES bGraphics::SDK DEFINITIONS LIGHTING_DIRECTORY="${test_assets}/lighting")
     brunner_add_test(graphics-light-profiles tests/LightProfileTest.cpp
-        LIBRARIES graphics
+        LIBRARIES bGraphics::SDK
         DEFINITIONS LIGHTING_DIRECTORY="${test_assets}/lighting")
-    brunner_add_test(graphics-sampling tests/SamplingTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-actors tests/ActorTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-local-lights tests/LocalLightTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-light-follower tests/LightFollowerTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-covers tests/CoverTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-lamp-states tests/LampTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-geometry-queue tests/GeometryQueueTest.cpp LIBRARIES graphics)
-    brunner_add_test(graphics-silhouettes tests/SilhouetteTest.cpp LIBRARIES graphics DEFINITIONS MESH_DIRECTORY="${test_assets}/meshes")
+    brunner_add_test(graphics-sampling tests/SamplingTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-actors tests/ActorTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-local-lights tests/LocalLightTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-light-follower tests/LightFollowerTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-covers tests/CoverTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-lamp-states tests/LampTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-geometry-queue tests/GeometryQueueTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-silhouettes tests/SilhouetteTest.cpp LIBRARIES bGraphics::SDK DEFINITIONS MESH_DIRECTORY="${test_assets}/meshes")
 endif()

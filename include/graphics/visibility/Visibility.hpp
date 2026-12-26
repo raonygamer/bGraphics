@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <foundry/GPointer.hpp>
 #include <foundry/HookGroup.hpp>
 
@@ -14,7 +16,7 @@ namespace foundry
 namespace graphics::visibility
 {
     /// Scales visibility queries without changing projection or camera position.
-    class Visibility
+    class GRAPHICS_API Visibility
     {
     public:
         /// @param context bFoundry lifetime and translated image.

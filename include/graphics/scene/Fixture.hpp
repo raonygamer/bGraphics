@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/scene/Cover.hpp>
 
 #include <array>
@@ -12,7 +14,7 @@
 namespace graphics::scene
 {
     /// Light inferred from one connected glow or a beam's bright end.
-    struct Fixture
+    struct GRAPHICS_API Fixture
     {
         using Point = std::array<float, 3>;                 ///< Model or world coordinates.
         using Matrix = std::array<std::array<float, 4>, 4>; ///< Local axes and translation.

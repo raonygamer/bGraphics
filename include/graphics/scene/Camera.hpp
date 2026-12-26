@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -13,7 +15,7 @@ namespace black
 namespace graphics::scene
 {
     /// Row-vector matrices for the submitted view, independent of the lifetime of the guest camera.
-    struct Camera
+    struct GRAPHICS_API Camera
     {
         using Vector = std::array<float, 4>;  ///< Homogeneous vector.
         using Matrix = std::array<Vector, 4>; ///< Row-major affine transform.

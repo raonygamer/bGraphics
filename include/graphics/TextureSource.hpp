@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/assets/MaterialLibrary.hpp>
@@ -15,7 +17,7 @@
 namespace graphics
 {
     /// Supplies baked-lighting overrides and player-generated images. Only the worker touches files.
-    class TextureSource final : public foundry::host::nv2a::TextureProvider
+    class GRAPHICS_API TextureSource final : public foundry::host::nv2a::TextureProvider
     {
     public:
         /// @param source Mounted game disc.

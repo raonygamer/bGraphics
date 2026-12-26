@@ -1,12 +1,14 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/scene/Mesh.hpp>
 
 namespace graphics::rt
 {
     /// Repeating R8 masks packed with a periodic border for linear sampling.
-    class OpacityAtlas
+    class GRAPHICS_API OpacityAtlas
     {
     public:
         /// @param device Renderer owning the cutouts.

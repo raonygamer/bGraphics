@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <graphics/gpu/Dispatch.hpp>
@@ -10,7 +12,7 @@
 namespace graphics::raster
 {
     /// Ordered screen-space passes sharing a single resolved depth image.
-    class Renderer
+    class GRAPHICS_API Renderer
     {
     public:
         /// @param pass Recording context for device discovery.

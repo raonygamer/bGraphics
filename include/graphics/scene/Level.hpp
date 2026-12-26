@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <runner/package/Path.hpp>
 
 #include <foundry/debug/CollisionScene.hpp>
@@ -27,7 +29,7 @@ namespace graphics::scene
     };
 
     /// Transfers immutable geometry to the renderer on streaming changes.
-    class Level
+    class GRAPHICS_API Level
     {
     public:
         /// @param source Guest memory owner.

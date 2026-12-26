@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Camera.hpp>
@@ -29,7 +31,7 @@ namespace graphics::rt
     constexpr std::uint32_t SharpSignal = 0x200;
 
     /// Device-local storage of one spatiotemporal variance guided filter, shared by successive frames in queue order.
-    struct Signals
+    struct GRAPHICS_API Signals
     {
         VkExtent2D Full;                    ///< Original image size.
         std::uint32_t Divisor;              ///< Integer downsampling factor.
@@ -58,7 +60,7 @@ namespace graphics::rt
 
     /// Device-local storage of the filter that occlusion and a sun sampled over its disk share, both traced at every
     /// pixel from the same receivers.
-    struct JointSignals
+    struct GRAPHICS_API JointSignals
     {
         VkExtent2D Size;                       ///< Render size.
         std::array<gpu::Image, 2> Guides;      ///< Ping-pong surface normals and depth.
