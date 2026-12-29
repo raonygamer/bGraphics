@@ -20,7 +20,7 @@ namespace graphics::fsr
         };
 
         /// @param source Sequential source number, including frames presented without interpolation.
-        /// @param ready Time the pair's submission fence signaled.
+        /// @param ready Time the GPU completed the pair on the frame timeline.
         /// @param initial Estimated half interval when there is no consecutive pair to measure.
         /// @return Presentation times in display order.
         Deadlines Schedule(std::uint64_t source, Clock::time_point ready, Clock::duration initial) noexcept
@@ -31,7 +31,7 @@ namespace graphics::fsr
             previous = ready;
             last = source;
             // CPU recording can alternate between two queued frames and a long wait.
-            // Smooth fence jitter without carrying an old rate through a menu or cut.
+            // Smooth completion jitter without carrying an old rate through a menu or cut.
             // Follow faster rates immediately, but require two long periods
             // before treating a stall as a sustained reduction in frame rate.
             if (!consecutive)

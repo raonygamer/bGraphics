@@ -645,7 +645,7 @@ namespace graphics::scene
         }
 #endif
         const bool wanted = available && generationRequested.load(std::memory_order_relaxed) && CanReconstruct();
-        const auto accepted = generation->Select(backend, *this, wanted ? generation.get() : nullptr);
+        const auto accepted = generation->Request(backend, *this, wanted);
         generationAvailable.store(available && accepted, std::memory_order_relaxed);
         generation->Retire(backend.GetFrameIndex(), accepted && wanted);
         if (upscaler)

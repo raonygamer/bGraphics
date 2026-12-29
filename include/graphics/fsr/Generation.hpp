@@ -45,6 +45,12 @@ namespace graphics::fsr
             return failed;
         }
 
+        /// @param backend Current playback backend.
+        /// @param owner Scene observer retaining this provider.
+        /// @param enabled Whether to request frame generation for the upcoming frame.
+        /// @return Whether the renderer accepted the selection.
+        bool Request(foundry::host::render::Backend& backend, foundry::host::render::PassObserver& owner, bool enabled) noexcept;
+
         /// @param frame Reconstruction data in the current submission.
         void SetSignals(History* frame) noexcept
         {
@@ -79,6 +85,8 @@ namespace graphics::fsr
             VkSemaphore Ready = {};               ///< Renderer submission signal.
             std::uint32_t Extra = UINT32_MAX;     ///< Generated image, UINT32_MAX when none was free.
             std::chrono::microseconds Delay = {}; ///< Initial half interval before consecutive GPU samples.
+            /// Point for this pair, independent of the next recording.
+            foundry::host::render::vulkan::FrameCompletion Completion;
         };
 
         /// @param device Device owning the swapchain.
@@ -89,7 +97,7 @@ namespace graphics::fsr
         /// @param index Acquired image on success.
         /// @return Swapchain result, including surface changes.
         static VKAPI_ATTR VkResult VKAPI_CALL Acquire(VkDevice device, VkSwapchainKHR chain, std::uint64_t timeout, VkSemaphore semaphore, VkFence fence, std::uint32_t* index) noexcept;
-        /// @param queue Drawing queue after the renderer's submission.
+        /// @param queue Drawing queue, already submitted by the renderer.
         /// @param info Renderer image to present.
         /// @return Result of the handoff or previous asynchronous error.
         static VKAPI_ATTR VkResult VKAPI_CALL Present(VkQueue queue, const VkPresentInfoKHR* info) noexcept;
@@ -117,24 +125,24 @@ namespace graphics::fsr
         std::uint64_t recorded = UINT64_MAX;                  ///< Frame associated with the generated output.
         VkSwapchainKHR chain = {};                            ///< Owned WSI swapchain.
         VkExtent2D size = {};                                 ///< Output dimensions.
-        VkQueue draw = {};                                    ///< Renderer submission queue.
         VkQueue present = {};                                 ///< Dedicated WSI queue.
         std::vector<VkImage> images;                          ///< Borrowed from the swapchain.
         std::vector<VkSemaphore> acquired;                    ///< Recycled with renderer slots.
         std::vector<VkSemaphore> ready;                       ///< Recycled on image acquisition.
         std::uint32_t extra = UINT32_MAX;                     ///< Pending image for the current recording.
-        VkFence complete = {};                                ///< Completion of the generated transfer.
-        std::thread worker;                                   ///< Independently paced presentation.
-        std::mutex mutex;                                     ///< Protects the pending pair and serializes access to the swapchain.
-        std::condition_variable changed;                      ///< Wakeup for submission or shutdown.
-        Pair job;                                             ///< Bounded to one outstanding pair.
-        bool busy = false;                                    ///< Worker has a pair.
-        bool stopping = false;                                ///< Worker exit requested.
-        bool review = false;                                  ///< Surface advisory pending for the next source acquisition, protected by mutex.
-        VkResult acquisition = VK_SUCCESS;                    ///< Playback thread acquisition status.
-        VkResult status = VK_SUCCESS;                         ///< Asynchronous WSI result, read only after Drain.
-        OutputRate outputRate;                                ///< Output including generated frames on this swapchain.
-        std::uint64_t sources = 0;                            ///< Total source frames.
-        std::uint64_t presents = 0;                           ///< Successful presentation requests.
+        /// Playback thread handoff for this recording.
+        foundry::host::render::vulkan::PresentationSubmission submission;
+        std::thread worker;                ///< Independently paced presentation.
+        std::mutex mutex;                  ///< Protects the pending pair and serializes access to the swapchain.
+        std::condition_variable changed;   ///< Wakeup for submission or shutdown.
+        Pair job;                          ///< Bounded to one outstanding pair.
+        bool busy = false;                 ///< Worker has a pair.
+        bool stopping = false;             ///< Worker exit requested.
+        bool review = false;               ///< Surface advisory pending for the next source acquisition, protected by mutex.
+        VkResult acquisition = VK_SUCCESS; ///< Playback thread acquisition status.
+        VkResult status = VK_SUCCESS;      ///< Asynchronous WSI result, read only after Drain.
+        OutputRate outputRate;             ///< Output including generated frames on this swapchain.
+        std::uint64_t sources = 0;         ///< Total source frames.
+        std::uint64_t presents = 0;        ///< Successful presentation requests.
     };
 }

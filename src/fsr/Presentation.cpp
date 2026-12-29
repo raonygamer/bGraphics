@@ -12,6 +12,11 @@ namespace graphics::fsr
         thread_local Generation* Current = nullptr;
     }
 
+    bool Generation::Request(foundry::host::render::Backend& backend, foundry::host::render::PassObserver& owner, bool enabled) noexcept
+    {
+        return Select(backend, owner, enabled ? this : nullptr, &submission);
+    }
+
     VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept
     {
         if (failed)
@@ -43,7 +48,6 @@ namespace graphics::fsr
                 request.queueFamilyIndexCount = 2;
                 request.pQueueFamilyIndices = families;
             }
-            draw = queues.Drawing.Handle;
             present = queues.Presenting.Handle;
             size = info.imageExtent;
             gpu::Check(vkCreateSwapchainKHR(device, &request, nullptr, &chain), "interpolation swapchain");
@@ -58,8 +62,6 @@ namespace graphics::fsr
                 gpu::Check(vkCreateSemaphore(device, &Binary, nullptr, &semaphore), "acquisition semaphore");
             for (auto& semaphore : ready)
                 gpu::Check(vkCreateSemaphore(device, &Binary, nullptr, &semaphore), "presentation semaphore");
-            constexpr VkFenceCreateInfo Fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-            gpu::Check(vkCreateFence(device, &Fence, nullptr, &complete), "presentation fence");
             worker = std::thread(&Generation::Run, this);
             Current = this;
             functions = { vkGetSwapchainImagesKHR, Acquire, Present };
@@ -84,7 +86,9 @@ namespace graphics::fsr
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = source, .subresourceRange = Range },
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = destination, .subresourceRange = Range }
         };
-        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+        // Include the acquire wait's transfer stage in the destination image's
+        // layout transition, alongside the compute writes to the source.
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
         if (blit.dstOffsets[1].x != int(size.width) || blit.dstOffsets[1].y != int(size.height))
         {
             constexpr VkClearColorValue Black = {};
@@ -154,14 +158,12 @@ namespace graphics::fsr
                 acquisition = result;
             return;
         }
-        constexpr VkPipelineStageFlags TransferStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &acquired[slot], .pWaitDstStageMask = &TransferStage };
-        acquisition = vkQueueSubmit(draw, 1, &submit, VK_NULL_HANDLE);
-        if (acquisition == VK_SUCCESS)
-            Transfer(commands, images[extra], frame);
+        submission.Acquired = acquired[slot];
+        submission.Rendered = ready[extra];
+        Transfer(commands, images[extra], frame);
     }
 
-    VkResult Generation::Present(VkQueue queue, const VkPresentInfoKHR* info) noexcept
+    VkResult Generation::Present(VkQueue, const VkPresentInfoKHR* info) noexcept
     {
         auto& self = *Current;
         // Draw the next pair while the presentation queue paces the previous one.
@@ -187,15 +189,10 @@ namespace graphics::fsr
         }
         // Without a free image for the generated frame, the source still keeps
         // its deadline. Showing it now would put it right behind the last one.
-        const bool paired = self.extra != UINT32_MAX;
-        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = paired ? 1u : 0u, .pSignalSemaphores = paired ? &self.ready[self.extra] : nullptr };
-        const auto result = vkQueueSubmit(queue, 1, &submit, self.complete);
-        if (result != VK_SUCCESS)
-            return result;
         const auto delay = std::chrono::microseconds(static_cast<long long>(std::clamp(self.signals->Delta, 0.f, 0.05f) * 500000.f));
         {
             std::lock_guard lock(self.mutex);
-            self.job = { *info->pImageIndices, *info->pWaitSemaphores, self.extra, delay };
+            self.job = { *info->pImageIndices, *info->pWaitSemaphores, self.extra, delay, self.submission.Completion };
             self.busy = true;
         }
         self.changed.notify_one();
@@ -229,9 +226,7 @@ namespace graphics::fsr
                 return;
             lock.unlock();
             ++sources;
-            status = vkWaitForFences(device, 1, &complete, VK_TRUE, UINT64_MAX);
-            if (status == VK_SUCCESS)
-                status = vkResetFences(device, 1, &complete);
+            status = job.Completion.Wait();
             if (status == VK_SUCCESS)
             {
                 const auto deadlines = pacer.Schedule(sources, History::Clock::now(), job.Delay);
@@ -296,8 +291,8 @@ namespace graphics::fsr
             vkDestroySemaphore(device, semaphore, nullptr);
         for (auto semaphore : ready)
             vkDestroySemaphore(device, semaphore, nullptr);
-        vkDestroyFence(device, complete, nullptr);
-        complete = VK_NULL_HANDLE;
+        submission = {};
+        job = {};
         acquired.clear();
         ready.clear();
         images.clear();
