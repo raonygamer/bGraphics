@@ -213,6 +213,8 @@ For GI alone the mean absolute difference between the first capture after the pa
 
 Visibility along a view ray uses its own history. Each local volume is integrated on both sides of closest approach to the source. Visibility to the source is tested at the weighted centre of each interval. The sky integral stays separate so a flash can respond immediately without restarting sky samples.
 
+A slow turn can reuse up to 31 previous samples of a scattering ray. The limit falls to seven as the projected centre of the ray travels from a quarter cell to one and a quarter cells. Translation counts twice because it also changes the origin. A squared depth error keeps similar endpoints on a sloped wall useful while still rejecting the first sample beyond the depth tolerance. Moving casters still shorten the disk and local histories. A change to the light itself still resets the local estimate immediately.
+
 Each completed submission slot reuses matching opaque and coverage-tested acceleration structures independently. The top-level structure stays valid while both batches and the streamed world are unchanged. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.
 
 ### Foliage traversal during camera motion

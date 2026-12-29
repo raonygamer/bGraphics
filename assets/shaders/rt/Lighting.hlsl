@@ -21,6 +21,7 @@ Texture2D<float4> History : register(t6);
 
 static const uint s_LightFaded = 1; // a burst that flares or fades, or a light that went out
 static const uint s_LightAppeared = 2;
+static const float s_TurningFrames = 32; // including this frame
 
 // Changes of the live sources, which are lit exactly every frame, so direct
 // light is refreshed at once. One that only moved or flickered leaves the
@@ -569,13 +570,18 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     const int2 cell = clamp(int2(floor(lattice + .5)), 0, int2(Grid.xy) - 1);
 #ifdef VOLUME
     // A new camera always retraces the current segment. Blend the sky and
-    // the local beams where endpoints still agree, with short, continuous
-    // confidence through movement and immediate rejection at disocclusions.
+    // the local beams where endpoints still agree. Reject disocclusions.
     // Without this a moving eye sees each beam from one visibility sample
     // per cell, and occluders in the beam leave blotches after filtering.
     const int2 corner = int2(floor(lattice));
     float4 total = 0;
     float3 beams = 0;
+    // Turning in place preserves the path through the medium. Reuse a
+    // longer estimate for sub-cell turns. A translating eye changes
+    // that path even if its centroid still lands on the same cell.
+    const float pan = length(lattice - float2(target));
+    const float confidence = 1 - smoothstep(.25, 1.25, max(pan, 2 * travel));
+    const float frames = lerp(7., s_TurningFrames - 1, confidence);
     for (int i = 0; i < 4; ++i)
     {
         const int2 q = corner + int2(i & 1, i >> 1);
@@ -587,7 +593,10 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
             continue;
         const float2 kernel = 1 - abs(lattice - q);
         const float4 past = History.Load(int3(q, 0));
-        const float weight = kernel.x * kernel.y * (1 - error) * min(7., past.w);
+        // Keep full rejection at an occlusion, with a flat response
+        // near zero so a sloped receiver can accumulate across cells.
+        const float agreement = 1 - error * error;
+        const float weight = kernel.x * kernel.y * agreement * min(frames, past.w);
         total += weight * float4(prior.rgb, 1);
         beams += weight * past.rgb;
     }
@@ -697,7 +706,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float trust = 1;
     const float3 start = cameraPosition();
     const float reach = .02;
-    const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? 12 : 1;
+    const float limit = Air.x > 0 && (Tint.w > 0 || any(Ambient.rgb > 0)) ? s_TurningFrames : 1;
 #else
     const float3 ray = worldDirection(viewRay(pixel));
     if (isSky(stored))
@@ -787,9 +796,8 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 #endif
 #ifdef VOLUME
-    // A still eye ray keeps refining one estimate until its noise is gone,
-    // in every tracing mode. A moving eye keeps the short history that
-    // follows it, and so does air that a caster or wind moves through.
+    // A fixed ray can settle completely. For camera motion the
+    // reprojection already limited the age by the change of path.
     const bool calm = !motion && !(Air.z && moving(start, position, reach, WindLow, WindHigh, false));
     const bool still = stationary && old.w > 0 && limit > 1 && calm;
     const float horizon = still ? 64 : limit;
