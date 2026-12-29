@@ -462,6 +462,7 @@ namespace graphics::rt
         Keep(pass, "sun-samples", t.Lit[0]);
         dispatch(Stage::JointOcclusion, { .Guides = &t.Guides[index ^ 1], .History = &t.Lit[0], .Moments = &t.History, .Output = &t.Samples, .Mask = mask, .Second = guides });
         finish(Stage::JointOcclusion);
+        frame.Receivers = guides;
         Keep(pass, "occlusion-guide", *guides);
         Keep(pass, "joint-samples", t.Samples);
         dispatch(Stage::JointTemporal, { .Guides = guides, .Previous = &t.Guides[index ^ 1], .Signal = &t.Samples, .History = &t.History, .Moments = &t.Moments[index ^ 1], .Output = &t.Work[0], .Mask = mask, .Second = moments, .Third = &t.Ages });

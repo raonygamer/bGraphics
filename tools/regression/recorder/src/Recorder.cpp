@@ -127,9 +127,21 @@ namespace recorder
             ++*playback->Index;
         else
         {
-            const float before = std::exchange(playback->Elapsed, timer.Time > 0 ? timer.Time : std::numeric_limits<float>::infinity());
-            if (!(timer.Time > 0 && timer.Time < before))
+            if (playback->Elapsed)
+            {
+                const float before = std::exchange(*playback->Elapsed, timer.Time > 0 ? timer.Time : std::numeric_limits<float>::infinity());
+                if (!(timer.Time > 0 && timer.Time < before))
+                    return;
+                playback->Elapsed.reset();
+            }
+            // Streaming takes a different number of frames on a cold start
+            // and a restart. Advancing either clock here shifts the particle
+            // emissions across the otherwise identical per-tick seeds.
+            if (world->LoadState != black::UnitSlot::Ready)
+            {
+                foundry::fixes::FrameClock::SetStep(0.f);
                 return;
+            }
             playback->Index = 0;
         }
         const auto count = playback->Path.GetFrameCount();

@@ -97,7 +97,10 @@ namespace graphics::rt
         const VkDescriptorImageInfo resolved = { .imageView = pass.Depth.View, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         bind(4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         bind(5, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &depth;
-        const std::array views = { inputs.Guides, inputs.Previous, inputs.Signal, inputs.History, inputs.Moments, inputs.Output, inputs.Second };
+        // Both the scene and its diagnostic replay resolve the lattice
+        // against the same per-pixel receivers. There are no moments here.
+        const bool relight = stage == Stage::Relight || stage == Stage::RelightMasked;
+        const std::array views = { inputs.Guides, inputs.Previous, inputs.Signal, inputs.History, relight ? Receivers : inputs.Moments, inputs.Output, inputs.Second };
         std::array<VkDescriptorImageInfo, 7> images = {};
         for (std::uint32_t i = 0; i < views.size(); ++i)
         {
@@ -113,9 +116,11 @@ namespace graphics::rt
             bind(7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         }
-        // Without a sun traced at every pixel the composite never reads it.
-        if ((stage == Stage::Relight || stage == Stage::RelightMasked) && !inputs.History)
+        // Without a sun traced at every pixel the composite reads neither image.
+        if (relight && !inputs.History)
             bind(9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
+        if (relight && !Receivers)
+            bind(10, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &resolved;
         // Without a lighting lattice the late foreground never reads its cells.
         if (stage == Stage::Foreground && !inputs.Guides)
         {

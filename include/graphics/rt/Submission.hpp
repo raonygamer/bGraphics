@@ -67,7 +67,7 @@ namespace graphics::rt
         std::shared_ptr<LightField> Surface;                  ///< Illumination on opaque geometry.
         const gpu::Image* CellGuide = nullptr;                ///< This frame's lighting cell surfaces, owned by Surface.
         const gpu::Image* CellLight = nullptr;                ///< Exact direct light of those cells, owned by Surface.
-        const gpu::Image* Receivers = nullptr;                ///< This frame's visible surface at every pixel, owned by Surface.
+        const gpu::Image* Receivers = nullptr;                ///< Sun trace's surface at each pixel, owned by Surface or Joint.
         std::shared_ptr<LightField> Air;                      ///< Visibility along camera rays.
         std::shared_ptr<Signals> Targets;                     ///< History and scratch images referenced by this submission.
         std::shared_ptr<JointSignals> Joint;                  ///< The same for occlusion and the sun filtered together.

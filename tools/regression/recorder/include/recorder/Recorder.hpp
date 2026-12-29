@@ -49,10 +49,10 @@ namespace recorder
             /// World time at the last update before the stage, infinite without a world.
             ///
             /// The clock of a new stage starts over, which tells it from the one it replaces.
-            float Elapsed = std::numeric_limits<float>::infinity();
-            std::uint32_t TitleFrame = 0;        ///< Game frame of the last update.
-            std::optional<std::uint32_t> Index;  ///< Frame since the stage's beginning, none before it.
-            std::optional<std::uint32_t> Marked; ///< Last frame sent to playback.
+            std::optional<float> Elapsed = std::numeric_limits<float>::infinity(); ///< Cleared on the clock reset, before the unit is ready.
+            std::uint32_t TitleFrame = 0;                                          ///< Game frame of the last update.
+            std::optional<std::uint32_t> Index;                                    ///< Frame since the stage's beginning, none before it.
+            std::optional<std::uint32_t> Marked;                                   ///< Last frame sent to playback.
 
             /// @return Role of the current frame, empty before the stage begins.
             Track::Frame GetFrame() const noexcept

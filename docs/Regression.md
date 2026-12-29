@@ -15,7 +15,7 @@ The test needs a disc image in `bRunner/run/game.iso`, gamescope, FFmpeg, PyTorc
 
 A test-only mod, `tools/regression/recorder`, plays every scene from the first tick of its stage, so that each recording shows the same game:
 
-* The world moves on by a sixtieth of a second a frame, however fast the build draws.
+* After the stage clock resets, the recorder holds it while the unit loads. The lead starts when the unit is ready. The world then advances by a sixtieth of a second a frame, however fast the build draws.
 * The particles and the weapons draw the same random numbers at each tick, so flames, smoke and bullet holes repeat.
 * The recorder holds the trigger and the camera from fixed ticks on.
 

@@ -7,6 +7,7 @@ Texture2D<float4> Surface : register(t6);
 #else
 // The sun's filtered visibility over its disk at each pixel, when Cells.z is set.
 Texture2D<float> SunShadow : register(t6);
+Texture2D<float4> Receivers : register(t7);
 #endif
 #ifdef WORLD_MASK
 Texture2D<uint> Stencil : register(t4);
@@ -60,6 +61,12 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
 {
 #ifndef VOLUME
     const float3 receiver = viewRay(pixel) * z;
+    // A lamp can be a few centimetres below a beam. Its underside and
+    // front meet the same plane tolerance but face different directions.
+    // Reuse the sun ray's normal unless it hit another surface or the
+    // tangents couldn't establish a reliable direction.
+    const float4 surface = Cells.z ? Receivers.Load(int3(pixel, 0)) : 0;
+    const bool oriented = !grass && abs(surface.w - z) <= .005 + .001 * z && dot(surface.xyz, surface.xyz) > .9;
 #endif
     float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
 #ifdef VOLUME
@@ -126,7 +133,8 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         // A nearer surface masks part of the footprint. Its missing
         // area says nothing about the illumination behind it.
         foreground += depth > 0 && depth < z ? kernel.x * kernel.y * saturate(range) : 0;
-        const float w = depth > 0 ? kernel.x * kernel.y * support * support : 0;
+        const float facing = oriented ? saturate(4 * dot(surface.xyz, normal) - 3) : 1;
+        const float w = depth > 0 ? kernel.x * kernel.y * support * support * facing : 0;
         sum.rgb += w * sample.rgb;
         // Occlusion of the sun is independent of the receiver's orientation.
         // A narrow rail can have just one match on the lighting lattice.

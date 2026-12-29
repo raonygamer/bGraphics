@@ -49,6 +49,14 @@ Send `{"name":"recoil","motion":true}` to capture temporal passes in place of th
 | `fg-visibility`, `fg-holes` | Endpoint visibility and interpolation holes before filling |
 | `fg-raw`, `fg-output` | Generated picture before and after hole filling and interface composition |
 
+### Recoil and muzzle flashes
+
+Use the `tivliz-footbridge` camera with the weapon visible, FSR 3 Quality and frame generation. Capture entry into ADS, a burst, the return from recoil, hip fire and a reload. Include the first and last frames of the flash. Check the two real exposures on either side of `fg-raw` before judging the filled frame or the HUD.
+
+* Where the camera cuts through a moving model, depth can be zero across part of the weapon. Follow `fsr-motion` into `fg-previous-depth`. Inside the model the vectors should follow the animation, including on those clipped triangles. A case that has just been ejected may have no previous surface.
+* Follow the midpoint's primary vector to its previous and current samples with opposite signs. Where the two depth maps and the visibility mask agree on the foreground, a flash behind it must not light a dark sight. Check the opening as well as the rim.
+* Check the exposed background just outside the sight as the muzzle rises. The lit exposure should contribute on both the rising and falling edge of a flash. Pan past a bright sky without firing to check for false positives.
+
 ## Checking shadow and scattering noise
 
 Use the cameras in `tools/regression/scenes.json` with Ultra, Full tracing and FSR Quality. Let the view settle and capture several frames at the same pose before panning. Leave the debug view off to exercise the combined filter.
