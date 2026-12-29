@@ -16,12 +16,14 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `joint-samples` | AO and disk samples in the combined filter, including reuse and motion codes |
 | `joint-accumulated` | Temporal AO and variance, then temporal disk visibility and variance |
 | `joint-ages` | Disk frames, disk visibility, AO frames and the negative of the remaining motion response |
-| `surface-raw`, `air-raw` | Signal after tracing and accumulation, before spatial filtering |
+| `surface-raw` | Surface signal after tracing and accumulation, before spatial filtering |
+| `air-raw` | Local scattering before spatial filtering. The magnitude of alpha is the sample count. A negative value marks a change of emitter. |
 | `occlusion-moments` | First and second moment of the AO signal, frames accumulated and reuse state |
 | `occlusion-accumulated` | AO and its variance after accumulation, as the wavelet passes receive it |
 | `occlusion-filtered`, `occlusion-refined` | AO after the wavelet passes, and after the thin-surface pass |
 | `surface-direct` | Direct visibility when it has its own history |
-| `surface-filtered`, `air-filtered` | Signal applied to the world |
+| `surface-filtered` | Surface signal applied to the world |
+| `air-filtered` | Local scattering in RGB and opacity in alpha. Add `air-distant.rgb * air-filtered.a` to reconstruct the cell integral. |
 | `air-distant` | Filtered sky and sun radiance per unit opacity |
 | `air-background`, `air-composite` | Full-resolution colour immediately before and after the volume pass. In the scattering debug view only the composite is captured. |
 | `reflection-raw`, `reflection-hits` | Rough reflection signal, and mirror hits as three planes stacked vertically |
@@ -52,7 +54,7 @@ Send `{"name":"recoil","motion":true}` to capture temporal passes in place of th
 Use the cameras in `tools/regression/scenes.json` with Ultra, Full tracing and FSR Quality. Let the view settle and capture several frames at the same pose before panning. Leave the debug view off to exercise the combined filter.
 
 * In `naszran-turn` check the right wall and the cobbles. In `treneska-searchlights` check the lower left of the road. Use pixels with stable depth in `occlusion-guide.w` that have both hits and misses in `sun-samples.x`. Compare temporal variation in `joint-accumulated.z` and `sun-filtered.x`. Track mean visibility and edge contrast as well. A moving actor should shorten the history only along its shadow.
-* In `tivliz-fluorescents` check the wall under the nearest strip. Repeating dark cells in `air-raw.rgb` indicate misses in the local lighting integral. The sky and sun estimates are in `air-guide.xyz`. Inspect `air-filtered` before the full-resolution resolve to separate the two from upscaler noise.
+* In `tivliz-fluorescents` check the wall under the nearest strip. Repeating dark cells in `air-raw.rgb` indicate misses in the local lighting integral. The sky and sun estimates are in `air-guide.xyz`. Inspect `air-filtered` and `air-distant` separately before the full-resolution resolve. A flash should appear in the local estimate immediately and leave no light on a wall when the source goes out.
 * Compare `air-composite` with `scene` during a slow pan. The game draws additional effects between these two captures. In the scattering view the debug resolve runs again just before reconstruction, after the `scene` capture.
 
 ## Timing a mission

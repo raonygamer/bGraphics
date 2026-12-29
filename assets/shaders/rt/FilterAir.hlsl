@@ -1,6 +1,6 @@
-// Reconstruct the line integral, keeping rays ending at different depths
-// separate. This pass never feeds the spatially filtered result into history.
-#include "Lighting.hlsli"
+// Reconstruct the line integral without feeding spatially filtered
+// values back into the visibility samples.
+#include "AirHistory.hlsli"
 
 Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Signal : register(t5);
@@ -18,18 +18,74 @@ Texture2D<float4> Signal : register(t5);
 // and both scratch arrays the workgroup uses less than 16 KiB.
 groupshared uint2 s_Sky[32 * 32];
 groupshared float4 s_Rows[32 * 8];
-groupshared float3 s_Lamps[14 * 14];
+groupshared float4 s_Lamps[14 * 14];
 
 static const float s_Hemisphere[13] = { 1, 0.98361, 0.93602, 0.86178, 0.76762, 0.66151, 0.55154, 0.44489, 0.3472, 0.26215, 0.1915, 0.13534, 0.09254 };
 static const float s_Sun[6] = { 1, 0.90981, 0.68518, 0.42713, 0.22041, 0.09414 };
 // A four-cell box convolved with itself. Every 4x4 stratum has equal
 // weight on a continuous segment, with no phase left on the grid.
 static const float s_Source[4] = { 4, 3, 2, 1 };
+static const float3 s_Luminance = float3(.2126, .7152, .0722); ///< Linear RGB luminance weights.
 
 float4 loadSky(uint index)
 {
     const uint2 packed = s_Sky[index];
     return float4(f16tof32(packed & 65535u), f16tof32(packed >> 16));
+}
+
+/// A cell on a ledge can alternate between the receiver and a bright
+/// aperture behind it. Estimate the near side's brightness from the
+/// continuation of its surface, looking past a one-cell gap if necessary.
+float lampReference(int middle, int lamp, float depth)
+{
+    const float scale = rcp(.25 + depth);
+    const float centre = dot(s_Lamps[lamp].rgb, s_Luminance);
+    float reference = centre;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        const int direction = (i & 1) == 0 ? 1 : -1;
+        const int side = direction * (i < 2 ? 1 : 32);
+        const float outer = loadSky(middle + side).w;
+        const float inner = loadSky(middle - side).w;
+        const float next = loadSky(middle - 2 * side).w;
+        const bool second = abs(inner - depth) > .03 * depth && abs(next - depth) < abs(inner - depth);
+        const float boundary = smoothstep(.025, .06, (outer - depth) * scale);
+        const float match = 1 - smoothstep(.015, .06, abs((second ? next : inner) - depth) * scale);
+        const int offset = direction * (i < 2 ? 1 : 14) * (second ? 2 : 1);
+        const float inside = dot(s_Lamps[lamp - offset].rgb, s_Luminance);
+        // At a corner one axis can still see the opening. Test each
+        // axis independently. Only the range weights use this reference.
+        reference = min(reference, lerp(centre, inside, boundary * match));
+    }
+    return reference;
+}
+
+/// Use depth and brightness together. Two paths ending on the same
+/// wall can pass on different sides of a lamp's housing.
+float3 filterLamps(int middle, int lamp, float depth, out bool changed)
+{
+    const float reference = lampReference(middle, lamp, depth);
+    const float scale = rcp(.05 + .06 * depth);
+    float4 lamps = 0;
+    changed = false;
+    [unroll]
+    for (int y = -3; y <= 3; ++y)
+    {
+        [unroll]
+        for (int x = -3; x <= 3; ++x)
+        {
+            const float error = (loadSky(middle + y * 32 + x).w - depth) * scale;
+            const float w = s_Source[abs(x)] * s_Source[abs(y)] / (1 + error * error);
+            const float4 tap = s_Lamps[lamp + y * 14 + x];
+            const float strength = dot(tap.rgb, s_Luminance);
+            const float contrast = (strength - reference) / (.001 + .28 * (strength + reference));
+            const float kernel = rcp(1 + contrast * contrast * contrast * contrast);
+            lamps += w * kernel * float4(tap.rgb, 1);
+            changed = changed || tap.w < 0;
+        }
+    }
+    return lamps.rgb / lamps.w;
 }
 
 void accumulateSky(inout float3 total, inout float support, float4 sample, float depth, float z, uint offset)
@@ -91,7 +147,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     for (uint i = index; i < 14 * 14; i += 64)
     {
         const int2 cell = clamp(base + int2(i % 14, i / 14) - 3, 0, int2(Grid.xy) - 1);
-        s_Lamps[i] = Signal.Load(int3(cell, 0)).rgb;
+        s_Lamps[i] = Signal.Load(int3(cell, 0));
     }
     GroupMemoryBarrierWithGroupSync();
     for (uint row = index; row < 32 * 8; row += 64)
@@ -116,20 +172,9 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     [unroll]
     for (int y = -12; y <= 12; ++y)
         accumulateSky(sky, weight, s_Rows[centre + y * 8], loadSky(middle + y * 32).w, depth, abs(y));
-    const float scale = rcp(.05 + .06 * depth);
     const int lamp = (local.y + 3) * 14 + local.x + 3;
-    float4 lamps = 0;
-    [unroll]
-    for (int y = -3; y <= 3; ++y)
-    {
-        [unroll]
-        for (int x = -3; x <= 3; ++x)
-        {
-            const float error = (loadSky(middle + y * 32 + x).w - depth) * scale;
-            const float w = s_Source[abs(x)] * s_Source[abs(y)] / (1 + error * error);
-            lamps += w * float4(s_Lamps[lamp + y * 14 + x], 1);
-        }
-    }
+    bool changed;
+    float3 localBeam = filterLamps(middle, lamp, depth, changed);
     const float3 ray = worldDirection(viewRay(samplePixel(id.xy) + VolumeProjection.xy));
     const float distance = depth * length(ray);
     const float3 direction = normalize(ray);
@@ -140,7 +185,10 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     const float3 disk = Tint.rgb * (3.14159325 * Tint.w * phaseFunction(dot(direction, Sun.xyz)) * visibleSun);
     // Keep the distant source per unit opacity. A leaf can end the cell
     // ray much earlier than a neighbouring pixel looking through the canopy.
-    const float3 source = (dome + disk) * (Air.x / max(Air.y, 1e-8));
+    float3 source = (dome + disk) * (Air.x / max(Air.y, 1e-8));
+    reprojectAir(ray, depth, opacity, abs(s_Lamps[lamp].w), changed, source, localBeam);
     Distant[id.xy] = float4(source, depth);
-    Result[id.xy] = float4(lamps.rgb / lamps.w + opacity * source, opacity);
+    // Preserve lamp radiance directly. Subtracting the sky from a rounded
+    // half-float total would feed its rounding error back on every turn.
+    Result[id.xy] = float4(localBeam, opacity);
 }

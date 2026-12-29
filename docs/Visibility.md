@@ -215,6 +215,12 @@ Visibility along a view ray uses its own history. Each local volume is integrate
 
 A slow turn can reuse up to 31 previous samples of a scattering ray. The limit falls to seven as the projected centre of the ray travels from a quarter cell to one and a quarter cells. Translation counts twice because it also changes the origin. A squared depth error keeps similar endpoints on a sloped wall useful while still rejecting the first sample beyond the depth tolerance. Moving casters still shorten the disk and local histories. A change to the light itself still resets the local estimate immediately.
 
+The air filter keeps the last resolved image separately from the ray samples. Three pairs of images rotate through the existing trace and filter passes. The filter reads the current samples and the last result, then writes over the previous ray samples once the trace has finished reading them. This costs one extra pair of RGBA16F images at the scattering resolution, or 900 KiB for a 1280×720 view with a four-pixel cell.
+
+During a turn the filter projects each unjittered ray into the previous view. It reconstructs the distant radiance per unit opacity and the local lamp contribution separately. A bounded cubic reconstruction keeps the width of a shaft stable over repeated turns. A new surface, a change in radiance or too much camera translation rejects stale light. A lamp switching on or off invalidates its whole filter footprint in the same frame.
+
+Local light samples move within the cell as well as along the ray. A bright opening behind a ledge can share a cell with the wall below it. At that edge the lamp filter uses the continuation of the wall to choose its brightness weights. The final resolve tests lamp depth more strictly than sky depth so the opening cannot light the near wall through the filter.
+
 Each completed submission slot reuses matching opaque and coverage-tested acceleration structures independently. The top-level structure stays valid while both batches and the streamed world are unchanged. Vertex motion, appearance and removal invalidate affected receivers. Static filtered AO can settle beside an unchanged prop, while the world table excludes cells near all live meshes. Direct light changes affect the old and new emitter volumes immediately. Changes within bounce range queue a staggered update across four frames for converged workgroups. Wind refreshes converged lighting across eight frames.
 
 ### Foliage traversal during camera motion

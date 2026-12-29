@@ -212,11 +212,11 @@ float localRay(float3 p, Emitter source, uint sample, float3 shift, out float3 r
     return distance <= bias ? 0 : max(.003, distance - bias);
 }
 
-float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 distant)
+// The sky integral is normalized by the total phase weight. The solar
+// disk contributes a separate visibility estimate over the same segment.
+float3 skyScattering(float3 start, float3 end, uint2 cell, float age, float spread)
 {
-    distant = 0;
-    if (Air.x <= 0)
-        return 0;
+    float3 distant = 0;
     const float3 delta = end - start;
     const float distance = length(delta);
     const float3 direction = delta / max(distance, .0001);
@@ -224,7 +224,6 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
     // Sample the truncated exponential along the eye ray. Constant incident
     // radiance integrates analytically. Only visibility requires ray queries.
     const float loss = 1 - exp(-Air.y * distance);
-    const float spread = Grid.z / (Viewport.w * abs(ProjectionXY.y));
     const uint rank = stratum(cell) * 16 + stratum(cell >> 2);
     const float2 jitter = randomPair(cell, uint(age));
     const float shift = frac((rank + jitter.x) / 256 + age * .61803399);
@@ -252,9 +251,24 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
         distant.xy /= samples;
     if (count)
         distant.z = exposure / count;
+    return distant;
+}
 
-    // Local sources have colour and finite distance. Integrate their actual
-    // radiance independently of the normalized sky and sun visibility.
+// A narrow aperture can enter or leave a whole row of cells during a
+// turn. Integrate over the angular footprint as well as along the ray.
+// Keep a permutation of all sixteen path strata in each 4x4 group.
+float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float spread)
+{
+    if (!Counts.x)
+        return 0;
+    const uint rank = stratum(cell);
+    const float2 phase = frac((rank + .5) / 16 * float2(3, 7) + frame * float2(.754877666, .569840296));
+    const float2 pixel = samplePixel(cell) + VolumeProjection.xy + (phase - .5) * Grid.z;
+    const float3 ray = worldDirection(viewRay(pixel));
+    const float3 end = start + ray * depth;
+    const float distance = length(ray) * depth;
+    const float3 direction = normalize(ray);
+    const uint path = rank ^ ((frame * 11u) & 15u);
     float3 result = 0;
 
     // Use the same source shape, angular distribution, attenuation and
@@ -301,7 +315,7 @@ float3 scattering(float3 start, float3 end, uint2 cell, float age, out float3 di
             // Invert the map in interval form to avoid subtracting nearly
             // equal distances far from the source. dt/du = span * Jacobian.
             const float wa = width + abs(a - along), wb = width + abs(b - along);
-            const uint index = (rank >> 4) ^ (side * 15u);
+            const uint index = path ^ (side * 15u);
             // Permute the path strata so each aperture sample occurs twice.
             const uint sample = ((index * 11u) & 15u) >> 1;
             const float3 flame = plume(source) ? flameOffset(source, sample, 8) : 0;
@@ -596,7 +610,8 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
         // Keep full rejection at an occlusion, with a flat response
         // near zero so a sloped receiver can accumulate across cells.
         const float agreement = 1 - error * error;
-        const float weight = kernel.x * kernel.y * agreement * min(frames, past.w);
+        // A negative count marked a changed lamp in the previous resolve.
+        const float weight = kernel.x * kernel.y * agreement * min(frames, abs(past.w));
         total += weight * float4(prior.rgb, 1);
         beams += weight * past.rgb;
     }
@@ -761,7 +776,12 @@ void main(uint3 id : SV_DispatchThreadID)
     // a short diffuse history. Only stationary cells can reuse actor shadows.
     const bool cache = Filter.w != 0;
     const bool reusable = cache && stationary && old.w > 0;
+#ifdef VOLUME
+    // Newly exposed rays can also contribute to a neighbour's lamp filter.
+    if (Counts.y)
+#else
     if (reusable || (limit > 1 && old.w > 2))
+#endif
         changes(start, position, reach, dirty, switched, bounceDirty, bounceSwitched, bounceStale);
     bool motion = false;
 #ifdef VOLUME
@@ -818,9 +838,10 @@ void main(uint3 id : SV_DispatchThreadID)
     // spreads into a bright or dark patch in the spatial filter.
     const float age = min(old.w, horizon - 1);
     const float movingAge = min(age, 4.);
-    const float sequence = !Grid.w ? 0 : float(Trace.w & 255u);
-    float3 distant;
-    float3 local = scattering(start, position, id.xy, sequence, distant);
+    const uint sequence = Grid.w ? Trace.w & 255u : 0;
+    const float spread = Grid.z / (Viewport.w * abs(ProjectionXY.y));
+    float3 distant = Air.x > 0 ? skyScattering(start, position, id.xy, sequence, spread) : 0;
+    float3 local = Air.x > 0 ? lampScattering(start, depth, id.xy, sequence, spread) : 0;
     // Keep both histories representable in RGBA16F before the separable
     // sky filter gives each sample a 25 by 25 cell footprint. Preserve the
     // paired visibility and phase weights when rejecting a sky estimate.
@@ -834,7 +855,9 @@ void main(uint3 id : SV_DispatchThreadID)
     // A change to the lamp itself must still reach the air immediately.
     const float beamAge = dirty ? 0 : (calm ? age : movingAge);
     Guide[id.xy] = float4(min(sky, 65504.), depth);
-    Light[id.xy] = float4(min(lerp(local, old.rgb, beamAge / (beamAge + 1)), 65504.), age + 1);
+    // Invalidate the reconstructed lamp footprint for this frame only.
+    // Sky visibility and its sample count survive a muzzle flash.
+    Light[id.xy] = float4(min(lerp(local, old.rgb, beamAge / (beamAge + 1)), 65504.), dirty ? -(age + 1) : age + 1);
 #else
     // The light a live source bounces arrives as promptly as in motion.
     if (switched)

@@ -94,14 +94,14 @@ namespace graphics::rt
     {
         VkExtent2D Full;                    ///< Actual world viewport.
         UInt4 Grid;                         ///< Sampling lattice in pixels.
-        std::array<gpu::Image, 2> Light;    ///< RGB and effective sample count.
-        std::array<gpu::Image, 2> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
+        std::array<gpu::Image, 3> Light;    ///< RGB and effective sample count, with a third slot for reconstructed air.
+        std::array<gpu::Image, 3> Guide;    ///< Normal, moment or visibility and depth, or air scattering guide.
         gpu::Buffer Reservoirs;             ///< Per-receiver direct candidate and its weight in two generations.
         bool ReservoirFailure = false;      ///< Retry only when replacing the field.
         unsigned Records = 0;               ///< Reservoir records per receiver and generation: two for a bounce path, one for an emitter.
         gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
-        bool FilterAir = false;             ///< The previous image pair holds the filtered air and its distant source.
+        bool FilterAir = false;             ///< Preserve raw and reconstructed scattering between submissions.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
         std::unique_ptr<Signals> Disk;      ///< Samples of the solar disk at every pixel and their filter's storage, when the sun is traced there.
         std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
@@ -114,6 +114,18 @@ namespace graphics::rt
         VkSampleCountFlagBits Samples = {}; ///< Underlying raster coverage.
         unsigned Index = 0;                 ///< Next output.
         unsigned Mode = 0;                  ///< Enabled effects and quality.
+
+        /// @return Last frame's unfiltered samples.
+        unsigned Previous() const noexcept
+        {
+            return FilterAir ? (Index + 2) % 3 : Index ^ 1;
+        }
+
+        /// @return Slot available after this frame, which holds the last air resolve until then.
+        unsigned Next() const noexcept
+        {
+            return FilterAir ? (Index + 1) % 3 : Index ^ 1;
+        }
 
         /// @param device Storage owner.
         /// @param commands Initializes the table on a new history generation.
@@ -162,12 +174,12 @@ namespace graphics::rt
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
-            std::array<VkImageMemoryBarrier, 5> barriers = {};
+            std::array<VkImageMemoryBarrier, 7> barriers = {};
             unsigned count = 0;
             FilterAir = filterAir;
             if (pixel)
                 Disk = std::make_unique<Signals>(device, commands, full, 1, true, false);
-            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history || filterAir ? &Guide[1] : nullptr, mixed ? &Direct : nullptr };
+            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history ? &Guide[1] : nullptr, filterAir ? &Light[2] : nullptr, filterAir ? &Guide[2] : nullptr, mixed ? &Direct : nullptr };
             for (auto* image : images)
             {
                 if (!image)
@@ -457,7 +469,8 @@ namespace graphics::rt
             const auto* direct = t.Direct.Handle ? &t.Direct : nullptr;
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
-            dispatch(trace, { .Previous = history ? &t.Guide[i ^ 1] : nullptr, .History = history ? &t.Light[i ^ 1] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
+            const auto previousSample = t.Previous();
+            dispatch(trace, { .Previous = history ? &t.Guide[previousSample] : nullptr, .History = history ? &t.Light[previousSample] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
             const bool volume = trace == Stage::Scattering;
             Keep(pass, volume ? "air-guide" : "surface-guide", t.Guide[i]);
             Keep(pass, volume ? "air-raw" : "surface-raw", *signal);
@@ -465,11 +478,13 @@ namespace graphics::rt
                 Keep(pass, "surface-direct", *direct);
             if (t.FilterAir)
             {
-                // Reuse both consumed history images for composition. The current
-                // guide and unfiltered light remain intact for reprojection.
-                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1], .Second = &t.Light[i ^ 1] });
-                Keep(pass, "air-filtered", t.Guide[i ^ 1]);
-                Keep(pass, "air-distant", t.Light[i ^ 1]);
+                // Only the raw pair feeds the ray queries. Reconstruct into
+                // the two images they just consumed, keeping the last resolve
+                // readable until it becomes next frame's trace destination.
+                const auto lastResolve = t.Next();
+                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Previous = &t.Light[lastResolve], .Signal = signal, .History = &t.Guide[lastResolve], .Output = &t.Guide[previousSample], .Second = &t.Light[previousSample] });
+                Keep(pass, "air-filtered", t.Guide[previousSample]);
+                Keep(pass, "air-distant", t.Light[previousSample]);
             }
             else if (diffuse && trace != Stage::Scattering)
             {
@@ -544,7 +559,7 @@ namespace graphics::rt
                 Mark(pass.Commands, Name(apply));
             }
             if (history)
-                t.Index ^= 1;
+                t.Index = t.Next();
             t.Last = info.Frame;
             t.Revision = data.LightRevision;
             t.Samples = pass.Samples;
@@ -658,9 +673,9 @@ namespace graphics::rt
         if (!pass)
             return;
         const auto& field = *frame.Air;
-        const auto index = field.Light[1].Handle ? field.Index ^ 1 : 0;
-        const auto* guide = field.FilterAir ? &field.Light[index ^ 1] : &field.Guide[index];
-        const auto* signal = field.FilterAir ? &field.Guide[index ^ 1] : &field.Light[index];
+        const auto index = field.FilterAir ? field.Next() : field.Previous();
+        const auto* guide = field.FilterAir ? &field.Light[index] : &field.Guide[index];
+        const auto* signal = field.FilterAir ? &field.Guide[index] : &field.Light[index];
         const auto apply = mask ? Stage::HazeMasked : Stage::Haze;
         if (diagnostic.Source.Color)
         {

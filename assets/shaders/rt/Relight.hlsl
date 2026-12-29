@@ -76,6 +76,8 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
 #ifdef VOLUME
     const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
     const float opacity = 1 - attenuation * attenuation;
+    const float scale = rcp(.035 + .02 * z);
+    float4 lamps = 0;
 #else
     float foreground = 0;
     float shadowWeight = 0;
@@ -101,7 +103,13 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float error = (depth - z) / (.05 + .08 * z);
         const float w = kernel.x * kernel.y / (1 + error * error);
         const float overlap = saturate(z / max(depth, .001));
-        sum.rgb += w * (sample.rgb * overlap + guide.rgb * (opacity - sample.w * overlap));
+        // Sky radiance is per unit opacity. A lamp can sit behind a
+        // ledge even when the two endpoints are close in view depth.
+        // Keep that narrower support independent of the sky weights.
+        const float gap = max(0, abs(depth - z) * scale - .5);
+        const float local = kernel.x * kernel.y / (1 + gap * gap * gap * gap);
+        lamps += local * float4(overlap * sample.rgb, 1);
+        sum.rgb += w * (guide.rgb * opacity);
 #else
         // Compare the receiver to the guide plane. Depth alone rejects samples
         // on a continuous slope, even when both points lie on the same face.
@@ -148,7 +156,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         weight += w;
     }
 #ifdef VOLUME
-    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12));
+    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12) + lamps.rgb / max(lamps.w, .0001));
     if (Options.x == s_Scattering)
         return float4(sqrt(radiance), 0);
     // Surface shading uses a square-root transfer. Apply extinction in

@@ -54,6 +54,12 @@
     "steps": 90, "hold": 48, "average": 16
   },
   {
+    "name": "tivliz-ledge",
+    "scenario": { "level": 4, "unit": 3, "position": [-297, 24.02328, -9.8], "heading": 1.734, "pitch": 0.371, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.03, 0]],
+    "steps": 90, "hold": 48, "average": 16
+  },
+  {
     "name": "tivliz-crosslight",
     "scenario": { "level": 4, "unit": 3, "position": [-285, 20.27328, -6], "heading": 1.94, "pitch": 0.22, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.058, 0]],
