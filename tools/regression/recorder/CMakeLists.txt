@@ -16,4 +16,4 @@ if(NOT MSVC)
 endif()
 foundry_add_mod(bGraphicsRecorder ID bgraphics-recorder UUID 3f0a1c52-5d0e-4f0b-9a57-6b1d2c8e7f41
     NAME "bGraphics Recorder" AUTHOR rydev DESCRIPTION "Records camera paths for regression tests."
-    VERSION 1.0.0 MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/bgraphics-recorder")
+    VERSION 1.0.1 MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/bgraphics-recorder")

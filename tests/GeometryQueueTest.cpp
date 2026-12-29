@@ -1,10 +1,11 @@
 #include <graphics/scene/GeometryQueue.hpp>
 #include <graphics/scene/Level.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <utility>
 
 /// @return Whether overlapped material recording and pass playback retain their own scene.
-int main()
+static int Run()
 {
     using namespace graphics::scene;
     GeometryQueue queue;
@@ -50,3 +51,5 @@ int main()
         return 4;
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

@@ -5,7 +5,7 @@
 #include <bit>
 #include <bjit/guest/Machine.hpp>
 #include <cmath>
-#include <runner/nv2a/TextureFormat.hpp>
+#include <foundry/host/nv2a/TextureFormat.hpp>
 
 namespace graphics::scene
 {
@@ -22,7 +22,7 @@ namespace graphics::scene
 
     bool DiffuseMip::Read(const bjit::guest::Machine& machine, std::uint32_t address, unsigned width, unsigned height, unsigned limit, std::span<const std::uint32_t> palette, std::vector<std::byte>& bytes)
     {
-        using namespace runner::nv2a;
+        using namespace foundry::host::nv2a;
         Pixels.clear();
         const auto format = GetTextureFormatInfo((Format >> 8) & 255);
         if (!address || !limit || !format || !std::has_single_bit(width) || !std::has_single_bit(height) || width > 2048 || height > 2048 || format->Layout == TextureLayout::Linear || (format->Encoding == TexelEncoding::I8 && palette.empty()))

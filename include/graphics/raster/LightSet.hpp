@@ -1,10 +1,12 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <cstdint>
 #include <graphics/scene/Emitter.hpp>
 #include <string_view>
 
-namespace runner::d3d::layout
+namespace foundry::host::d3d::layout
 {
     struct Light;
 }
@@ -12,7 +14,7 @@ namespace runner::d3d::layout
 namespace graphics::raster
 {
     /// World-space lights gathered from live effects and the title's device state.
-    class LightSet
+    class GRAPHICS_API LightSet
     {
     public:
         using Vector = scene::Camera::Vector; ///< Four shader components.
@@ -25,7 +27,7 @@ namespace graphics::raster
         /// @param light Enabled XDK light record.
         /// @note RenderWare refills the device's light slots for each object, so a record is
         /// identified by its position: one that moves counts as a new light.
-        void Add(const runner::d3d::layout::Light& light);
+        void Add(const foundry::host::d3d::layout::Light& light);
         /// @param point World position and range.
         /// @param tint Normalized RGB and strength.
         /// @param track Identity of the particle track that follows the light.

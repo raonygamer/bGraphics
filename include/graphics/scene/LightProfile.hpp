@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <graphics/scene/Fixture.hpp>
 
 #include <filesystem>
@@ -10,7 +14,7 @@
 namespace graphics::scene
 {
     /// A stable disc or mod level and its one-based unit.
-    struct Area
+    struct GRAPHICS_API Area
     {
         unsigned Level; ///< Mission number.
         int Unit;       ///< Streaming unit.
@@ -24,7 +28,7 @@ namespace graphics::scene
 
     /// Ambient fill and the distant source. Missing angles follow the sky mesh.
     /// A missing colour follows the height of a sun with angles. Other sources keep their default tint.
-    struct SkyLight
+    struct GRAPHICS_API SkyLight
     {
         Fixture::Point Ambient = {};                ///< Indirect RGB irradiance.
         std::optional<Fixture::Point> Colour;       ///< Sun or moon tint.
@@ -82,7 +86,7 @@ namespace graphics::scene
     };
 
     /// Data shared by the runtime, editor and offline tests.
-    struct LightProfile
+    struct GRAPHICS_API LightProfile
     {
         SkyLight Sky;                               ///< Environment used when this unit is current.
         Lens Bloom;                                 ///< Optional optical bloom.
@@ -94,7 +98,7 @@ namespace graphics::scene
         /// @param root Directory containing unit JSON files.
         /// @param area Expected file identity.
         /// @return Fully validated data, throwing before publication on failure.
-        static LightProfile Read(const std::filesystem::path& root, Area area);
+        static LightProfile Read(const runner::package::Path& root, Area area);
         /// Replace one writable override after completing a sibling temporary file.
         /// @param root User lighting directory.
         /// @param area Target unit.

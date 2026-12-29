@@ -1,11 +1,12 @@
 #include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Options.hpp>
 #include <graphics/fsr/OutputRate.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <cmath>
 
 /// @return Zero when sampling follows monitor settings and recovers the unmodified renderer.
-int main()
+static int Run()
 {
     using namespace graphics::fsr;
     using namespace std::chrono_literals;
@@ -29,8 +30,8 @@ int main()
     static_assert(FrameCounts{ 145, 245 }.OutputSince(Previous) == 65);
     static_assert(FrameCounts{ 50, 240 }.OutputSince(Previous) == 0);
     static_assert(FrameCounts{ 145, 20 }.OutputSince(Previous) == 0);
-    constexpr runner::render::Extent Input = { 640, 480 };
-    constexpr runner::render::Extent Output = { 1280, 720 };
+    constexpr foundry::host::render::Extent Input = { 640, 480 };
+    constexpr foundry::host::render::Extent Output = { 1280, 720 };
     if (Sample(0, Input, 432, Output).Resolve)
         return 1;
     constexpr unsigned Heights[] = { 432, 720, 480, 424, 360, 240 };
@@ -63,3 +64,5 @@ int main()
     const auto off = Sample(0, Input, 0, Output);
     return off.Resolve || off.Height || off.X || off.Y || off.LevelBias ? 6 : 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

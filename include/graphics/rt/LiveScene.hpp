@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Timer.hpp>
 #include <graphics/rt/Acceleration.hpp>
 #include <graphics/scene/Actors.hpp>
@@ -9,7 +11,7 @@
 namespace graphics::rt
 {
     /// Reusable acceleration data for the models drawn in one completion slot.
-    class LiveScene
+    class GRAPHICS_API LiveScene
     {
     public:
         /// @param device Renderer device owning all builds.

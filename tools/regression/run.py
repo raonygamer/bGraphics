@@ -85,7 +85,7 @@ class Game:
         os.environ["BRUNNER_DEBUG_TOKEN"] = secrets.token_hex(32)
         environment = os.environ | {"SDL_VIDEO_DRIVER": "x11", "SDL_AUDIO_DRIVER": "dummy", "SDL_JOYSTICK_HIDAPI": "0",
                                     "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0xFFFF/0xFFFF", "MANGOHUD": "0"}
-        self.request = runpy.run_path(str(RUNNER / "tools/debug-client.py"))["request"]
+        self.request = runpy.run_path(str(RUNNER / "packages/bFoundry/tools/debug-client.py"))["request"]
         self.log = (profile / "log").open("w")
         self.process = subprocess.Popen(
             [RUNNER / "out/build/linux-release/bin/brunner", f"--game={RUNNER / 'run/game.iso'}", f"--mods={profile / 'mods'}",

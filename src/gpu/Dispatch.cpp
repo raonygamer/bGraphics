@@ -13,7 +13,7 @@ namespace graphics::gpu
         vkCmdPipelineBarrier(commands, stages, stages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     }
 
-    Dispatch::Dispatch(const Device& device, std::filesystem::path folder, std::uint32_t slots, std::uint32_t linear) :
+    Dispatch::Dispatch(const Device& device, runner::package::Path folder, std::uint32_t slots, std::uint32_t linear) :
         owner(device.Handle),
         directory(std::move(folder)),
         frames(slots),
@@ -86,7 +86,7 @@ namespace graphics::gpu
         VkShaderModule triangle = {};
         try
         {
-            triangle = LoadShader(owner, directory.parent_path() / "Fullscreen.spv");
+            triangle = LoadShader(owner, directory.GetParent() / "Fullscreen.spv");
             VkPipelineColorBlendAttachmentState blend = { .colorWriteMask = 15 };
             if (output == Output::Modulate)
                 blend = { .blendEnable = VK_TRUE, .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA, .colorWriteMask = 7 };

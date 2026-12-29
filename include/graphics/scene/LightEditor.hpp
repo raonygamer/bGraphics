@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <foundry/ui/debug/DebugTab.hpp>
 #include <graphics/scene/LightProfile.hpp>
 
@@ -9,12 +13,12 @@
 namespace graphics::scene
 {
     /// Title-thread owner of editable profiles. The render thread sees only published snapshots.
-    class LightEditor final : public foundry::ui::debug::DebugTab
+    class GRAPHICS_API LightEditor final : public foundry::ui::debug::DebugTab
     {
     public:
         /// @param assets Installed lighting directory.
         /// @param data Per-user overrides.
-        LightEditor(const std::filesystem::path& assets, const std::filesystem::path& data);
+        LightEditor(const runner::package::Path& assets, const std::filesystem::path& data);
         /// @param area Unit that has completed fixture extraction.
         /// @param fixtures Original world-space emitters in deterministic extraction order.
         void Supply(Area area, std::span<const Fixture> fixtures);

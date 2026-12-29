@@ -1,12 +1,14 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/History.hpp>
 #include <graphics/gpu/Dispatch.hpp>
 
 namespace graphics::fsr
 {
     /// One resolve after the foreground depth has been written.
-    struct Reconstruction
+    struct GRAPHICS_API Reconstruction
     {
         gpu::Dispatch& Programs;     ///< Active slot.
         const gpu::Pass& Pass;       ///< Destination scope.

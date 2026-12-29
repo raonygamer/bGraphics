@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -17,7 +19,7 @@ namespace graphics::scene
     /// @note The bars are flat quads in one plane parallel to the tubes. A projection from any
     /// receiver scales width and pitch alike, so they hide a constant share of the tube.
     /// Measured on the strips of Tivliz Asylum and Spetriniv Gulag.
-    struct Cover
+    struct GRAPHICS_API Cover
     {
         static constexpr float Units = 8192;           ///< Steps per metre in a packed record.
         static constexpr float Unbounded = 3.9f;       ///< Distance in metres of an edge that was not found, within the packed range.

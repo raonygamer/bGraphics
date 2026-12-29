@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <deque>
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/scene/PropSet.hpp>
@@ -10,11 +12,17 @@ namespace graphics::rt
     struct RayDevice;
 
     /// Bottom-level structures shared by every placement and in-flight frame of a unit.
-    class ModelLibrary
+    class GRAPHICS_API ModelLibrary
     {
     public:
         /// @param device Vulkan device owning the level.
         explicit ModelLibrary(const RayDevice& device);
+        /// The unit retains sole ownership of its acceleration structures.
+        ModelLibrary(const ModelLibrary&) = delete;
+        /// A library stays bound to the device that allocated its pages.
+        ModelLibrary& operator=(const ModelLibrary&) = delete;
+        /// Transfers the pages without relocating individual structures.
+        ModelLibrary(ModelLibrary&&) = default;
         /// @param commands Graphics queue recording the dependent top-level structure.
         /// @param parts Current model instances in this unit.
         /// @param scratch Build inputs retained by the recording submission.

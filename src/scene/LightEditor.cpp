@@ -64,18 +64,16 @@ namespace graphics::scene
         }
     }
 
-    LightEditor::LightEditor(const std::filesystem::path& assets, const std::filesystem::path& data) :
+    LightEditor::LightEditor(const runner::package::Path& assets, const std::filesystem::path& data) :
         DebugTab("RAY TRACING"),
         directory(data)
     {
         // Parse once at startup. Only the editor asks for subsequent disk reads.
-        for (const auto& root : { assets, directory })
+        for (const auto& root : { assets, runner::package::Path(directory) })
         {
-            std::error_code error;
-            std::filesystem::directory_iterator it(root, error);
-            for (; !error && it != std::filesystem::directory_iterator{}; it.increment(error))
+            for (const auto& file : root.GetChildren())
             {
-                const auto bytes = it->path().filename().generic_u8string();
+                const auto bytes = file.GetName().generic_u8string();
                 const std::string name(bytes.begin(), bytes.end());
                 if (name.size() != 21 || !name.starts_with("level_") || !name.ends_with(".json"))
                     continue;

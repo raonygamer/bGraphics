@@ -1,14 +1,14 @@
-#include <fstream>
 #include <graphics/gpu/Programs.hpp>
+#include <runner/package/Input.hpp>
 #include <stdexcept>
 #include <vector>
 
 namespace graphics::gpu
 {
-    std::vector<std::uint32_t> ReadShader(const std::filesystem::path& path)
+    std::vector<std::uint32_t> ReadShader(const runner::package::Path& path)
     {
-        const auto name = path.filename().string();
-        std::ifstream file(path, std::ios::ate | std::ios::binary);
+        const auto name = path.GetName().string();
+        runner::package::Input file(path, std::ios::ate | std::ios::binary);
         const std::streamoff bytes = file.tellg();
         if (bytes < 20 || bytes > 4 * 1024 * 1024 || bytes % 4)
             throw std::runtime_error("Missing or malformed " + name);
@@ -18,11 +18,11 @@ namespace graphics::gpu
         return words;
     }
 
-    VkShaderModule LoadShader(VkDevice owner, const std::filesystem::path& path)
+    VkShaderModule LoadShader(VkDevice owner, const runner::package::Path& path)
     {
         VkShaderModule handle = {};
         const auto words = ReadShader(path);
-        const auto name = path.filename().string();
+        const auto name = path.GetName().string();
         const auto bytes = words.size() * sizeof(words.front());
         const VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = static_cast<std::size_t>(bytes), .pCode = words.data() };
         gpu::Check(vkCreateShaderModule(owner, &info, nullptr, &handle), name);

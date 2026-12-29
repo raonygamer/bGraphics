@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/black/UnitGeometry.hpp>
 #include <graphics/scene/PropSet.hpp>
 #include <unordered_map>
@@ -20,7 +22,7 @@ namespace graphics::scene
     struct Lamp;
 
     /// Unit-local links from editable sources to BLACK's live placement pools.
-    class LampBindings
+    class GRAPHICS_API LampBindings
     {
     public:
         std::vector<std::uint8_t> Active; ///< Physical availability, independent of the editor's enable flag.
@@ -45,7 +47,7 @@ namespace graphics::scene
     };
 
     /// Title-thread dictionary of immutable model parts and their live placements.
-    class PropTable
+    class GRAPHICS_API PropTable
     {
     public:
         /// @param machine Owner of the mapped vertex and index streams.

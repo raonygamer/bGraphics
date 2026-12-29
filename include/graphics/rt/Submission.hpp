@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/LightBuffer.hpp>
 
 #include <graphics/rt/LiveScene.hpp>
@@ -29,7 +31,7 @@ namespace graphics::rt
     };
 
     /// Descriptor sets and constant allocations recycled with one of the renderer's completion slots.
-    class Submission
+    class GRAPHICS_API Submission
     {
     public:
         /// @param device Device owning the frame's resources.

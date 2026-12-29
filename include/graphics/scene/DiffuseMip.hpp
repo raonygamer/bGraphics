@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,7 +15,7 @@ namespace bjit::guest
 namespace graphics::scene
 {
     /// Compact diffuse mip shared by secondary rays independently of the primary view.
-    struct DiffuseMip
+    struct GRAPHICS_API DiffuseMip
     {
         std::uint64_t Hash = 0;            ///< Unmodified game texture identity.
         std::uint32_t Format = 0;          ///< Texture interpretation including dimensions.

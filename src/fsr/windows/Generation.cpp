@@ -59,7 +59,7 @@ namespace graphics::fsr::windows
         return true;
     }
 
-    void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
+    void Generation::Prepare(VkCommandBuffer commands, const foundry::host::render::PresentInfo& frame) noexcept
     {
         const auto sources = submitted++;
         const auto size = chainInfo.createInfo.imageExtent;

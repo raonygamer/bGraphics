@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,13 +16,13 @@
 namespace graphics::scene
 {
     /// The solid part of a cutout's picture as triangles, which rays hit without reading its mask.
-    class Silhouette
+    class GRAPHICS_API Silhouette
     {
     public:
         using Point = std::array<float, 2>; ///< Picture coordinates, or the weights of a point in a patch.
 
         /// Tells the traced picture from any other.
-        struct Identity
+        struct GRAPHICS_API Identity
         {
             std::uint32_t Width = 0;  ///< Texels in a row.
             std::uint32_t Height = 0; ///< Rows.
@@ -44,7 +48,7 @@ namespace graphics::scene
 
         /// @param file Little-endian: width, height, 64-bit hash, point count and index count, then the points and the triangle list.
         /// @return The mesh, or none if the file is missing or damaged.
-        static std::optional<Silhouette> Load(const std::filesystem::path& file);
+        static std::optional<Silhouette> Load(const runner::package::Path& file);
 
         /// @return Picture the mesh was traced from.
         const Identity& GetIdentity() const noexcept

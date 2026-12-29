@@ -1,9 +1,13 @@
 #pragma once
+
+#include <graphics/Export.hpp>
+
 #include <filesystem>
 #include <graphics/assets/Catalog.hpp>
 #include <graphics/upscale/ImageOps.hpp>
 #include <memory>
 #include <optional>
+#include <runner/package/Path.hpp>
 #include <string>
 #include <string_view>
 
@@ -21,7 +25,7 @@ namespace graphics::upscale
     };
 
     /// Immutable for one generation pass.
-    struct Options
+    struct GRAPHICS_API Options
     {
         Model Network = Model::General; ///< Selected weights.
         std::uint32_t Scale = 4;        ///< Requested linear enlargement.
@@ -49,7 +53,7 @@ namespace graphics::upscale
     };
 
     /// Owns the compute device instance and a single loaded model.
-    class Engine
+    class GRAPHICS_API Engine
     {
     public:
         /// Leaves the GPU idle until Open.
@@ -60,7 +64,7 @@ namespace graphics::upscale
         /// @param models Package model directory.
         /// @param settings Selected network and tile options.
         /// @return An actionable error, empty on success.
-        std::string Open(const std::filesystem::path& models, const Options& settings);
+        std::string Open(const runner::package::Path& models, const Options& settings);
         /// @param surface Source texture.
         /// @return Pixel count including the border supplied to the network.
         static std::uint64_t InputPixels(const assets::Surface& surface);

@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <foundry/debug/CollisionScene.hpp>
 #include <graphics/scene/Emitter.hpp>
 #include <graphics/scene/LightEditor.hpp>
@@ -25,14 +29,14 @@ namespace graphics::scene
     };
 
     /// Transfers immutable geometry to the renderer on streaming changes.
-    class Level
+    class GRAPHICS_API Level
     {
     public:
         /// @param source Guest memory owner.
         /// @param assets Packaged lighting profiles.
         /// @param meshes Packaged meshes of cutout pictures.
         /// @param data Local overrides.
-        Level(const bjit::guest::Machine& source, const std::filesystem::path& assets, const std::filesystem::path& meshes, const std::filesystem::path& data) :
+        Level(const bjit::guest::Machine& source, const runner::package::Path& assets, const runner::package::Path& meshes, const std::filesystem::path& data) :
             machine(source),
             library(meshes),
             editor(assets, data)

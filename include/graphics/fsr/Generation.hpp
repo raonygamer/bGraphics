@@ -1,8 +1,12 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
+#include <foundry/host/render/vulkan/Presentation.hpp>
 #include <graphics/fsr/Interpolation.hpp>
 #include <graphics/fsr/OutputRate.hpp>
-#include <runner/render/vulkan/Presentation.hpp>
 
 #include <condition_variable>
 #include <thread>
@@ -10,11 +14,11 @@
 namespace graphics::fsr
 {
     /// Native FidelityFX frame interpolation and ordered Vulkan presentation.
-    class Generation final : public runner::render::vulkan::Presentation
+    class GRAPHICS_API Generation final : public foundry::host::render::vulkan::Presentation
     {
     public:
         /// @param shaders Directory of the optical flow and interpolation programs.
-        explicit Generation(std::filesystem::path shaders) :
+        explicit Generation(runner::package::Path shaders) :
             directory(std::move(shaders))
         {
         }
@@ -52,27 +56,27 @@ namespace graphics::fsr
         void Retire(std::uint64_t index, bool enabled);
         /// @param backend Renderer with the final composed picture.
         /// @param frame Current source and frame number.
-        void Record(runner::render::Backend& backend, const runner::render::PresentInfo& frame);
+        void Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame);
         /// @param info Output shape, usage and colour space.
         /// @param queues Reserved queues.
         /// @param functions WSI operations for this swapchain.
         /// @return Replacement swapchain or null on failure.
-        VkSwapchainKHR Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept override;
+        VkSwapchainKHR Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept override;
         /// @param commands Recording before the final blit.
         /// @param frame Real frame to follow the generated one.
-        void Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept override;
+        void Prepare(VkCommandBuffer commands, const foundry::host::render::PresentInfo& frame) noexcept override;
         /// Waits until all presentation requests have reached WSI.
         void Drain() noexcept override;
         /// Releases the swapchain after the renderer drains the device.
         void Close() noexcept override;
 
     private:
-        /// A single frame pair kept until the presentation queue takes ownership.
+        /// A source and its generated frame, kept until the presentation queue takes ownership.
         struct Pair
         {
             std::uint32_t Source = 0;             ///< Real image index.
             VkSemaphore Ready = {};               ///< Renderer submission signal.
-            std::uint32_t Extra = UINT32_MAX;     ///< Generated image if acquired.
+            std::uint32_t Extra = UINT32_MAX;     ///< Generated image, UINT32_MAX when none was free.
             std::chrono::microseconds Delay = {}; ///< Initial half interval before consecutive GPU samples.
         };
 
@@ -96,11 +100,10 @@ namespace graphics::fsr
         /// @param commands Renderer recording.
         /// @param destination Acquired swapchain image.
         /// @param frame Source picture whose aspect and placement must match.
-        void Transfer(VkCommandBuffer commands, VkImage destination, const runner::render::PresentInfo& frame) const noexcept;
+        void Transfer(VkCommandBuffer commands, VkImage destination, const foundry::host::render::PresentInfo& frame) const noexcept;
         Presentation* fallback = nullptr;                     ///< Alternative owned by the same scene observer.
         bool delegated = false;                               ///< The alternative currently owns the presentation chain.
-        static thread_local Generation* Current;              ///< Native swapchain owner from Open through Close on the playback thread.
-        std::filesystem::path directory;                      ///< Shader modules.
+        runner::package::Path directory;                      ///< Shader modules.
         VkPhysicalDevice physical = {};                       ///< Renderer adapter.
         VkDevice device = {};                                 ///< Renderer device.
         bool supported = false;                               ///< Required compute features.

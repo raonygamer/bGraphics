@@ -1,14 +1,18 @@
 #include <algorithm>
 #include <foundry/Logger.hpp>
+#include <foundry/host/render/vulkan/Picture.hpp>
 #include <graphics/fsr/FramePacer.hpp>
 #include <graphics/fsr/Generation.hpp>
-#include <runner/render/vulkan/Picture.hpp>
 
 namespace graphics::fsr
 {
-    thread_local Generation* Generation::Current = nullptr;
+    namespace
+    {
+        /// Swapchain owner used by the native presentation callbacks from Open through Close.
+        thread_local Generation* Current = nullptr;
+    }
 
-    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept
+    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept
     {
         if (failed)
             return VK_NULL_HANDLE;
@@ -17,7 +21,10 @@ namespace graphics::fsr
             VkSurfaceCapabilitiesKHR limits = {};
             gpu::Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, info.surface, &limits), "presentation capabilities");
             auto request = info;
-            request.minImageCount = std::max(info.minImageCount, limits.minImageCount + 3);
+            // The worker holds a pair while the renderer records the next one.
+            // A compositor returns replaced images only after its own pass, so
+            // the generated image needs one more than the images held here.
+            request.minImageCount = std::max(info.minImageCount, limits.minImageCount + 4);
             if (limits.maxImageCount)
                 request.minImageCount = std::min(request.minImageCount, limits.maxImageCount);
             if (!supported || request.minImageCount < limits.minImageCount + 2 || info.imageColorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR || info.imageExtent.width < 128 || info.imageExtent.height < 128)
@@ -68,11 +75,11 @@ namespace graphics::fsr
         }
     }
 
-    void Generation::Transfer(VkCommandBuffer commands, VkImage destination, const runner::render::PresentInfo& frame) const noexcept
+    void Generation::Transfer(VkCommandBuffer commands, VkImage destination, const foundry::host::render::PresentInfo& frame) const noexcept
     {
         const auto source = history->Output.Handle;
         constexpr VkImageSubresourceRange Range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        const auto blit = runner::render::vulkan::PictureBlit(frame.Size, size, frame.Aspect);
+        const auto blit = foundry::host::render::vulkan::PictureBlit(frame.Size, size, frame.Aspect);
         VkImageMemoryBarrier barriers[] = {
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = source, .subresourceRange = Range },
             { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = destination, .subresourceRange = Range }
@@ -131,7 +138,7 @@ namespace graphics::fsr
         return acquire(timeout);
     }
 
-    void Generation::Prepare(VkCommandBuffer commands, const runner::render::PresentInfo& frame) noexcept
+    void Generation::Prepare(VkCommandBuffer commands, const foundry::host::render::PresentInfo& frame) noexcept
     {
         if (delegated)
             return fallback->Prepare(commands, frame);
@@ -170,17 +177,18 @@ namespace graphics::fsr
             });
         if (self.acquisition != VK_SUCCESS)
             return self.acquisition;
-        if (self.extra == UINT32_MAX)
+        if (self.status != VK_SUCCESS)
+            return self.status;
+        if (self.recorded == UINT64_MAX)
         {
-            if (self.status != VK_SUCCESS)
-                return self.status;
             ++self.sources;
             self.Show(*info->pImageIndices, *info->pWaitSemaphores);
             return self.status;
         }
-        if (self.status != VK_SUCCESS)
-            return self.status;
-        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = 1, .pSignalSemaphores = &self.ready[self.extra] };
+        // Without a free image for the generated frame, the source still keeps
+        // its deadline. Showing it now would put it right behind the last one.
+        const bool paired = self.extra != UINT32_MAX;
+        const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = paired ? 1u : 0u, .pSignalSemaphores = paired ? &self.ready[self.extra] : nullptr };
         const auto result = vkQueueSubmit(queue, 1, &submit, self.complete);
         if (result != VK_SUCCESS)
             return result;
@@ -227,8 +235,11 @@ namespace graphics::fsr
             if (status == VK_SUCCESS)
             {
                 const auto deadlines = pacer.Schedule(sources, History::Clock::now(), job.Delay);
-                std::this_thread::sleep_until(deadlines.Generated);
-                Show(job.Extra, ready[job.Extra]);
+                if (job.Extra != UINT32_MAX)
+                {
+                    std::this_thread::sleep_until(deadlines.Generated);
+                    Show(job.Extra, ready[job.Extra]);
+                }
                 if (status >= VK_SUCCESS)
                 {
                     std::this_thread::sleep_until(deadlines.Source);

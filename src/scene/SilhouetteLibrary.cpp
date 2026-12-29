@@ -5,17 +5,16 @@
 
 namespace graphics::scene
 {
-    SilhouetteLibrary::SilhouetteLibrary(const std::filesystem::path& directory)
+    SilhouetteLibrary::SilhouetteLibrary(const runner::package::Path& directory)
     {
-        std::error_code error;
-        for (const auto& file : std::filesystem::directory_iterator(directory, error))
+        for (const auto& file : directory.GetChildren())
         {
-            if (file.path().extension() != ".bin")
+            if (file.GetName().extension() != ".bin")
                 continue;
-            if (auto mesh = Silhouette::Load(file.path()))
+            if (auto mesh = Silhouette::Load(file))
                 entries.push_back(std::move(*mesh));
             else
-                foundry::Logger::Warn("scene: silhouette {}: load failed", file.path().filename().string());
+                foundry::Logger::Warn("scene: silhouette {}: load failed", file.GetName().string());
         }
     }
 

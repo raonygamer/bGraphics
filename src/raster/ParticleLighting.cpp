@@ -23,7 +23,7 @@ namespace graphics::raster
         static_assert(sizeof(SpriteVertex) == 28);
     }
 
-    ParticleLighting::ParticleLighting(const bjit::guest::Machine& source, const runner::nv2a::TextureCache& textures) :
+    ParticleLighting::ParticleLighting(const bjit::guest::Machine& source, const foundry::host::nv2a::TextureCache& textures) :
         machine(source),
         cache(textures)
     {
@@ -40,13 +40,13 @@ namespace graphics::raster
         previous = frame;
     }
 
-    ParticleLighting::Vector ParticleLighting::Sample(const runner::nv2a::TextureStageState& stage) noexcept
+    ParticleLighting::Vector ParticleLighting::Sample(const foundry::host::nv2a::TextureStageState& stage) noexcept
     {
-        using namespace runner::nv2a;
+        using namespace foundry::host::nv2a;
         const auto encoding = (stage.Format >> 8) & 255;
         const unsigned w = 1u << ((stage.Format >> 20) & 15);
         const unsigned h = 1u << ((stage.Format >> 24) & 15);
-        if (w > 256 || h > 256 || stage.GetType() != runner::render::TextureType::Texture2D || (encoding != 0xC && encoding != 0xE && encoding != 0xF))
+        if (w > 256 || h > 256 || stage.GetType() != foundry::host::render::TextureType::Texture2D || (encoding != 0xC && encoding != 0xE && encoding != 0xF))
             return {};
         const auto signature = cache.FindFingerprint(stage);
         // The additive "fairy" motes are visible specks in the air. Their
@@ -97,12 +97,12 @@ namespace graphics::raster
         return tint;
     }
 
-    void ParticleLighting::Capture(const scene::Camera& camera, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw) noexcept
+    void ParticleLighting::Capture(const scene::Camera& camera, const foundry::host::nv2a::Kelvin& registers, const foundry::host::render::DrawCall& draw) noexcept
     {
         // RewritePrimitive expands every quad to indices 0,1,2,0,2,3.
-        if (draw.Pipeline.PrimitiveTopology != runner::render::Topology::Triangles || !draw.WideIndices || draw.Count % 6 || draw.Indices.size() != std::size_t(draw.Count) * 4 || draw.Vertices[0].empty() || !draw.Textures[0].Texture)
+        if (draw.Pipeline.PrimitiveTopology != foundry::host::render::Topology::Triangles || !draw.WideIndices || draw.Count % 6 || draw.Indices.size() != std::size_t(draw.Count) * 4 || draw.Vertices[0].empty() || !draw.Textures[0].Texture)
             return;
-        const auto sample = Sample(runner::nv2a::TextureStageState::Capture(registers, 0));
+        const auto sample = Sample(foundry::host::nv2a::TextureStageState::Capture(registers, 0));
         if (!sample[3])
             return;
         const auto& lens = camera.Projection;

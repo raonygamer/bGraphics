@@ -111,7 +111,7 @@ namespace graphics::gpu
         Copy(pass, name, image.Handle, VK_IMAGE_LAYOUT_GENERAL, image.Size, image.Format);
     }
 
-    void Capture::Add(const Pass& pass, std::string_view name, const runner::render::vulkan::Input& input, VkExtent2D size)
+    void Capture::Add(const Pass& pass, std::string_view name, const foundry::host::render::vulkan::Input& input, VkExtent2D size)
     {
         Copy(pass, name, input.Image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, size, input.Format);
     }

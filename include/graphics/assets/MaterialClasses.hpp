@@ -1,6 +1,8 @@
 #pragma once
+
 #include <cstddef>
 #include <cstdint>
+#include <graphics/Export.hpp>
 #include <span>
 #include <string_view>
 
@@ -24,5 +26,5 @@ namespace graphics::assets
 
     /// @param index Class byte stored in a material.
     /// @return Known bindings or an empty class for an unknown layout.
-    MaterialClass GetMaterialClass(std::uint8_t index);
+    GRAPHICS_API MaterialClass GetMaterialClass(std::uint8_t index);
 }

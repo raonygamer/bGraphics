@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
+#include <runner/package/Input.hpp>
 
 namespace graphics::scene
 {
@@ -78,9 +78,9 @@ namespace graphics::scene
         return { width, height, hash };
     }
 
-    std::optional<Silhouette> Silhouette::Load(const std::filesystem::path& file)
+    std::optional<Silhouette> Silhouette::Load(const runner::package::Path& file)
     {
-        std::ifstream stream(file, std::ios::binary);
+        runner::package::Input stream(file, std::ios::binary);
         Header header = {};
         if (!stream.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.Points > MaxCount || header.Indices > MaxCount || header.Indices % 3)
             return std::nullopt;

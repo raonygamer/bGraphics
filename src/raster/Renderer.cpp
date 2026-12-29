@@ -35,7 +35,7 @@ namespace graphics::raster
         }
     };
 
-    Renderer::Renderer(const gpu::Pass& pass, const std::filesystem::path& directory) :
+    Renderer::Renderer(const gpu::Pass& pass, const runner::package::Path& directory) :
         path(directory),
         device(pass),
         emitters(pass.SlotCount),
@@ -62,7 +62,7 @@ namespace graphics::raster
         return idle && lastSlot == UINT32_MAX;
     }
 
-    void Renderer::Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights)
+    void Renderer::Record(foundry::host::render::Backend& backend, const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights)
     {
         lastSlot = pass.Slot;
         const VkExtent2D size = { info.Size.Width, info.Size.Height };

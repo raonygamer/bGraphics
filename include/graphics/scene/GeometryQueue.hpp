@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -12,7 +14,7 @@ namespace graphics::scene
     /// Transfers ownership across byte-only pass markers without copying the meshes.
     /// @note The recorder can consume the next view before playback reaches either
     ///       boundary of the previous one. Each marker owns an independent ticket.
-    class GeometryQueue
+    class GRAPHICS_API GeometryQueue
     {
     public:
         /// @param snapshot Immutable unit pair, lights and casters at submission.

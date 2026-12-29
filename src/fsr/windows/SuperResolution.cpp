@@ -35,7 +35,7 @@ namespace graphics::fsr
         api.DestroyContext(&handle, nullptr);
     }
 
-    void SuperResolution::Run(const Reconstruction& frame, const runner::render::vulkan::Input& colour, bool reset)
+    void SuperResolution::Run(const Reconstruction& frame, const foundry::host::render::vulkan::Input& colour, bool reset)
     {
         const auto& images = frame.Images;
         const auto& depth = frame.Camera.Depth;

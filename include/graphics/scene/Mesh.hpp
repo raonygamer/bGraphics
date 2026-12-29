@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/black/UnitGeometry.hpp>
 #include <graphics/scene/Fixture.hpp>
 #include <graphics/scene/PropSet.hpp>
@@ -64,7 +66,7 @@ namespace graphics::scene
     class SilhouetteLibrary;
 
     /// Packed world-space vertices and opaque triangles for one resident unit.
-    struct Mesh
+    struct GRAPHICS_API Mesh
     {
         std::vector<std::array<float, 3>> Positions; ///< XYZ triples without material attributes.
         std::vector<std::uint32_t> Indices;          ///< Counterpart triangles in list order.

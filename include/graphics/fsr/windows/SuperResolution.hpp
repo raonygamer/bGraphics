@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/windows/Provider.hpp>
 #include <upscalers/include/ffx_upscale.h>
 
@@ -8,7 +10,7 @@ namespace graphics::fsr
     struct Reconstruction;
 
     /// Persistent context for one reconstruction history and one renderer device.
-    class SuperResolution
+    class GRAPHICS_API SuperResolution
     {
     public:
         /// @param provider Device and loaded SDK.
@@ -25,7 +27,7 @@ namespace graphics::fsr
         /// @param frame Current signals.
         /// @param colour The scene before HUD rendering.
         /// @param reset Discard feedback on a cut.
-        void Run(const Reconstruction& frame, const runner::render::vulkan::Input& colour, bool reset);
+        void Run(const Reconstruction& frame, const foundry::host::render::vulkan::Input& colour, bool reset);
 
     private:
         const ffxFunctions& api;                          ///< Library outlives all contexts.

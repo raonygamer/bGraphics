@@ -1,5 +1,7 @@
 #pragma once
+
 #include <cstdint>
+#include <graphics/Export.hpp>
 #include <graphics/assets/Role.hpp>
 #include <runner/Disc.hpp>
 #include <span>
@@ -12,7 +14,7 @@
 namespace graphics::assets
 {
     /// The first occurrence of a texture and every known use of its content.
-    struct Surface
+    struct GRAPHICS_API Surface
     {
         std::uint64_t Hash;      ///< Fingerprint of the encoded mip chain including palette.
         std::uint32_t Format;    ///< Packed D3D format descriptor.
@@ -34,7 +36,7 @@ namespace graphics::assets
     };
 
     /// Read-only after scanning. Keeps locations rather than retaining container data.
-    class Catalog
+    class GRAPHICS_API Catalog
     {
     public:
         /// Scans each resource container and merges the uses of identical content.

@@ -1,17 +1,21 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Dispatch.hpp>
 #include <graphics/scene/LightProfile.hpp>
 
 namespace graphics::raster
 {
     /// Optical spread applied to the resolved scene after illumination and before the HUD.
-    class Bloom
+    class GRAPHICS_API Bloom
     {
     public:
         /// @param pass Initial playback scope.
         /// @param folder Raster shader directory.
-        Bloom(const gpu::Pass& pass, const std::filesystem::path& folder);
+        Bloom(const gpu::Pass& pass, const runner::package::Path& folder);
         /// Drain any final submissions during shutdown.
         ~Bloom();
         /// @param slot Completed renderer slot.
@@ -21,7 +25,7 @@ namespace graphics::raster
         /// @param pass Scope including the illuminated scene snapshot.
         /// @param info Current pixel dimensions.
         /// @param options User's optical settings.
-        void Record(const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Lens& options);
+        void Record(const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Lens& options);
 
     private:
         struct Targets;

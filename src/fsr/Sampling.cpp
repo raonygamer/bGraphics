@@ -38,7 +38,7 @@ namespace graphics::fsr
         return static_cast<std::uint32_t>(std::max(8.f, std::round(8.f / (horizontal * vertical))));
     }
 
-    runner::render::SceneSample Sample(std::uint64_t frame, runner::render::Extent native, std::uint32_t height, runner::render::Extent output) noexcept
+    foundry::host::render::SceneSample Sample(std::uint64_t frame, foundry::host::render::Extent native, std::uint32_t height, foundry::host::render::Extent output) noexcept
     {
         const auto quality = Quality.load(std::memory_order_relaxed);
         if (quality < 0 || quality >= int(std::size(Ratios)) || !native.Height || !native.Width || !output.Width || !output.Height)
@@ -47,7 +47,7 @@ namespace graphics::fsr
             height = native.Height;
         if (quality)
             height = std::uint32_t(std::lround(float(output.Height) * Ratios[quality]));
-        const auto width = runner::render::SceneSample::RasterSize(native, height, output).Width;
+        const auto width = foundry::host::render::SceneSample::RasterSize(native, height, output).Width;
         if (!width || !height || std::max(width, height) < 64 || width > output.Width || height > output.Height)
             return {};
         const float horizontal = float(width) / output.Width, vertical = float(height) / output.Height;

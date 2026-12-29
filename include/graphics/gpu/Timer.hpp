@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 
 #include <cstdint>
@@ -11,7 +13,7 @@ namespace graphics::gpu
 {
     /// Device timestamps between labelled points of each slot's recording.
     /// Results are collected when the slot returns, so no call waits on the device.
-    class Timer
+    class GRAPHICS_API Timer
     {
     public:
         static constexpr std::uint32_t Capacity = 96;       ///< Timestamps available to one slot.

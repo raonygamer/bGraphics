@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/raster/LightSet.hpp>
 #include <graphics/scene/LightChange.hpp>
 
@@ -9,7 +11,7 @@
 namespace graphics::rt
 {
     /// Recognizes the live lights of one frame in the next, so that stored light can follow them.
-    class LightFollower
+    class GRAPHICS_API LightFollower
     {
     public:
         using Vector = raster::LightSet::Vector; ///< Four shader components.

@@ -3,12 +3,12 @@
 #include <bjit/guest/Machine.hpp>
 #include <cmath>
 #include <cstring>
+#include <foundry/host/nv2a/TextureFormat.hpp>
 #include <graphics/scene/DiffuseMip.hpp>
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/PropTable.hpp>
 #include <graphics/scene/SilhouetteLibrary.hpp>
 #include <optional>
-#include <runner/nv2a/TextureFormat.hpp>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -564,9 +564,9 @@ namespace graphics::scene
             /// @return Colours of an indexed picture until the next call, empty for other formats or unreadable memory.
             std::span<const std::uint32_t> Palette(const black::UnitTexture& texture, std::uint32_t address)
             {
-                const auto format = runner::nv2a::GetTextureFormatInfo((texture.Format >> 8) & 255);
+                const auto format = foundry::host::nv2a::GetTextureFormatInfo((texture.Format >> 8) & 255);
                 black::TexturePalette header = {};
-                if (!format || format->Encoding != runner::nv2a::TexelEncoding::I8 || !Read(texture.Palette, header) || !Array(GPointer<std::uint32_t>((header.Data & 0x0FFFFFFFu) | (address & 0xF0000000u)), header.GetCount(), palette))
+                if (!format || format->Encoding != foundry::host::nv2a::TexelEncoding::I8 || !Read(texture.Palette, header) || !Array(GPointer<std::uint32_t>((header.Data & 0x0FFFFFFFu) | (address & 0xF0000000u)), header.GetCount(), palette))
                     palette.clear();
                 return palette;
             }
@@ -576,7 +576,7 @@ namespace graphics::scene
             /// @return Byte offset of its opacity in the cutouts, or none if it cannot be read.
             std::optional<std::uint32_t> Opacity(const black::UnitTexture& texture, std::uint32_t address)
             {
-                using namespace runner::nv2a;
+                using namespace foundry::host::nv2a;
                 auto& alpha = mesh.Cutouts.Alpha;
                 const auto width = texture.Width, height = texture.Height;
                 if (!width || !height || width > 2048 || height > 2048)
@@ -689,7 +689,7 @@ namespace graphics::scene
             /// @note Class 0 cutouts use alpha combiner 0xD8301010, selecting just the texture.
             void Cutout(const black::UnitTexture& texture, GPointer<std::byte> stream, std::uint32_t count, std::uint32_t address, bool textureOnly, std::uint32_t batch = 0)
             {
-                using namespace runner::nv2a;
+                using namespace foundry::host::nv2a;
                 auto& leaves = mesh.Cutouts;
                 const auto width = texture.Width, height = texture.Height;
                 const auto plane = Opacity(texture, address);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/scene/Camera.hpp>
 
@@ -11,7 +13,7 @@ namespace graphics::fsr
     class SuperResolution;
 
     /// One input resolution, output resolution and algorithm. Resources are recycled in GPU queue order.
-    class History
+    class GRAPHICS_API History
     {
     public:
         /// @param device Active graphics device.

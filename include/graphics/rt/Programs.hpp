@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Resources.hpp>
 #include <graphics/rt/Options.hpp>
 
@@ -75,15 +79,15 @@ namespace graphics::rt
 
     /// @param stage Entry point.
     /// @return Its enumerator name, which also names its shader module.
-    std::string_view Name(Stage stage) noexcept;
+    GRAPHICS_API std::string_view Name(Stage stage) noexcept;
 
     /// Cached observer pipelines for a single device.
-    class Programs
+    class GRAPHICS_API Programs
     {
     public:
         /// @param device Active device.
         /// @param path Folder containing the compiled SPIR-V modules.
-        Programs(const gpu::Device& device, std::filesystem::path path);
+        Programs(const gpu::Device& device, runner::package::Path path);
         /// Frees all cached pipelines and layouts after the final submission.
         ~Programs();
         /// No two owners may release these handles.
@@ -133,7 +137,7 @@ namespace graphics::rt
         /// @return Full-screen triangle pipeline.
         VkPipeline Composite(Stage stage, const gpu::Pass& pass, bool show);
         VkDevice owner;                                                                                 ///< Device used for all creations.
-        std::filesystem::path directory;                                                                ///< SPIR-V directory.
+        runner::package::Path directory;                                                                ///< SPIR-V directory.
         std::map<std::tuple<Stage, bool, bool>, VkShaderModule> modules;                                ///< Shaders used by one or more pipelines.
         std::map<std::tuple<Stage, VkFormat, VkSampleCountFlagBits, bool, bool>, VkPipeline> pipelines; ///< Backend variations.
     };

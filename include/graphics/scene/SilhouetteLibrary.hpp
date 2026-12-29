@@ -1,15 +1,19 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <graphics/scene/Silhouette.hpp>
 
 namespace graphics::scene
 {
     /// Finds the packaged mesh of a cutout's picture.
-    class SilhouetteLibrary
+    class GRAPHICS_API SilhouetteLibrary
     {
     public:
         /// @param directory Folder of mesh files. Pictures without one keep their masks.
-        explicit SilhouetteLibrary(const std::filesystem::path& directory);
+        explicit SilhouetteLibrary(const runner::package::Path& directory);
 
         /// @param opacity Decoded picture, one byte a texel.
         /// @param width Texels in a row.

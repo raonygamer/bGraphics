@@ -11,7 +11,7 @@ namespace graphics::fsr
         /// @param programs Frame generation shader resources.
         /// @param frame Output operations applied to the current frame.
         /// @param scene Reconstructed picture, consumed in place by interpolation.
-        void ApplyDisplay(const gpu::Pass& pass, gpu::Dispatch& programs, const runner::render::PresentInfo& frame, const History& scene)
+        void ApplyDisplay(const gpu::Pass& pass, gpu::Dispatch& programs, const foundry::host::render::PresentInfo& frame, const History& scene)
         {
             const auto ramp = pass.ReadGammaRamp(frame);
             if (!ramp && !frame.ColourRows)
@@ -58,7 +58,7 @@ namespace graphics::fsr
         recorded = UINT64_MAX;
     }
 
-    void Generation::Record(runner::render::Backend& backend, const runner::render::PresentInfo& frame)
+    void Generation::Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame)
     {
         if (!chain || failed || !frame.Shown || frame.HDR10 || !signals || signals->Last != frame.Frame)
             return;

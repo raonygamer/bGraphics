@@ -1,5 +1,9 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <runner/package/Path.hpp>
+
 #include <graphics/gpu/Dispatch.hpp>
 #include <graphics/gpu/LightBuffer.hpp>
 #include <graphics/raster/Options.hpp>
@@ -8,12 +12,12 @@
 namespace graphics::raster
 {
     /// Ordered screen-space passes sharing a single resolved depth image.
-    class Renderer
+    class GRAPHICS_API Renderer
     {
     public:
         /// @param pass Recording context for device discovery.
         /// @param directory Packaged shader directory.
-        Renderer(const gpu::Pass& pass, const std::filesystem::path& directory);
+        Renderer(const gpu::Pass& pass, const runner::package::Path& directory);
         /// Drains pending uses before the last resources disappear.
         ~Renderer();
         /// @param slot Completed frame.
@@ -28,12 +32,12 @@ namespace graphics::raster
         /// @param camera Lens including the active sampling offset.
         /// @param options Current configuration.
         /// @param lights Dynamic world emitters.
-        void Record(runner::render::Backend& backend, const gpu::Pass& pass, const runner::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights);
+        void Record(foundry::host::render::Backend& backend, const gpu::Pass& pass, const foundry::host::render::PassInfo& info, const scene::Camera& camera, Options options, const Environment& atmosphere, const scene::Geometry* geometry, const LightSet& lights);
 
     private:
         std::uint32_t lastSlot = UINT32_MAX; ///< Most recent use. Empty after its completion fence.
         struct Targets;
-        std::filesystem::path path;                              ///< Packaged material shaders.
+        runner::package::Path path;                              ///< Packaged material shaders.
         gpu::Device device;                                      ///< Allocation and format limits.
         std::unique_ptr<Shadows> shadows;                        ///< Optional directional program.
         bool fallback = false;                                   ///< Use contact shadows on devices without layered depth support.

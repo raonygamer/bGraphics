@@ -1,12 +1,14 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/fsr/History.hpp>
 #include <graphics/gpu/Dispatch.hpp>
 
 namespace graphics::fsr
 {
     /// Motion fields, scene change history and inpainting for a fixed resolution pair.
-    class Interpolation
+    class GRAPHICS_API Interpolation
     {
     public:
         /// @param device Renderer allocation domain.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
 #include <graphics/scene/Mesh.hpp>
 #include <graphics/scene/Poses.hpp>
 #include <graphics/scene/PropSet.hpp>
@@ -9,7 +11,7 @@
 namespace graphics::scene
 {
     /// Shadow casters and the cells close enough to receive their occlusion.
-    struct Actors
+    struct GRAPHICS_API Actors
     {
         using Point = std::array<float, 3>;              ///< World position in metres.
         using Grid = std::array<std::uint32_t, 32 * 32>; ///< Wrapped two-metre voxels with X packed into each word.

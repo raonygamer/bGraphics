@@ -1,5 +1,6 @@
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Actors.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -7,7 +8,7 @@
 #include <cstring>
 
 /// @return Zero when the model stream agrees with camera projection, blended vertices and receiver cells.
-int main()
+static int Run()
 {
     using namespace graphics::scene;
     {
@@ -24,10 +25,10 @@ int main()
         // A failed draw must leave the preceding glass intact. A subsequently
         // shattered pane must disappear even when the same frame slot is reused.
         Poses poses;
-        runner::render::DrawCall draw = {};
+        foundry::host::render::DrawCall draw = {};
         draw.WideIndices = true;
         draw.Pipeline.Bindings[0].Stride = 24;
-        draw.Pipeline.PrimitiveTopology = runner::render::Topology::Triangles;
+        draw.Pipeline.PrimitiveTopology = foundry::host::render::Topology::Triangles;
         std::array<Canopy::Vertex, 3> data = {};
         data[2].Position = { 2, 3, 4 };
         std::array<std::uint32_t, 3> indices = { 2, 1, 0 };
@@ -533,3 +534,5 @@ int main()
         return 30;
     return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

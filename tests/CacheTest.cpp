@@ -1,4 +1,5 @@
 #include <graphics/upscale/Cache.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <array>
 #include <chrono>
@@ -56,7 +57,7 @@ namespace
         Check(image->Size.Width == 12 && image->Size.Height == 6, "base extent");
         if (compressed)
         {
-            Check(image->PixelFormat == runner::render::Format::BC7 && image->Pixels.size() == 40, "BC7 blocks");
+            Check(image->PixelFormat == foundry::host::render::Format::BC7 && image->Pixels.size() == 40, "BC7 blocks");
         }
         else
         {
@@ -88,7 +89,7 @@ namespace
 }
 
 /// @return Nonzero when a material rule, boundary or DDS invariant fails.
-int main()
+static int Run()
 {
     try
     {
@@ -125,3 +126,5 @@ int main()
         return 1;
     }
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

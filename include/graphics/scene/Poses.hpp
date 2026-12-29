@@ -1,14 +1,16 @@
 #pragma once
 
+#include <graphics/Export.hpp>
+
+#include <foundry/host/render/DrawTypes.hpp>
 #include <graphics/scene/Camera.hpp>
 #include <graphics/scene/DiffuseMip.hpp>
-#include <runner/render/DrawTypes.hpp>
 
 #include <memory>
 #include <mutex>
 #include <vector>
 
-namespace runner::nv2a
+namespace foundry::host::nv2a
 {
     class Kelvin;
 }
@@ -26,7 +28,7 @@ namespace graphics::scene
     };
 
     /// Immutable indexed animation stream shared by instances and consecutive frames.
-    struct Skin
+    struct GRAPHICS_API Skin
     {
         /// Interleaved stream of the retail four-weight vertex programs.
         struct Vertex
@@ -77,7 +79,7 @@ namespace graphics::scene
     };
 
     /// Matrices consumed by the skinned vertex program.
-    struct Pose
+    struct GRAPHICS_API Pose
     {
         Camera::Matrix Clip;                     ///< Local-to-clip dot products in c10 through c13.
         std::array<Camera::Vector, 132> Palette; ///< Affine rows or clump translations starting at c60.
@@ -115,7 +117,7 @@ namespace graphics::scene
     };
 
     /// Transfers skinned draws from the NV2A thread to the resolve pass.
-    class Poses
+    class GRAPHICS_API Poses
     {
     public:
         /// @param frame Renderer frame being recorded.
@@ -127,14 +129,14 @@ namespace graphics::scene
         /// @param modulated Whether the fragment program multiplies opacity by diffuse alpha.
         /// @param diffuse Scene colour texture for secondary rays, when needed.
         /// @return Whether the geometry matched a supported layout and has a recorded pose.
-        bool Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept;
+        bool Capture(std::uint64_t frame, const foundry::host::nv2a::Kelvin& registers, const foundry::host::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept;
         /// Copies the surviving pane triangles before the title reuses its transient stream.
         /// @param frame Current recording frame.
         /// @param draw Indexed glass draw.
         /// @return False for invalid input or a full batch, leaving the original material intact.
         /// @note Veblensk's glass combiner draws position triples matching the unit zone
         /// pane records in 24-byte vertices, using 32-bit triangle list indices.
-        bool CapturePanes(std::uint64_t frame, const runner::render::DrawCall& draw) noexcept;
+        bool CapturePanes(std::uint64_t frame, const foundry::host::render::DrawCall& draw) noexcept;
         /// Releases retained CPU meshes once neither reconstruction nor tracing needs them.
         void Release();
         /// @param frame World pass about to trace.
@@ -166,7 +168,7 @@ namespace graphics::scene
         /// @note Veblensk's loose rubble uses the clump shader with fully anchored
         /// vertices rising at most 0.21 m over a 1 m radius. Upright grass has
         /// free tips and must remain in the animated visibility mesh.
-        std::shared_ptr<const Skin> Find(const runner::render::DrawCall& draw);
+        std::shared_ptr<const Skin> Find(const foundry::host::render::DrawCall& draw);
         std::mutex mutex;                              ///< Protects transfer of completed batches.
         std::array<Batch, 3> batches;                  ///< Recording, queued and resolving frames.
         std::vector<std::weak_ptr<const Skin>> meshes; ///< Recording-side lookups without retaining unloaded levels.

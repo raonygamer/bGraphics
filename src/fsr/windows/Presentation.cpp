@@ -3,7 +3,7 @@
 
 namespace graphics::fsr::windows
 {
-    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const runner::render::vulkan::PresentationQueues& queues, runner::render::vulkan::SwapchainFunctions& functions) noexcept
+    VkSwapchainKHR Generation::Open(const VkSwapchainCreateInfoKHR& info, const foundry::host::render::vulkan::PresentationQueues& queues, foundry::host::render::vulkan::SwapchainFunctions& functions) noexcept
     {
         if (HasFailed())
             return VK_NULL_HANDLE;

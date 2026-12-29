@@ -4,7 +4,7 @@ bGraphics is an optional [bFoundry](https://github.com/raonygamer/bFoundry) mod 
 
 ## Install
 
-The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.0.460 or newer and bFoundry 1.1.311 or newer (mod API 62). Starting with bGraphics 0.27.19, the renderer must capture the final weapon and hand poses after other mods adjust them. Choose **Mods → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
+The release `.bmod` includes Linux and Windows AMD64 and Android ARM64 libraries for bRunner 1.1.1 and bFoundry 1.4.0 (mod API 66). Starting with bGraphics 0.27.19, the renderer must capture the final weapon and hand poses after other mods adjust them. Place the package in `mods/` or choose **Mods → Installed → Import**, select the file and restart. On Android you can also place it in `Android/media/dev.raony.brunner/mods/` before starting bRunner.
 
 The mod links the Vulkan loader for ncnn. Generation needs a working Vulkan compute device. Drawing uses bRunner's renderer. Open **Options → Display → Graphics** in the main menu or while paused. The shared page lists **Texture Upscaler**, **Lightmaps**, **Lightshafts**, **Shaders** and **Ray Tracing**. Open **Settings** on Shaders to adjust raster ambient occlusion, MSAA, SMAA, AA UI, anisotropic filtering, draw distance and reload blur. Shaders starts on. Turning it off restores the game defaults without erasing those choices. **Rendering Preset** selects Custom (default), Shaders, Hybrid or Native. Use **Toggle** on a strength row to bypass the effect or restore its saved value. Left and right adjust strength. **Settings** opens its detail page. Shaders and Hybrid apply the surface, shadow and volumetric passes. Open the details of an effect to tune its sampling, reach or filtering. Directional lighting uses the resident map’s sun or moon, with two shadow cascades for opaque geometry and foliage cutouts.
 
@@ -18,6 +18,12 @@ In **Texture Upscaler**, choose **Import Preset** to open the system file picker
 
 **MSAA** offers the sample counts supported by the device, up to 8×. **SMAA** uses luma edges and three passes with the [original SMAA lookup tables](assets/licenses/SMAA.txt). **AA UI** includes the foreground in anti-aliasing. All three start off. Changes take effect on the next frame.
 
+## Temporary fix for Navi 33 on Linux
+
+On Navi 33, including the Radeon RX 7600, bGraphics reserves **5% GPU headroom** to reduce scheduling stalls under sustained load. With GPU timestamps available, bRunner gives each frame at least its recent GPU time divided by 0.95. This applies to every **Monitor → Frame Limit** setting, including unlimited. Lower FPS limits, VSync and the 80% GPU mode still take precedence. Your saved settings stay unchanged. The command-line `--uncapped` benchmark override still disables pacing.
+
+The Linux AMDGPU driver supports [user-mode queues (UserQ)](https://docs.kernel.org/gpu/amdgpu/userq.html) on this chip, but AMD's firmware in `linux-firmware-amdgpu 20261224-1` still falls below [the driver's minimum versions](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c#L1603-L1614). On the tested RX 7600, ME/PFP/MEC reported 2540/2710/2790. The driver requires 3090/3190/3450 and reported no UserQ support because of AMD complete lack of *RESPONSIBILITY* torwards 'older' GPUs. Retest pacing and remove this workaround once AMD ships compatible firmware and the graphics queue is available.
+
 ## Temporal upscaling
 
 Open **Display → Monitor → Upscaler** to select Off, Auto, FSR 3 or FSR 2. The setting starts off. Auto selects FSR 4 when the signed AMD Vulkan provider reports it on Windows. Otherwise it selects FSR 3. The menu skips unavailable choices. Press **Settings** for Quality and Sharpness. Render Scale follows the selected render height, Native AA uses the output height, and the remaining presets range from Quality to Ultra Performance. The scene keeps the fitted picture aspect at every preset. At 1920×1080 output, Quality renders 1280×720 and Native AA renders 1920×1080. FSR 2 and 3 use the same jitter cycle as the camera, calculated from the ratio of output to input pixel counts. The interface retains its own resolution.
@@ -26,7 +32,7 @@ FSR 2 and FSR 3 use the [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAnd
 
 **Frame Gen.** sits directly below Upscaler and starts off. Enable an upscaler first. Frame generation needs independent Vulkan queues. It runs during gameplay when the reconstructed picture fills the swapchain. Press **F2** to toggle and save the frame counter. The first number counts game frames. The **FG** number shows the total presentation rate only when the swapchain presents extra frames during the measurement interval. Menus without interpolation show just the game rate. Closing the swapchain logs both source frames and presentation requests. The monitor’s refresh rate and presentation mode determine how many are visible.
 
-Linux and Windows run the same FidelityFX optical flow and frame interpolation passes on the renderer’s device. The native path checks the previous depth before extending weapon motion into the background. At low frame rates, parts of a fast-moving weapon can still break up where they cross the screen edge. It matches the scene’s gamma ramp, colour matrix and dithering to the displayed frame so the HUD comparison can distinguish stationary overlays from moving scenery. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable.
+Linux and Windows run the same FidelityFX optical flow and frame interpolation passes on the renderer’s device. The native path checks the previous depth before extending weapon motion into the background. At low frame rates, parts of a fast-moving weapon can still break up where they cross the screen edge. It matches the scene’s gamma ramp, colour matrix and dithering to the displayed frame so the HUD comparison can distinguish stationary overlays from moving scenery. The native path needs SDR, suitable compute subgroups, storage image formats and enough swapchain images to present in pairs. It skips an extra frame on a cut or when the next image is unavailable. A game frame without its extra frame still waits for its place in the pacing.
 
 On Windows, an HDR10 surface or a device without the required native compute or presentation capabilities can use the signed AMD Vulkan frame generation provider if it supports linear compute derivatives. The signed provider has reported storage format mismatches in its optical flow and motion vector passes under validation. These can affect generated frames on that fallback path.
 
@@ -125,16 +131,19 @@ The per-mod data directory holds `settings.json` and `textures/`. Changing a mod
 
 ## Build
 
+Link `bGraphics::SDK` to use the [scene and lighting headers](include/graphics/scene) from another native mod. Declare the mod dependency in your manifest so the loader starts it first. Build against the same SDK revision and toolchain as the installed library.
+
 Shader compilation uses `glslc` and the DirectX Shader Compiler. If CMake cannot find `dxc`, it fetches a pinned compiler for x64 Linux or Windows build hosts and verifies the download.
 
-Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner](https://github.com/raonygamer/bRunner) 1.0.460 or newer and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
+Use C++23, CMake 3.25 or later, Ninja, a Vulkan development SDK and `glslangValidator`. Use [bRunner](https://github.com/raonygamer/bRunner) 1.1.1 or newer and its matching bFoundry SDK. Place the recursive checkout in the sibling directory or pass `-DBRUNNER_SOURCE_DIR=<checkout>` at configuration. Initialize only the upstream submodules needed for inference.
 
 ```sh
 git submodule update --init vendor/Real-ESRGAN-ncnn-vulkan
 git -C vendor/Real-ESRGAN-ncnn-vulkan -c url.https://github.com/.insteadOf=git@github.com: submodule update --init src/ncnn
 git -C vendor/Real-ESRGAN-ncnn-vulkan/src/ncnn submodule update --init glslang
 cmake --preset linux-release
-cmake --build --preset linux-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+cmake --build --preset linux-release --target bGraphics brunner-tests -j "$(( $(nproc) * 4 / 5 ))"
+out/build/linux-release/tests/brunner-tests --list
 ctest --test-dir out/build/linux-release --output-on-failure
 bash tools/format.sh --check
 doxygen Doxyfile
@@ -149,7 +158,7 @@ cmake -S ../bRunner --preset android-a64-release -DBRUNNER_ANDROID_MOD_SOURCES="
 cmake --build ../bRunner/out/build/android-a64-release --target bRunnerApk -j2
 ```
 
-To build the Android unit tests, configure with `-DBGRAPHICS_BUILD_TESTS=ON` and build the `bGraphicsTests` target. Run the test programs on the target alongside their shared libraries, with `assets/lighting` and `assets/meshes` relative to the working directory.
+To build the Android unit tests, configure with `-DBGRAPHICS_BUILD_TESTS=ON` and build the `brunner-tests` target. Run `tests/brunner-tests` on the target alongside their shared libraries, with `assets/lighting` and `assets/meshes` relative to the working directory.
 
 The [Real-ESRGAN fork](https://github.com/raonygamer/Real-ESRGAN-ncnn-vulkan) adds a switch for tile progress on stderr. bGraphics switches it off because the Texture Upscaler page already reports generation progress. Model loading and inference errors remain visible.
 
@@ -159,7 +168,7 @@ To cross-compile for Windows x64 on Linux, set `XWIN_ROOT` to the directory prod
 
 ```sh
 cmake --preset windows-release -DCMAKE_TOOLCHAIN_FILE="$PWD/../bRunner/cmake/toolchains/xwin.cmake"
-cmake --build --preset windows-release --target bGraphics bGraphicsTests -j "$(( $(nproc) * 4 / 5 ))"
+cmake --build --preset windows-release --target bGraphics brunner-tests -j "$(( $(nproc) * 4 / 5 ))"
 ```
 
 ## Source and licenses

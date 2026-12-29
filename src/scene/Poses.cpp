@@ -1,6 +1,6 @@
+#include <foundry/host/nv2a/Kelvin.hpp>
+#include <foundry/host/shader/nv2a/ShaderInterface.hpp>
 #include <graphics/scene/Poses.hpp>
-#include <runner/nv2a/Kelvin.hpp>
-#include <runner/shader/nv2a/ShaderInterface.hpp>
 
 #include <algorithm>
 #include <bitset>
@@ -13,9 +13,9 @@ namespace graphics::scene
     {
         /// @param registers State of the vertex transform unit.
         /// @return Whether a rigid prop or environment-mapped item projects v0 against c10 through c13.
-        bool RigidItem(const runner::nv2a::Kelvin& registers)
+        bool RigidItem(const foundry::host::nv2a::Kelvin& registers)
         {
-            using namespace runner::nv2a;
+            using namespace foundry::host::nv2a;
             const auto& program = registers.GetProgram();
             const auto start = registers.Value(kelvin::SetTransformProgramStart);
             if (start >= program.size())
@@ -40,9 +40,9 @@ namespace graphics::scene
         /// @param call Draw from a programmable world pass.
         /// @param masked Whether the stream has an opacity texture.
         /// @return True for the game's animated vertex layouts.
-        bool Animated(const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& call, bool masked)
+        bool Animated(const foundry::host::nv2a::Kelvin& registers, const foundry::host::render::DrawCall& call, bool masked)
         {
-            using namespace runner::render;
+            using namespace foundry::host::render;
             const auto& p = call.Pipeline;
             if (p.BindingCount != 1 || p.PrimitiveTopology != Topology::TriangleStrip ||
                 call.WideIndices || call.Count < 3 || call.Indices.size() != sizeof(std::uint16_t) * call.Count ||
@@ -111,7 +111,7 @@ namespace graphics::scene
         return true;
     }
 
-    std::shared_ptr<const Skin> Poses::Find(const runner::render::DrawCall& draw)
+    std::shared_ptr<const Skin> Poses::Find(const foundry::host::render::DrawCall& draw)
     {
         const auto vertices = draw.Vertices[0];
         const auto stride = draw.Pipeline.Bindings[0].Stride;
@@ -164,7 +164,7 @@ namespace graphics::scene
         return mesh;
     }
 
-    bool Poses::Capture(std::uint64_t frame, const runner::nv2a::Kelvin& registers, const runner::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept
+    bool Poses::Capture(std::uint64_t frame, const foundry::host::nv2a::Kelvin& registers, const foundry::host::render::DrawCall& draw, bool foreground, bool motion, std::shared_ptr<const Opacity> mask, bool modulated, std::shared_ptr<const DiffuseMip> diffuse) noexcept
     {
         if ((!motion && (foreground || (!mask && draw.Pipeline.Bindings[0].Stride == sizeof(Skin::Blade)))) || !Animated(registers, draw, bool(mask)))
             return false;
@@ -176,7 +176,7 @@ namespace graphics::scene
             constexpr std::size_t ClipStart = 10, PaletteStart = 60;
             // A scene modifier may have fitted the hand to the weapon in the
             // submitted palette. Reproject the bones that wrote this depth.
-            using runner::shader::nv2a::VertexConstants;
+            using foundry::host::shader::nv2a::VertexConstants;
             const auto& constants = registers.GetConstants();
             auto rows = std::as_bytes(std::span(constants));
             if (draw.VertexUniforms.Bytes.size() == sizeof(VertexConstants))
@@ -193,11 +193,11 @@ namespace graphics::scene
             auto& instance = batch.Draws.emplace_back();
             instance.Geometry = std::move(mesh);
             instance.Diffuse = std::move(diffuse);
-            instance.Stream = registers.Value(runner::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
+            instance.Stream = registers.Value(foundry::host::nv2a::kelvin::SetVertexDataArrayOffset) & 0x0fffffffu;
             instance.Mask = std::move(mask);
             if (instance.Mask)
             {
-                using namespace runner::nv2a::kelvin;
+                using namespace foundry::host::nv2a::kelvin;
                 constexpr unsigned Greater = 0x204;
                 const auto threshold = (registers.Value(SetAlphaRef) & 255) + (registers.Value(SetAlphaFunc) == Greater);
                 instance.Cutoff = std::uint8_t(std::min(255u, threshold));
@@ -238,12 +238,12 @@ namespace graphics::scene
         return batch;
     }
 
-    bool Poses::CapturePanes(std::uint64_t frame, const runner::render::DrawCall& draw) noexcept
+    bool Poses::CapturePanes(std::uint64_t frame, const foundry::host::render::DrawCall& draw) noexcept
     {
         constexpr std::size_t Limit = 3 * 65536;
         constexpr std::size_t Stride = 24;
         const auto vertices = draw.Vertices[0];
-        if (draw.Pipeline.PrimitiveTopology != runner::render::Topology::Triangles || draw.Pipeline.Bindings[0].Stride != Stride ||
+        if (draw.Pipeline.PrimitiveTopology != foundry::host::render::Topology::Triangles || draw.Pipeline.Bindings[0].Stride != Stride ||
             !draw.WideIndices || !draw.Count || draw.Count % 3 || draw.Count > Limit ||
             draw.Indices.size() != draw.Count * sizeof(std::uint32_t) || vertices.size() % Stride)
             return false;
