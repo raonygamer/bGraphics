@@ -63,8 +63,9 @@ namespace graphics::gpu
         /// Arms the next frame with a world pass, replacing a request that has not started.
         ///
         /// @param directory Folder for the files, created when they are written.
+        /// @param motion Capture temporal inputs and interpolation instead of the lighting passes.
         /// @return False while an earlier frame is being recorded or written.
-        bool Request(std::filesystem::path directory);
+        bool Request(std::filesystem::path directory, bool motion = false);
         /// @return Copy of the current state, callable from any thread.
         Report GetReport() const;
 
@@ -83,6 +84,14 @@ namespace graphics::gpu
         /// @param frame Current renderer frame.
         /// @return Whether this frame is being recorded.
         bool IsRecording(std::uint64_t frame) const noexcept;
+
+        /// @return Whether this recording follows motion through reconstruction and frame generation.
+        /// @note Only read on the playback thread during the recording. New requests cannot change it then.
+        bool CapturesMotion() const noexcept
+        {
+            return motionRequested;
+        }
+
         /// Copies a mod image in general layout at this point of the recording.
         ///
         /// @param pass Recording scope outside rendering.
@@ -126,6 +135,7 @@ namespace graphics::gpu
         mutable std::mutex lock;                        ///< Guards the report.
         Report report;                                  ///< Request and outcome.
         std::atomic<std::uint64_t> frame = 0;           ///< Recorded frame.
+        bool motionRequested = false;                   ///< Selected under the lock before recording.
         std::uint32_t slots = 1;                        ///< Frames the renderer keeps in flight.
         std::vector<std::unique_ptr<Surface>> surfaces; ///< Owned by playback, then by the worker.
         std::jthread worker;                            ///< Last, so that it joins before the surfaces go.

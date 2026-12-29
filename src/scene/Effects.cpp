@@ -313,7 +313,7 @@ namespace graphics::scene
         listening = true;
         host.GPU->SetSceneSampling(fsr::Sample);
         using foundry::debug::http::ModCommand;
-        captureCommand.emplace(context.ID, "capture", ModCommand::Effect::Change, "Copies the next frame's pass surfaces to NumPy files under `name`. Without it, returns the last capture.", [this](const auto& command)
+        captureCommand.emplace(context.ID, "capture", ModCommand::Effect::Change, "Copies the next frame to NumPy files under `name`. Set `motion` for temporal passes instead of lighting. Omit `name` for status.", [this](const auto& command)
         {
             return AnswerCapture(command);
         });
@@ -587,7 +587,7 @@ namespace graphics::scene
                 return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
             }))
                 throw std::invalid_argument("name");
-            if (!capture.Request(captures / name))
+            if (!capture.Request(captures / name, command.Arguments.value("motion", false)))
                 return { { "error", "a capture is in progress" } };
             return { { "pending", true } };
         }
@@ -612,12 +612,24 @@ namespace graphics::scene
 
     void Effects::Present(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame)
     {
+        gpu::Capture* motion = nullptr;
         if (capture.IsRecording(frame.Frame))
         {
             if (const auto shown = gpu::Pass::Inspect(backend, frame))
+            {
                 capture.Add(*shown, "final", shown->Colour, { frame.Size.Width, frame.Size.Height });
+                if (capture.CapturesMotion() && upscaler)
+                {
+                    if (const auto* source = upscaler->GetHistory(); source && source->Last == frame.Frame)
+                    {
+                        capture.Add(*shown, "fsr-motion", source->Velocity);
+                        capture.Add(*shown, "fsr-depth", source->Depth);
+                        motion = &capture;
+                    }
+                }
+            }
         }
-        generation->Record(backend, frame);
+        generation->Record(backend, frame, motion);
     }
 
     void Effects::FrameBegin(foundry::host::render::Backend& backend, const foundry::host::render::FrameInfo& frame)
@@ -710,7 +722,7 @@ namespace graphics::scene
         auto recording = foundry::host::render::vulkan::Pass::Open(backend, pass, armed || (trace && marker.Settings.Reflects() && !marker.Settings.DeferredReflections));
         if (!recording)
             return;
-        const bool captured = capture.Begin(*recording, pass.Frame);
+        const bool captured = capture.Begin(*recording, pass.Frame) && !capture.CapturesMotion();
         if (armed && captured)
             capture.Add(*recording, "scene-original", recording->Colour, { pass.Size.Width, pass.Size.Height });
         drawn = pass.Frame;

@@ -22,6 +22,7 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `occlusion-filtered`, `occlusion-refined` | AO after the wavelet passes, and after the thin-surface pass |
 | `surface-direct` | Direct visibility when it has its own history |
 | `surface-filtered`, `air-filtered` | Signal applied to the world |
+| `air-distant` | Filtered sky and sun radiance per unit opacity |
 | `reflection-raw`, `reflection-hits` | Rough reflection signal, and mirror hits as three planes stacked vertically |
 | `scene` | World before the interface |
 | `final` | Displayed picture |
@@ -29,6 +30,21 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 Only the passes that ran write a file. Packed formats such as `A2B10G10R10_UNORM_PACK32` have one unsigned channel per texel, and `B8G8R8A8_UNORM` keeps its blue-first order.
 
 The copies are recorded at the point where each pass finishes. A worker writes them after the frame returns from the device. The captured frame is slower, so leave it out of timings.
+
+## Checking motion
+
+Send `{"name":"recoil","motion":true}` to capture temporal passes in place of the lighting passes. Use a fresh name for each recording. `scene` and `final` are common to both modes. The `fg-` files need frame generation and two consecutive frames after a reset.
+
+| File | Content |
+| --- | --- |
+| `fsr-depth`, `fsr-motion` | Device depth and current-to-previous UV offset before dilation. Multiply the offset by display width and height for output pixels. |
+| `fg-previous`, `fg-current` | Display-sized colour endpoints before the interface |
+| `fg-previous-depth`, `fg-dilated-depth`, `fg-dilated-motion` | Previous device depth and the current frame's expanded depth and motion |
+| `fg-previous-luma`, `fg-current-luma` | Optical flow luminance at one sample per 64 × 64 pixels |
+| `fg-flow` | Filtered optical flow in 8 × 8 blocks |
+| `fg-game-x`, `fg-game-y`, `fg-optical-x`, `fg-optical-y` | Packed midpoint vector fields. The low 16 bits contain a floating-point UV offset and the high bits give its priority. |
+| `fg-visibility`, `fg-holes` | Endpoint visibility and interpolation holes before filling |
+| `fg-raw`, `fg-output` | Generated picture before and after hole filling and interface composition |
 
 ## Checking shadow and scattering noise
 

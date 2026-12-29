@@ -469,6 +469,7 @@ namespace graphics::rt
                 // guide and unfiltered light remain intact for reprojection.
                 dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Signal = signal, .Output = &t.Guide[i ^ 1], .Second = &t.Light[i ^ 1] });
                 Keep(pass, "air-filtered", t.Guide[i ^ 1]);
+                Keep(pass, "air-distant", t.Light[i ^ 1]);
             }
             else if (diffuse && trace != Stage::Scattering)
             {

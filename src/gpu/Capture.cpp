@@ -29,6 +29,9 @@ namespace graphics::gpu
             { VK_FORMAT_R16G16_SFLOAT, "R16G16_SFLOAT", "<f2", 2, 4 },
             { VK_FORMAT_R16_SFLOAT, "R16_SFLOAT", "<f2", 1, 2 },
             { VK_FORMAT_R32_SFLOAT, "R32_SFLOAT", "<f4", 1, 4 },
+            { VK_FORMAT_R32G32_SFLOAT, "R32G32_SFLOAT", "<f4", 2, 8 },
+            { VK_FORMAT_R32G32B32A32_SFLOAT, "R32G32B32A32_SFLOAT", "<f4", 4, 16 },
+            { VK_FORMAT_R32G32_SINT, "R32G32_SINT", "<i4", 2, 8 },
             { VK_FORMAT_R32_UINT, "R32_UINT", "<u4", 1, 4 },
             { VK_FORMAT_A2B10G10R10_UNORM_PACK32, "A2B10G10R10_UNORM_PACK32", "<u4", 1, 4 },
             { VK_FORMAT_B10G11R11_UFLOAT_PACK32, "B10G11R11_UFLOAT_PACK32", "<u4", 1, 4 },
@@ -67,13 +70,14 @@ namespace graphics::gpu
         }
     }
 
-    bool Capture::Request(std::filesystem::path directory)
+    bool Capture::Request(std::filesystem::path directory, bool motion)
     {
         const std::scoped_lock guard(lock);
         const auto current = stage.load(std::memory_order_relaxed);
         if (current == Stage::Recording || current == Stage::Writing)
             return false;
         report = { .Progress = Stage::Armed, .Directory = std::move(directory) };
+        motionRequested = motion;
         stage.store(Stage::Armed, std::memory_order_release);
         return true;
     }

@@ -3,6 +3,7 @@
 #include <graphics/Export.hpp>
 
 #include <graphics/fsr/History.hpp>
+#include <graphics/gpu/Capture.hpp>
 #include <graphics/gpu/Dispatch.hpp>
 
 namespace graphics::fsr
@@ -23,8 +24,9 @@ namespace graphics::fsr
         /// @param pass Renderer scope with the composed colour snapshot.
         /// @param programs Pipelines and completed descriptor slot.
         /// @param source Motion, depth and HUD-free scene. Trades colour and depth buffers after consumption.
+        /// @param capture Optional recording of this frame's endpoints, vector fields and generated output.
         /// @return Whether the resulting frame has a continuous predecessor.
-        bool Record(const gpu::Pass& pass, gpu::Dispatch& programs, History& source);
+        bool Record(const gpu::Pass& pass, gpu::Dispatch& programs, History& source, gpu::Capture* capture);
         gpu::Image Output; ///< Interpolated colour including the current HUD.
 
     private:

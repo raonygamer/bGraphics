@@ -56,7 +56,8 @@ namespace graphics::fsr
         void Retire(std::uint64_t index, bool enabled);
         /// @param backend Renderer with the final composed picture.
         /// @param frame Current source and frame number.
-        void Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame);
+        /// @param capture Optional motion recording for this submission only.
+        void Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame, gpu::Capture* capture);
         /// @param info Output shape, usage and colour space.
         /// @param queues Reserved queues.
         /// @param functions WSI operations for this swapchain.

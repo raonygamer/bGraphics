@@ -58,7 +58,7 @@ namespace graphics::fsr
         recorded = UINT64_MAX;
     }
 
-    void Generation::Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame)
+    void Generation::Record(foundry::host::render::Backend& backend, const foundry::host::render::PresentInfo& frame, gpu::Capture* capture)
     {
         if (!chain || failed || !frame.Shown || frame.HDR10 || !signals || signals->Last != frame.Frame)
             return;
@@ -81,7 +81,7 @@ namespace graphics::fsr
             // The SDK treats differences between the two images as stationary HUD.
             // A gamma ramp on only one side would replace motion across the whole scene.
             ApplyDisplay(*pass, *programs, frame, *signals);
-            if (history->Record(*pass, *programs, *signals))
+            if (history->Record(*pass, *programs, *signals, capture))
                 recorded = frame.Frame;
         }
         catch (const std::exception& error)

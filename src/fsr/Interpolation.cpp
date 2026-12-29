@@ -102,7 +102,7 @@ namespace graphics::fsr
         programs.Run(pass, motion ? "GamePyramid" : "ColourPyramid", groups, { { 8, motion ? game[0].View : Output.View }, { 9, motion ? game[1].View : holes.View }, { .Index = 36, .Storage = { counters.Handle, 0, VK_WHOLE_SIZE } }, { 37, view(0) }, { 38, view(1) }, { 39, view(2) }, { 40, view(3) }, { 41, view(4) }, { 42, view(5) }, { 43, view(6) }, { 44, view(7) }, { 45, view(8) }, { 46, view(9) }, { 47, view(10) }, { 48, view(11) } }, constants, programs.Write(std::as_bytes(std::span(data))));
     }
 
-    bool Interpolation::Record(const gpu::Pass& pass, gpu::Dispatch& programs, History& source)
+    bool Interpolation::Record(const gpu::Pass& pass, gpu::Dispatch& programs, History& source, gpu::Capture* capture)
     {
         const bool reset = source.Cut || last == UINT64_MAX || source.Last != last + 1;
         const auto clear = [&](const gpu::Image& image, VkClearColorValue value = {})
@@ -177,8 +177,28 @@ namespace graphics::fsr
             programs.Run(pass, "Flow", Groups(screen, 8), { { 8, filtered[0].View }, { 11, previous.View }, { 12, source.Picture.View }, { 36, optical[0].View }, { 37, optical[1].View } }, uniform);
             programs.Run(pass, "Mask", raster, { { 8, game[0].View }, { 9, game[1].View }, { 10, reprojected.View }, { 11, depth.View }, { 12, intermediate.View }, { 13, pyramid.View }, { 14, distortion.View }, { 36, mask.View } }, uniform);
             programs.Run(pass, "Interpolate", screen, { { 8, game[0].View }, { 9, game[1].View }, { 10, optical[0].View }, { 11, optical[1].View }, { 12, previous.View }, { 13, source.Picture.View }, { 14, mask.View }, { 15, pyramid.View }, { .Index = 16, .Storage = storage }, { 17, luma[1 - (age & 1)][6].View }, { 18, luma[age & 1][6].View }, { 19, previousDepth.View }, { 36, Output.View }, { 37, holes.View } }, uniform);
+            if (capture)
+            {
+                capture->Add(pass, "fg-previous", previous);
+                capture->Add(pass, "fg-current", source.Picture);
+                capture->Add(pass, "fg-previous-depth", previousDepth);
+                capture->Add(pass, "fg-dilated-motion", velocity);
+                capture->Add(pass, "fg-dilated-depth", depth);
+                capture->Add(pass, "fg-game-x", game[0]);
+                capture->Add(pass, "fg-game-y", game[1]);
+                capture->Add(pass, "fg-flow", filtered[0]);
+                capture->Add(pass, "fg-previous-luma", luma[1 - (age & 1)][6]);
+                capture->Add(pass, "fg-current-luma", luma[age & 1][6]);
+                capture->Add(pass, "fg-optical-x", optical[0]);
+                capture->Add(pass, "fg-optical-y", optical[1]);
+                capture->Add(pass, "fg-visibility", mask);
+                capture->Add(pass, "fg-holes", holes);
+                capture->Add(pass, "fg-raw", Output);
+            }
             Inpaint(pass, programs, uniform, false);
             programs.Run(pass, "Fill", screen, { { 8, change.View }, { 9, pyramid.View }, { 10, pass.Colour.View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { 11, source.Picture.View }, { 36, Output.View }, { 37, holes.View } }, uniform);
+            if (capture)
+                capture->Add(pass, "fg-output", Output);
         }
         previous.Swap(source.Picture);
         previousDepth.Swap(source.Depth);
