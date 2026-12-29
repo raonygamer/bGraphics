@@ -736,7 +736,7 @@ namespace graphics::scene
                 try
                 {
                     if (!upscaler)
-                        upscaler = std::make_unique<fsr::Upscaler>(*recording, directory / "fsr");
+                        upscaler = std::make_unique<fsr::Upscaler>(*recording, directory / "fsr", backend.GetCapabilities().DepthClamp);
                     upscaler->Capture(*recording, pass, marker.Camera, marker.Upscaling, static_cast<std::uint32_t>(marker.Settings.View));
                     reconstructed = pass.Frame;
                 }

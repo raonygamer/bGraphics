@@ -93,7 +93,10 @@ Texture2D<float> Depth : register(t0);
 float2 Motion(Projection v) : SV_Target
 {
     float z = Depth.Load(int3(v.position.xy, 0));
-    if (v.prior.w <= 0.001 || abs(z - v.position.z) > max(5.e-7, .5*fwidth(v.position.z)))
+    // Sights can cross the near plane. Compare against the depth that
+    // reached the attachment, including its clamp before storage.
+    float projected = saturate(v.position.z);
+    if (v.prior.w <= 0.001 || abs(z - projected) > max(5.e-7, .5*fwidth(projected)))
         discard;
     float2 uv = (v.position.xy - jitter) * reciprocal;
     return v.prior.xy/v.prior.w * float2(.5,-.5) + .5 - uv;

@@ -15,7 +15,8 @@ namespace graphics::fsr
         /// @param owner Renderer device.
         /// @param slots Number of submissions in flight.
         /// @param directory Compiled skinning shaders.
-        SkinMotion(const gpu::Device& owner, std::uint32_t slots, const runner::package::Path& directory);
+        /// @param clampDepth Match the renderer's visibility of geometry crossing the near plane.
+        SkinMotion(const gpu::Device& owner, std::uint32_t slots, const runner::package::Path& directory, bool clampDepth);
         /// Releases the pipeline after the upscaler has drained.
         ~SkinMotion();
         /// Resources belong to one device.
@@ -46,6 +47,7 @@ namespace graphics::fsr
         std::shared_ptr<Streams> Upload(const std::shared_ptr<const scene::Skin>& mesh);
         const gpu::Device& device;                  ///< Device owned by the upscaler.
         runner::package::Path path;                 ///< Compiled modules.
+        const bool depthClamp;                      ///< Same rasterization rule as the original colour pass.
         VkDescriptorSetLayout set = {};             ///< Depth and two palettes.
         VkPipelineLayout layout = {};               ///< Draw layout.
         std::array<VkPipeline, 3> pipelines = {};   ///< One velocity pipeline per animation layout.

@@ -18,7 +18,8 @@ namespace graphics::fsr
     public:
         /// @param pass First valid view.
         /// @param directory Packaged compute programs.
-        Upscaler(const gpu::Pass& pass, const runner::package::Path& directory);
+        /// @param clampDepth Whether the renderer clamps depth at the clip planes.
+        Upscaler(const gpu::Pass& pass, const runner::package::Path& directory, bool clampDepth);
         /// Waits for outstanding work at shutdown only.
         ~Upscaler();
         /// @param slot Completed renderer frame.

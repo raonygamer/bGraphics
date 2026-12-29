@@ -8,10 +8,10 @@
 
 namespace graphics::fsr
 {
-    Upscaler::Upscaler(const gpu::Pass& pass, const runner::package::Path& directory) :
+    Upscaler::Upscaler(const gpu::Pass& pass, const runner::package::Path& directory, bool clampDepth) :
         device(pass),
         programs(device, directory, pass.SlotCount),
-        motion(device, pass.SlotCount, directory),
+        motion(device, pass.SlotCount, directory, clampDepth),
         frames(pass.SlotCount)
     {
     }
