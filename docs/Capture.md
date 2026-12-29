@@ -23,6 +23,7 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `surface-direct` | Direct visibility when it has its own history |
 | `surface-filtered`, `air-filtered` | Signal applied to the world |
 | `air-distant` | Filtered sky and sun radiance per unit opacity |
+| `air-background`, `air-composite` | Full-resolution colour immediately before and after the volume pass. In the scattering debug view only the composite is captured. |
 | `reflection-raw`, `reflection-hits` | Rough reflection signal, and mirror hits as three planes stacked vertically |
 | `scene` | World before the interface |
 | `final` | Displayed picture |
@@ -52,6 +53,7 @@ Use the cameras in `tools/regression/scenes.json` with Ultra, Full tracing and F
 
 * In `naszran-turn` check the right wall and the cobbles. In `treneska-searchlights` check the lower left of the road. Use pixels with stable depth in `occlusion-guide.w` that have both hits and misses in `sun-samples.x`. Compare temporal variation in `joint-accumulated.z` and `sun-filtered.x`. Track mean visibility and edge contrast as well. A moving actor should shorten the history only along its shadow.
 * In `tivliz-fluorescents` check the wall under the nearest strip. Repeating dark cells in `air-raw.rgb` indicate misses in the local lighting integral. The sky and sun estimates are in `air-guide.xyz`. Inspect `air-filtered` before the full-resolution resolve to separate the two from upscaler noise.
+* Compare `air-composite` with `scene` during a slow pan. The game draws additional effects between these two captures. In the scattering view the debug resolve runs again just before reconstruction, after the `scene` capture.
 
 ## Timing a mission
 

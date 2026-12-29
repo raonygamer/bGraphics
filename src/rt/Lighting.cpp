@@ -668,8 +668,17 @@ namespace graphics::rt
             diagnostic.Signal = signal;
             diagnostic.Air = true;
         }
+        else if (capture)
+            capture->Add(*pass, "air-background", pass->Colour, { info.Size.Width, info.Size.Height });
         Mark(pass->Commands, {});
         pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = guide, .Signal = signal, .Mask = mask }));
         Mark(pass->Commands, Name(apply));
+        // The title still draws into this target before the interface.
+        // Keep the actual resolve separate from those later effects.
+        if (capture)
+        {
+            if (const auto lit = gpu::Pass::Open(backend, info, true))
+                capture->Add(*lit, "air-composite", lit->Colour, { info.Size.Width, info.Size.Height });
+        }
     }
 }
