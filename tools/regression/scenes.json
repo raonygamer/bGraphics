@@ -34,7 +34,7 @@
     "scenario": { "level": 4, "unit": 1, "position": [-164.4, 18.86905, -21.65], "heading": 0.12, "pitch": -0.12, "hud": false, "viewmodel": false, "enemies": false, "freeze": false, "ignore": true, "invulnerable": true, "endless": false },
     "weapon": "BG1_RPG", "fire": 10, "lead": 760, "steps": 60,
     "path": [[0, 0, 0, 0, 0]],
-    "blast": { "period": 24, "face": [0, 0.6, 0.12, 0.29], "rail": [0.246, 0, 0.177, 0.12] }
+    "blast": { "period": 24, "face": [0, 0.6, 0.12, 0.29], "rail": [0.246, 0, 0.177, 0.12], "debris": [0.297, 0, 0.146, 0.098] }
   },
   {
     "name": "tivliz-footbridge",

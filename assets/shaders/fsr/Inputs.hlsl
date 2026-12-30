@@ -1,5 +1,7 @@
 #include "ffx_fsr3upscaler_prepare_inputs_pass.hlsl"
 
+Texture2D<float> LastLuma : register(t3);
+
 #ifdef COMPACT_BOUNDARY
 [[vk::image_format("r16f")]]
 #endif
@@ -18,5 +20,17 @@ void main(int2 pixel : SV_DispatchThreadID)
     // history confidence without changing the depth or the motion field.
     const float2 surface = LoadInputMotionVector(pixel);
     const float2 difference = (surface - rw_dilated_motion_vectors[pixel]) * RenderSize();
-    MotionBoundary[pixel] = smoothstep(0.5, 2.0, length(difference));
+    const float boundary = smoothstep(0.5, 2.0, length(difference));
+
+    // Late particles have the depth and velocity of the world behind them.
+    // Compare against the footprint of the previous sample, including both
+    // jitter offsets. A thin edge can move within that footprint each frame.
+    const float2 uv = (pixel + 0.5 - Jitter() + PreviousFrameJitter()) / RenderSize() + surface;
+    const float4 last = LastLuma.GatherRed(s_LinearClamp, uv);
+    const float low = min(min(last.x, last.y), min(last.z, last.w));
+    const float high = max(max(last.x, last.y), max(last.z, last.w));
+    const float now = rw_current_luma[pixel];
+    const float change = abs(now - clamp(now, low, high));
+    const float reactive = FrameIndex() > 0 ? smoothstep(.035, .14, change) : 0;
+    MotionBoundary[pixel] = max(boundary, reactive);
 }

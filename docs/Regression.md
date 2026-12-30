@@ -35,6 +35,8 @@ A build that is meant to change the picture reports `look changed`. Look at the 
 
 `tivliz-blast` fires an RPG under the first bridge. Its flash changes every tick, so it records one moving sequence per run. The scorer subtracts the unlit wall and averages equal phases of the lamp grid. A standard deviation above two red levels out of 255 fails. It also checks the railing against the bright sky for dark streaks shorter than ten pixels. More than 0.2% of the patch affected in any peak frame fails. The wall must brighten by at least 100 levels and the sky must reach 245 for at least three frames. These absolute limits also report faults in the reference runs.
 
+The same recording checks the sky above the bridge for a second silhouette behind moving debris. After a dark pixel clears, the scorer checks for a midtone at least 28 levels darker than the surrounding sky on both sides. More than 2.5% of cleared pixels with this trace fails. A run with fewer than 1,000 cleared pixels fails too, so omitting the particles cannot pass.
+
 ## Results
 
 Everything goes to `out/regression/latest`. The previous results are kept under their date.

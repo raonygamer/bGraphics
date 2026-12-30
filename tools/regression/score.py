@@ -102,7 +102,7 @@ def allowance(spread, margin):
 
 
 def blast(frames, test):
-    """Measure the lamp sampling lattice on a flat face and short dark streaks against a lit sky."""
+    """Measure a lamp lattice on a wall, dark streaks in the flash and trails left by flying debris."""
     period = test["period"]
     count, height, width, _ = frames.shape
 
@@ -123,10 +123,30 @@ def blast(frames, test):
     # At peak intensity the lamp is in front of the bridge and foliage.
     # Limit this check to the flash so real shadows and debris can return.
     rail = red("rail")
-    lit = rail.mean((1, 2)) >= 245
+    brightness = rail.mean((1, 2))
+    lit = brightness >= 245
     dips = numpy.minimum(rail[:, :-10], rail[:, 10:]) - rail[:, 5:-5]
     spots = (dips > 64).mean((1, 2)) * lit
+
+    # The sky between the bridge posts clears behind dark, rapidly moving
+    # debris. Count a lingering midtone only on a vacated pixel with a
+    # brighter background on both sides. Reject runs with no debris.
+    sky = red("debris")
+    middle = sky[:, 5:-5, 5:-5]
+    across = numpy.minimum(sky[:, 5:-5, :-10], sky[:, 5:-5, 10:])
+    along = numpy.minimum(sky[:, :-10, 5:-5], sky[:, 10:, 5:-5])
+    notch = numpy.maximum(across, along) - middle
+    vacated = (middle[:-1] < 52) & (middle[1:] >= 52)
+    vacated[:int(brightness.argmax())] = False
+    trails = vacated & (middle[1:] > 68) & (middle[1:] < 196) & (notch[1:] > 28)
+    samples = int(vacated.sum())
+    trail = float(trails.sum()) / max(samples, 1)
+
     failures = []
+    if samples < 1000:
+        failures.append("missing debris")
+    if trail > .025:
+        failures.append("debris trails")
     if peak < 100 or lit.sum() < 3:
         failures.append("missing flash")
     if grid.max() > 2:
@@ -134,6 +154,7 @@ def blast(frames, test):
     if spots.max() > .002:
         failures.append("dark streaks")
     return {"peak": peak, "grid": float(grid.max()), "grid_frame": int(grid.argmax()), "spots": float(spots.max()),
+            "trail": trail, "trail_frame": int(trails.sum((1, 2)).argmax()) + 1, "vacated": samples,
             "spots_frame": int(spots.argmax()), "lit_frames": int(lit.sum()), "verdict": failures}
 
 
@@ -182,6 +203,11 @@ def main():
             print(f"{scene:<18}{versions['baseline']:<12}no baseline: {broken['baseline'] or broken['repeat']}")
             continue
         if "blast" in recorded["baseline"][scene]:
+            regions = recorded["baseline"][scene]["blast"].copy()
+            if "debris" not in regions:
+                # The original lamp captures predate the particle trail check.
+                definitions = json.loads(pathlib.Path(__file__).with_name("scenes.json").read_text())
+                regions["debris"] = next(item["blast"]["debris"] for item in definitions if item["name"] == scene)
             for name, folder in folders.items():
                 entry = {"scene": scene, "run": name, "version": versions[name]}
                 report.append(entry)
@@ -191,15 +217,15 @@ def main():
                     print(f"{scene:<18}{versions[name]:<12}{broken[name]}")
                     continue
                 frames = pictures(folder, scene, "motion")
-                entry.update(blast(frames, recorded["baseline"][scene]["blast"]))
+                entry.update(blast(frames, regions))
                 if entry["verdict"]:
                     failed |= name not in ("baseline", "repeat") or len(folders) == 2
                     output = options.recordings / "evidence" / name
                     output.mkdir(parents=True, exist_ok=True)
-                    for key in ("grid", "spots"):
+                    for key in ("grid", "spots", "trail"):
                         encode(output / f"{scene}-{key}.png", [frames[entry[f"{key}_frame"]]], 1)
                 print(f"{scene:<18}{versions[name]:<12}peak {entry['peak']:6.2f}    grid {entry['grid']:6.2f}    "
-                      f"streaks {entry['spots']:7.3%}  {', '.join(entry['verdict']) or 'ok'}", flush=True)
+                      f"streaks {entry['spots']:7.3%}    trails {entry['trail']:7.3%}  {', '.join(entry['verdict']) or 'ok'}", flush=True)
             continue
         if model is None:
             model = load()

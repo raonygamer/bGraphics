@@ -139,7 +139,8 @@ class Game:
         frame = self.call("bgraphics-recorder.status").get("frame")
         if frame is None or frame > track["lead"] - max(AIM, track["fire"]):
             raise RuntimeError(f"{name}: at the view in frame {frame}, too late for a lead of {track['lead']}")
-        progress = [0, time.monotonic()]
+        progress = (frame, 0)
+        advanced = time.monotonic()
         while True:
             time.sleep(.2)
             status = self.call("bgraphics-recorder.status")
@@ -147,10 +148,14 @@ class Game:
                 return status | {"arrival": frame}
             if status.get("state") == "failed" or self.process.poll() is not None:
                 raise RuntimeError(f"{name}: {status.get('reason', 'the game exited')}")
-            if status.get("written", 0) != progress[0]:
-                progress = [status["written"], time.monotonic()]
-            elif time.monotonic() - progress[1] > 30:
-                raise RuntimeError(f"{name}: stuck at {progress[0]} pictures, {status}")
+            # The world advances through the lead and settling period before
+            # the first image. A capped run can spend over 30 seconds there.
+            current = status.get("frame", 0), status.get("written", 0)
+            if current > progress:
+                progress = current
+                advanced = time.monotonic()
+            elif time.monotonic() - advanced > 30:
+                raise RuntimeError(f"{name}: stuck on frame {progress[0]} after {progress[1]} pictures, {status}")
 
     def close(self):
         self.process.terminate()
