@@ -7,6 +7,8 @@
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/debug/MissionTools.hpp>
+#include <foundry/fixes/UnitResidency.hpp>
+#include <numeric>
 #include <ranges>
 
 namespace graphics::scene
@@ -75,13 +77,43 @@ namespace graphics::scene
         bool changed = false;
         auto& tools = foundry::GetRuntime().GetMissionTools();
         const auto mission = tools.GetLevels().Current();
-        const bool solid = !tools.GetScene().IsEmpty() && mission >= 9 && world->Slots[0].State == black::UnitSlot::Ready && world->Slots[0].Geometry && !world->Slots[0].Geometry->Count;
+        const auto view = foundry::fixes::UnitResidency::Capture(*world);
+        const bool solid = !tools.GetScene().IsEmpty() && mission >= 9 && view[0].State == black::UnitSlot::Ready && view[0].Geometry && !view[0].Geometry->Count;
         if (solid)
             tools.GetScene().ReadBoxes(boxes);
+        const auto count = solid ? shapes.size() : view.GetSize();
+        if (resident.size() != count)
+        {
+            for (std::size_t i = count; i < resident.size(); ++i)
+            {
+                changed |= current.Units[i] != nullptr;
+                props.Release(i);
+            }
+            resident.resize(count);
+            bindings.resize(count);
+            current.Units.resize(count);
+            sources.resize(count);
+            std::iota(sources.begin(), sources.end(), 0u);
+        }
+        // Keep each bank's original position when its scenery moves to history.
+        // Meshes, lamp links, placement IDs and the GPU uploads stay valid together.
+        if (!solid)
+            for (std::size_t i = 0; i < resident.size(); ++i)
+            {
+                const auto generation = resident[i].Generation;
+                if (!generation || view.GetGeneration(sources[i]) == generation)
+                    continue;
+                const auto moved = std::ranges::find_if(sources, [&](std::size_t source)
+                {
+                    return view.GetGeneration(source) == generation;
+                });
+                if (moved != sources.end())
+                    std::swap(sources[i], *moved);
+            }
         for (std::size_t i = 0; i < resident.size(); ++i)
         {
-            const auto& slot = world->Slots[i];
-            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows, reflections, rays } : Identity{};
+            const auto& slot = view[sources[i]];
+            const Identity now = slot.State == black::UnitSlot::Ready && slot.Geometry ? Identity{ slot.Geometry, view.GetGeneration(sources[i]), slot.Resident, mission, rays || shadows, indirect, lights, beams && !lights, shadows, reflections, rays } : Identity{};
             if (solid)
             {
                 auto active = boxes | std::views::filter([i](const Box& box)
@@ -104,14 +136,15 @@ namespace graphics::scene
                 changed = true;
                 continue;
             }
-            if (now == resident[i] && shapes[i].empty())
+            if (now == resident[i] && (i >= shapes.size() || shapes[i].empty()))
                 continue;
-            const bool replaced = resident[i].Address != now.Address || resident[i].Number != now.Number || resident[i].LevelID != now.LevelID;
+            const bool replaced = resident[i].Generation != now.Generation || resident[i].Address != now.Address || resident[i].Number != now.Number || resident[i].LevelID != now.LevelID;
             if (replaced)
                 bindings[i] = {};
-            if (replaced || !rays)
-                props.Release(i);
-            shapes[i].clear();
+            // A feature change can also move the unit's material or mask records.
+            props.Release(i);
+            if (i < shapes.size())
+                shapes[i].clear();
             const auto started = std::chrono::steady_clock::now();
             auto mesh = now.Address ? Mesh::Read(machine, now.Address, now.Opaque, now.Shadows, now.Indirect, now.Lights || now.Beams, now.Reflections, now.Models, library) : nullptr;
             const std::chrono::duration<float, std::milli> spent = std::chrono::steady_clock::now() - started;
@@ -122,11 +155,11 @@ namespace graphics::scene
             const auto covers = mesh ? std::ranges::count_if(mesh->Fixtures, covered) : 0;
             if (now.Address)
                 foundry::Logger::Info("scene: level {}, unit {}, slot {}, {} static triangles, {} cutouts, {} prepared parts, {} fixtures, {} covers, {} beam streams, read in {:.1f} ms", mission, now.Number, i, mesh ? mesh->Indices.size() / 3 : 0, mesh ? mesh->Cutouts.WorldDraws().size() : 0, mesh ? mesh->Parts.size() : 0, mesh ? mesh->Fixtures.size() : 0, covers, mesh ? mesh->Shafts.size() : 0, spent.count());
+            changed |= current.Units[i] != mesh;
             current.Units[i] = std::move(mesh);
             if (lights && current.Units[i])
                 editor.Supply({ mission, now.Number }, current.Units[i]->Fixtures);
             resident[i] = now;
-            changed = true;
         }
         if (changed)
             ++current.Revision;
@@ -138,7 +171,7 @@ namespace graphics::scene
             {
                 const auto* profile = current.Units[i] ? editor.Find({ mission, resident[i].Number }) : nullptr;
                 if (profile && !profile->Infer)
-                    relit |= bindings[i].Update(world->Slots[i], profile->Lights, edited);
+                    relit |= bindings[i].Update(view[sources[i]], profile->Lights, edited);
                 else if (changed)
                     bindings[i] = {};
             }
@@ -177,12 +210,17 @@ namespace graphics::scene
         }
         if (rays && !solid)
             for (unsigned i = 0; i < resident.size(); ++i)
-                props.Capture(machine, world->Slots[i], i, current.Units[i].get());
+                props.Capture(machine, view[sources[i]], i, current.Units[i].get());
         auto casters = props.Publish(current.Casters);
-        // Both buffers can stay resident across a handover. Publish the new
+        // All buffers can stay resident across a handover. Publish the new
         // lighting selection without rebuilding the acceleration structures.
         if (relit || bloom != current.Bloom || casters != current.Casters)
         {
+            for (unsigned i = 0; i < sources.size(); ++i)
+                if (sources[i] < current.Priority.size())
+                    current.Priority[sources[i]] = i;
+            if (!solid && resident[current.Priority[1]].Number == world->Unit)
+                std::swap(current.Priority[0], current.Priority[1]);
             current.Bloom = bloom;
             current.LevelID = mission;
             current.Unit = world->Unit;
@@ -203,16 +241,20 @@ namespace graphics::scene
     void Level::Clear()
     {
         editor.Select({}, {});
-        resident = {};
-        bindings = {};
+        // A level can publish an empty snapshot before either bank is ready.
+        // It must not reuse the last mission's acceleration structure.
+        if (!current.Units.empty())
+            ++current.Revision;
+        resident.clear();
+        sources.clear();
+        bindings.clear();
         shapes = {};
         current.LevelID = UINT8_MAX;
         current.Unit = 0;
-        current.Units = {};
+        current.Units.clear();
         current.Casters.reset();
         current.Lights.clear();
-        for (unsigned i = 0; i < resident.size(); ++i)
-            props.Release(i);
+        props = {};
         snapshot.reset();
     }
 }

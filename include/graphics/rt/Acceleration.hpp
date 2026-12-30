@@ -22,6 +22,7 @@ namespace graphics::rt
         PFN_vkGetAccelerationStructureDeviceAddressKHR Address; ///< Reference used in a top-level instance.
         PFN_vkGetBufferDeviceAddressKHR Locate;                 ///< Address of a vertex, index, scratch or instance buffer.
         VkDeviceSize Alignment;                                 ///< Required scratch alignment.
+        std::uint64_t MaxPrimitives;                            ///< Total triangles allowed in the level structure.
         VkSampler Linear = VK_NULL_HANDLE;                      ///< Linear opacity sampling when supported.
         VkSampler Nearest = VK_NULL_HANDLE;                     ///< Inactive bindings with a depth view.
         std::array<std::uint32_t, 2> Families;                  ///< Drawing and independent build queue families.
@@ -118,23 +119,22 @@ namespace graphics::rt
         std::uint64_t uploaded = 0; ///< Coverage layout resident in this slot.
     };
 
-    /// Immutable ray data of one streamed unit.
+    /// Immutable ray data of the units sharing one descriptor bank.
     struct Unit
     {
         /// @param device Renderer device.
         explicit Unit(const RayDevice& device) :
-            Leaves(device),
-            Models(device)
+            Leaves(device)
         {
         }
 
-        std::weak_ptr<const scene::Mesh> Source; ///< Identity used for sharing unchanged units.
-        gpu::Buffer Data;                        ///< XYZ positions, triangle indices and per-face reflectance.
-        std::uint32_t IndexOffset = 0;           ///< First index in bytes from the start of Data.
-        std::uint32_t MaterialOffset = 0;        ///< Word offset of the material table from the first index, zero if omitted.
-        std::array<TriangleStream, 2> Streams;   ///< Solid triangles, then cutouts.
-        Foliage Leaves;                          ///< Material cutouts.
-        ModelLibrary Models;                     ///< Shared local geometry of the unit's model dictionary.
+        std::vector<std::weak_ptr<const scene::Mesh>> Sources; ///< Ordered identities for sharing unchanged banks.
+        gpu::Buffer Data;                                      ///< XYZ positions, triangle indices and per-face reflectance.
+        std::uint32_t IndexOffset = 0;                         ///< First index in bytes from the start of Data.
+        std::uint32_t ColourOffset = 0;                        ///< Word offset to average surface colours, zero if omitted.
+        std::uint32_t MaterialOffset = 0;                      ///< Tagged word offset of the material table, zero if omitted.
+        std::array<TriangleStream, 2> Streams;                 ///< Solid triangles, then cutouts.
+        Foliage Leaves;                                        ///< Material cutouts.
     };
 
     /// World-space instances retained independently of the guest's streaming buffers.
@@ -149,14 +149,14 @@ namespace graphics::rt
 
         /// @param device Renderer device.
         /// @param commands Playback command buffer.
-        /// @param data Two guest mesh snapshots.
+        /// @param data Immutable snapshot of all resident geometry.
         /// @param previous Last scene to share unchanged units with.
         /// @param scratch Temporary allocations for this submission.
         void Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch);
         using Entries = std::array<VkAccelerationStructureInstanceKHR, 5>; ///< The level, actors, live cutouts, transparent panes and the first-person model.
 
         /// @param commands Current drawing queue recording.
-        /// @param parts Ordered placement snapshot of both units.
+        /// @param parts Ordered placement snapshot of all units.
         /// @param scratch Temporary build inputs for newly seen parts.
         void Place(VkCommandBuffer commands, const std::shared_ptr<const scene::PropSet>& parts, std::deque<gpu::Buffer>& scratch);
 
@@ -171,8 +171,19 @@ namespace graphics::rt
         std::uint64_t Pose = 0;                                     ///< Placement generation used by the combined structures.
         std::shared_ptr<const scene::PropSet> Parts;                ///< Last published poses.
         std::vector<VkAccelerationStructureInstanceKHR> Placements; ///< Rigid transforms shared by the completion slots.
-        std::array<std::shared_ptr<Unit>, 2> Units;                 ///< Geometry in instance ID order.
-        Acceleration Level;                                         ///< Streams of the first unit, then those of the second.
+        std::array<std::shared_ptr<Unit>, 2> Units;                 ///< Descriptor banks in geometry ID order.
+        Acceleration Level;                                         ///< Opaque and masked triangles of both banks.
         Acceleration Scene;                                         ///< Top-level structure referencing the level and its props.
+
+    private:
+        /// Model BLASes live with the source mesh independently of repacking.
+        struct Dictionary
+        {
+            std::weak_ptr<const scene::Mesh> Source; ///< Source of model attributes.
+            std::shared_ptr<ModelLibrary> Models;    ///< Shared local geometry.
+            ModelOffsets Offsets;                    ///< Physical bank and rebased metadata.
+        };
+
+        std::vector<Dictionary> dictionaries; ///< Ordered by the snapshot's logical unit index.
     };
 }

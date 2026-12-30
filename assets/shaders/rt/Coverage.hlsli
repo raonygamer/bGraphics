@@ -1,13 +1,13 @@
 #pragma once
 
-// Slots 3 and 4 follow the two resident units. Slot 5 follows the wind palette.
+// Slots 3 and 4 follow the two packed banks. Slot 5 follows the wind palette.
 ByteAddressBuffer Masks[3] : register(t12);
 
 Texture2D<float> Atlases[3] : register(t15);
 [[vk::binding(19)]] SamplerState Linear;
 
 // The level's structure holds the solid triangles and the cards of the first
-// unit, then those of the second. Units 0 and 1 are the solid triangles, 3 and
+// bank, then those of the second. Units 0 and 1 are the solid triangles, 3 and
 // 4 the cards. Every other structure has a single geometry.
 uint streamOf(uint instance, uint geometry)
 {
@@ -79,7 +79,7 @@ float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, f
     return sum / (1 + 2 * pairs);
 }
 
-// Rigid models share their streaming slot's metadata. Their local BLAS
+// Rigid models share their descriptor bank's metadata. Their local BLAS
 // primitive index starts at zero, irrespective of the coverage record base.
 void resolveMask(inout uint slot, inout uint primitive)
 {

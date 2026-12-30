@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <foundry/Logger.hpp>
 #include <stdexcept>
 
 namespace graphics::rt
@@ -61,54 +62,6 @@ namespace graphics::rt
             };
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, stages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
         }
-
-        /// @param device Current device.
-        /// @param output Storage shared by tracing and geometry visualization.
-        /// @param bytes Data uploaded once at unit entry.
-        /// @param indices Optional triangle list following the vertices.
-        /// @param materials Optional diffuse colours, UVs and mip data after the indices.
-        /// @return Material table offset in words after the start of the indices, or zero.
-        std::uint32_t Upload(const RayDevice& device, gpu::Buffer& output, std::span<const std::byte> bytes, std::span<const std::byte> indices = {}, const scene::Mesh* materials = nullptr)
-        {
-            auto size = bytes.size() + indices.size();
-            std::span<const std::uint32_t> colours;
-            std::span<const std::byte> uv, textures;
-            if (materials)
-            {
-                colours = materials->Reflectance;
-                size += colours.size_bytes();
-                if (!materials->Diffuse.empty())
-                {
-                    const auto coords = std::as_bytes(std::span(materials->Coordinates));
-                    const auto maps = std::as_bytes(std::span(materials->Diffuse));
-                    if (size + coords.size() + maps.size() <= device.Properties.limits.maxStorageBufferRange)
-                    {
-                        uv = coords;
-                        textures = maps;
-                        size += uv.size() + textures.size();
-                    }
-                }
-            }
-            if (size > device.Properties.limits.maxStorageBufferRange)
-                throw std::runtime_error("Geometry stream exceeds storage buffer range");
-            output.Create(device, size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
-            auto* next = static_cast<std::byte*>(output.Mapping);
-            if (textures.empty() && materials && !materials->Diffuse.empty())
-            {
-                // A very large unit can fit its visibility mesh but not the optional maps.
-                auto* outputColours = reinterpret_cast<std::uint32_t*>(next + bytes.size() + indices.size());
-                for (auto colour : colours)
-                    *outputColours++ = colour & 0xffffffu;
-                colours = {};
-            }
-            for (auto stream : { bytes, indices, std::as_bytes(colours), uv, textures })
-                if (!stream.empty())
-                {
-                    std::memcpy(next, stream.data(), stream.size());
-                    next += stream.size();
-                }
-            return textures.empty() ? 0 : static_cast<std::uint32_t>((size - textures.size() - bytes.size()) / 4);
-        }
     }
 
     RayDevice::RayDevice(const gpu::Pass& pass) :
@@ -125,6 +78,7 @@ namespace graphics::rt
         VkPhysicalDeviceProperties2 properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &info };
         vkGetPhysicalDeviceProperties2(pass.PhysicalDevice, &properties);
         Alignment = info.minAccelerationStructureScratchOffsetAlignment;
+        MaxPrimitives = info.maxPrimitiveCount;
         for (const auto format : { VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT })
         {
             VkFormatProperties supported = {};
@@ -333,11 +287,12 @@ namespace graphics::rt
         {
             Placements.reserve(parts->Parts.size());
             auto remaining = std::span(parts->Parts);
-            for (unsigned i = 0; i < Units.size(); ++i)
+            for (unsigned i = 0; i < dictionaries.size(); ++i)
             {
                 const auto end = std::ranges::upper_bound(remaining, i, {}, &scene::RigidPart::Slot);
-                if (Units[i] && end != remaining.begin())
-                    Units[i]->Models.Append(commands, { remaining.begin(), end }, scratch, Placements);
+                const auto& dictionary = dictionaries[i];
+                if (dictionary.Models && end != remaining.begin())
+                    dictionary.Models->Append(commands, { remaining.begin(), end }, dictionary.Offsets, scratch, Placements);
                 remaining = remaining.subspan(end - remaining.begin());
             }
         }
@@ -367,32 +322,65 @@ namespace graphics::rt
         append(6, glass, 2);
         // Reflection rays, and the visibility rays of first-person
         // receivers, intersect the first-person model.
-        append(7, held, 8);
+        // Seven is already the opaque rigid-prop tag. Treating that as the
+        // held model would index the actor stream with a prop triangle.
+        append(8, held, 8);
         return count;
     }
 
     void World::Build(const RayDevice& device, VkCommandBuffer commands, const scene::Geometry& data, const World* previous, std::deque<gpu::Buffer>& scratch)
     {
         Revision = data.Revision;
-        for (std::size_t i = 0; i < Units.size(); ++i)
+        // The shader uses constant descriptor indices, including on devices
+        // without non-uniform indexing. Preserve both banks and all four BLAS
+        // geometry IDs while adding units inside the corresponding streams.
+        const auto limit = device.Properties.limits.maxStorageBufferRange;
+        const GeometryPlan plan(data.Units, data.Priority, limit, device.MaxPrimitives);
+        for (const auto index : plan.Omitted)
+            foundry::Logger::Warn("rt: resident mesh exceeds level build limits, level {}, index {}, range {} B, triangle limit {}", data.LevelID, index, limit, device.MaxPrimitives);
+        dictionaries.resize(data.Units.size());
+        for (unsigned bank = 0; bank < plan.Banks.size(); ++bank)
         {
-            const auto& mesh = data.Units[i];
-            if (!mesh || mesh->Indices.empty())
+            const auto& batch = plan.Banks[bank];
+            const auto members = batch.GetMembers();
+            if (members.empty())
                 continue;
-            if (previous && previous->Units[i] && previous->Units[i]->Source.lock() == mesh)
-                Units[i] = previous->Units[i];
-            else
+            const auto prior = previous ? previous->Units[bank] : nullptr;
+            bool unchanged = prior && prior->Sources.size() == members.size();
+            for (std::size_t i = 0; i < members.size(); ++i)
             {
-                Units[i] = std::make_shared<Unit>(device);
-                auto& unit = *Units[i];
-                unit.Source = mesh;
-                const auto positions = std::as_bytes(std::span(mesh->Positions));
-                unit.MaterialOffset = Upload(device, unit.Data, positions, std::as_bytes(std::span(mesh->Indices)), mesh.get());
-                unit.IndexOffset = static_cast<std::uint32_t>(positions.size());
-                unit.Streams[0] = { unit.Data.Address, std::uint32_t(mesh->Positions.size()), unit.Data.Address + unit.IndexOffset, std::uint32_t(mesh->Indices.size() / 3) };
-                if (!mesh->Cutouts.Indices.empty())
-                    unit.Streams[1] = unit.Leaves.Upload(device, commands, mesh->Cutouts);
+                const auto& entry = members[i];
+                const auto& mesh = data.Units[entry.Index];
+                auto& dictionary = dictionaries[entry.Index];
+                dictionary.Source = mesh;
+                dictionary.Offsets = batch.GetOffsets(entry, bank);
+                if (previous && entry.Index < previous->dictionaries.size() && previous->dictionaries[entry.Index].Source.lock() == mesh)
+                    dictionary.Models = previous->dictionaries[entry.Index].Models;
+                else
+                    dictionary.Models = std::make_shared<ModelLibrary>(device);
+                unchanged = unchanged && prior->Sources[i].lock() == mesh;
             }
+            if (unchanged)
+            {
+                Units[bank] = prior;
+                continue;
+            }
+            Units[bank] = std::make_shared<Unit>(device);
+            auto& unit = *Units[bank];
+            unit.Sources.reserve(members.size());
+            for (const auto& entry : members)
+                unit.Sources.push_back(data.Units[entry.Index]);
+            unit.IndexOffset = batch.GetIndexOffset();
+            unit.ColourOffset = batch.GetColourOffset();
+            unit.MaterialOffset = batch.GetMaterialOffset();
+            unit.Data.Create(device, batch.GetSize(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, device.Locate);
+            batch.Write({ static_cast<std::uint32_t*>(unit.Data.Mapping), batch.GetSize() / 4 });
+            unit.Streams[0] = { unit.Data.Address, batch.GetVertexCount(), unit.Data.Address + unit.IndexOffset, batch.GetTriangleCount() };
+            scene::Canopy storage;
+            const auto& leaves = batch.GetCutouts(storage);
+            if (!leaves.Indices.empty())
+                unit.Streams[1] = unit.Leaves.Upload(device, commands, leaves);
+            foundry::Logger::Info("rt: bank {}, {} units, {} triangles, {} cutouts, {} geometry B, {} coverage B", bank, members.size(), unit.Streams[0].Count, unit.Streams[1].Count, unit.Data.Size, unit.Leaves.Data.Size);
         }
         const auto resident = std::ranges::find_if(Units, [](const auto& unit)
         {
@@ -416,7 +404,9 @@ namespace graphics::rt
         Entries instances;
         const auto count = Instances(instances, 0);
         auto& list = scratch.emplace_back();
-        Upload(device, list, std::as_bytes(std::span(instances).first(count)));
+        const auto bytes = std::as_bytes(std::span(instances).first(count));
+        list.Create(device, bytes.size(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true, device.Locate);
+        std::memcpy(list.Mapping, bytes.data(), bytes.size());
         Scene.BuildScene(commands, list.Address, count, scratch.emplace_back(), false);
     }
 }

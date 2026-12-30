@@ -93,7 +93,9 @@ namespace graphics::raster
 
     bool Shadows::Retire(std::uint64_t slot, bool idle)
     {
-        pending.at(slot % pending.size()) = {};
+        auto& finished = pending.at(slot % pending.size());
+        finished.Depth.reset();
+        finished.Units.clear();
         if (idle)
             current = {};
         return !current.Depth && std::ranges::none_of(pending, [](const Frame& frame)
@@ -108,7 +110,8 @@ namespace graphics::raster
         if (!current.Depth || current.Depth->Size != size)
             current.Depth = std::make_shared<Map>(device, size);
         auto& map = *current.Depth;
-        bool changed = !map.Ready || rows != map.Last || options.Coverage != map.Coverage;
+        bool changed = !map.Ready || rows != map.Last || options.Coverage != map.Coverage || current.Units.size() != geometry.Units.size();
+        current.Units.resize(geometry.Units.size());
         for (std::size_t i = 0; i < current.Units.size(); ++i)
         {
             const auto& mesh = geometry.Units[i];

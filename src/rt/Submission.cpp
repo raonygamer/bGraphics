@@ -189,7 +189,7 @@ namespace graphics::rt
         }
         if (stage == Stage::DebugView || surface || occlusion || stage == Stage::Refine || stage == Stage::RefineMasked)
         {
-            // The AO cache already uses binding 13. A single stream per unit
+            // The AO cache already uses binding 13. A single stream per bank
             // keeps the same geometry accessible to every tracing mode.
             for (unsigned i = 0; i < 2; ++i)
             {

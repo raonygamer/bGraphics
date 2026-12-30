@@ -146,8 +146,10 @@ namespace graphics::scene
     {
         if (slot.State != black::UnitSlot::Ready || !slot.Active || !slot.Geometry)
             return;
+        if (index >= shapes.size())
+            shapes.resize(std::size_t(index) + 1);
         auto& meshes = shapes[index];
-        const auto append = [&](const black::UnitModel& model, std::uint64_t mask, std::uint32_t key, const Camera::Matrix& root, foundry::GPointer<const Camera::Matrix> transforms)
+        const auto append = [&](const black::UnitModel& model, std::uint64_t mask, std::uint64_t key, const Camera::Matrix& root, foundry::GPointer<const Camera::Matrix> transforms)
         {
             if (!model.Parts || !model.Batches || !model.Materials)
                 return;
@@ -184,7 +186,7 @@ namespace graphics::scene
                     parts.pop_back();
             }
         };
-        const auto prefix = index << 31;
+        const auto prefix = std::uint64_t(index) << 31;
         if (slot.Compact && slot.CompactCount <= slot.Geometry->PropCount)
             for (int i = 0; i < slot.CompactCount; ++i)
             {
@@ -220,6 +222,7 @@ namespace graphics::scene
 
     void PropTable::Release(unsigned slot)
     {
-        shapes[slot].clear();
+        if (slot < shapes.size())
+            shapes[slot].clear();
     }
 }

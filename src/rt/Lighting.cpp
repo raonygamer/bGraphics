@@ -39,7 +39,7 @@ namespace graphics::rt
             Vector WindMaximum;                 ///< Opposite corner of the swept wind region.
             UInt4 Counts;                       ///< Active lights, changed regions and two material offsets.
             Vector Ambient;                     ///< Diffuse irradiance from the environment.
-            UInt4 Tables;                       ///< Two unit material tables and live model data.
+            UInt4 Tables;                       ///< Two packed material banks and live model data.
             UInt4 Cells;                        ///< Reflection hits may read this frame's direct light cells (x), first first-person triangle (y), the sun is sampled over its disk at every pixel (z), live lights of the previous frame (w).
             Vector Water;                       ///< Wave phase, amplitude, period and presence of the traced water.
         };
@@ -264,10 +264,11 @@ namespace graphics::rt
         parameters.Filter = { diffuse ? float(options.GIHistory) : 0.f, float(std::min(options.GIHistory, options.MovingHistory)), options.Reach, float(cache) };
         for (unsigned i = 0; i < 2; ++i)
         {
-            if (const auto& mesh = data.Units[i]; mesh && !mesh->Reflectance.empty())
-                parameters.Counts[2 + i] = static_cast<unsigned>(mesh->Indices.size());
             if (const auto& unit = frame.Geometry->Units[i])
+            {
+                parameters.Counts[2 + i] = unit->ColourOffset;
                 parameters.Tables[i] = unit->MaterialOffset;
+            }
         }
 
         const VkExtent2D full = { info.Size.Width, info.Size.Height };
@@ -340,9 +341,9 @@ namespace graphics::rt
         // the final two material codes for cutouts and transient instances.
         const bool reuse = specular && options.Tracing == Mode::Cached && pass.Samples == VK_SAMPLE_COUNT_1_BIT && !pass.DepthSamples.View && !reflectionFailure &&
                            full.height <= device.Properties.limits.maxImageDimension2D / 3 && options.ReflectionDistance <= 120.f &&
-                           std::ranges::all_of(data.Units, [](const auto& mesh)
+                           std::ranges::all_of(frame.Geometry->Units, [](const auto& unit)
         {
-            return !mesh || mesh->Indices.size() / 3 <= 0x7fff8;
+            return !unit || unit->Streams[0].Count <= 0x7fff8;
         });
         if (!reuse || (reflections && (reflections->Size.width != full.width || reflections->Size.height != full.height)))
             reflections.reset();

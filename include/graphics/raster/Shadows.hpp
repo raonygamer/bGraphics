@@ -37,8 +37,8 @@ namespace graphics::raster
         /// Resources awaiting completion of a frame.
         struct Frame
         {
-            std::shared_ptr<Map> Depth;                    ///< Cascades shared in submission order.
-            std::array<std::shared_ptr<Casters>, 2> Units; ///< Opaque and cutout triangles.
+            std::shared_ptr<Map> Depth;                  ///< Cascades shared in submission order.
+            std::vector<std::shared_ptr<Casters>> Units; ///< Opaque and cutout triangles in resident order.
         };
 
         /// @param path Shader directory.

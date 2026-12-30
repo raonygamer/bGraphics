@@ -51,7 +51,7 @@ float3 diffuseAt(uint unit, uint primitive, float3 origin, float3 direction, out
     const float2 st = uvAt(unit, coords, meshWord(unit, first)) * (1 - weights.x - weights.y) +
                       uvAt(unit, coords, meshWord(unit, first + 1)) * weights.x +
                       uvAt(unit, coords, meshWord(unit, first + 2)) * weights.y;
-    return sampleMip(unit, Tables[unit], map, st);
+    return sampleMip(unit, primitive, 0, map, st);
 }
 
 // Static geometry keeps a compact triangle reference. For a moving hit the

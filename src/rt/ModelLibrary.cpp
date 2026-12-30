@@ -108,7 +108,7 @@ namespace graphics::rt
         owner.Build(commands, count, builds.data(), pointers.data());
     }
 
-    void ModelLibrary::Append(VkCommandBuffer commands, std::span<const scene::RigidPart> parts, std::deque<gpu::Buffer>& scratch, std::vector<VkAccelerationStructureInstanceKHR>& instances)
+    void ModelLibrary::Append(VkCommandBuffer commands, std::span<const scene::RigidPart> parts, ModelOffsets offsets, std::deque<gpu::Buffer>& scratch, std::vector<VkAccelerationStructureInstanceKHR>& instances)
     {
         std::vector<Shape> pending;
         for (const auto& part : parts)
@@ -120,11 +120,10 @@ namespace graphics::rt
         {
             auto& instance = instances.emplace_back();
             std::memcpy(instance.transform.matrix, part.Rows.data(), sizeof(instance.transform.matrix));
-            instance.instanceCustomIndex = part.Tag();
+            instance.instanceCustomIndex = part.Tag(offsets.Bank, offsets.Coverage);
             // Inline ray queries expose this independent 24-bit field. Keep
             // the custom index intact for alpha testing on every candidate.
-            if (part.Shape->Surface)
-                instance.instanceShaderBindingTableRecordOffset = (part.Shape->Surface << 1) | part.Slot();
+            instance.instanceShaderBindingTableRecordOffset = offsets.GetRecord(part.Shape->Surface);
             instance.mask = part.Shape->Mask == UINT32_MAX ? 1 : 1 | 4;
             instance.accelerationStructureReference = address.at(part.Shape);
         }

@@ -72,7 +72,7 @@ static int Run()
     unit->Moon = true;
     unit->Fixtures.push_back({ { 6, 2, 4 }, { 1, .82f, .58f } });
     Geometry geometry = {};
-    geometry.Units[0] = unit;
+    geometry.Units.push_back(unit);
     graphics::scene::Emitter::Build(unit->Fixtures, geometry.Lights);
     Lighting lighting(*camera, options, {}, 641, 481);
     const auto matrices = lighting.Illuminate(*camera, options, &geometry);
@@ -140,7 +140,7 @@ static int Run()
     auto adjacent = std::make_shared<Mesh>();
     adjacent->Moon = true;
     adjacent->Celestial = { 40, 20, 4 };
-    geometry.Units[1] = adjacent;
+    geometry.Units.push_back(adjacent);
     moved.ViewToWorld[3][0] = 40;
     const auto next = Lighting::Resolve(moved, &geometry);
     if (next.SameSource(sky) || next.Tint != sky.Tint || next.Direction != sky.Direction)

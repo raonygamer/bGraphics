@@ -13,19 +13,20 @@
 
 namespace graphics::scene
 {
-    /// Both streaming slots as observed on the title thread at a pass boundary.
+    /// All resident scenery as observed on the title thread at a pass boundary.
     struct Geometry
     {
-        std::optional<SkyLight> Sky;                      ///< Environment of the active unit.
-        Lens Bloom;                                       ///< Optical response independent of the lighting cache.
-        Medium Air;                                       ///< Optical properties along view rays.
-        std::uint64_t LightRevision = 0;                  ///< Includes edits without changing the mesh generation.
-        std::array<std::shared_ptr<const Mesh>, 2> Units; ///< Null for an absent or empty unit.
-        std::vector<Emitter> Lights;                      ///< Static light tree shared by shader passes.
-        std::shared_ptr<const PropSet> Casters;           ///< Live placements from both resident pools.
-        std::uint8_t LevelID = UINT8_MAX;                 ///< Mission owning the active unit, including registered levels.
-        std::int32_t Unit = 0;                            ///< One-based gameplay unit, independent of the preloaded neighbour.
-        std::uint64_t Revision = 0;                       ///< Changes only as units stream in or out.
+        std::optional<SkyLight> Sky;                    ///< Environment of the active unit.
+        Lens Bloom;                                     ///< Optical response independent of the lighting cache.
+        Medium Air;                                     ///< Optical properties along view rays.
+        std::uint64_t LightRevision = 0;                ///< Includes edits without changing the mesh generation.
+        std::vector<std::shared_ptr<const Mesh>> Units; ///< Stable during bank handovers. Null for an empty unit.
+        std::array<unsigned, 2> Priority = { 0, 1 };    ///< Gameplay and neighbouring bank indices in Units, for limited devices.
+        std::vector<Emitter> Lights;                    ///< Static light tree shared by shader passes.
+        std::shared_ptr<const PropSet> Casters;         ///< Live placements from all resident pools.
+        std::uint8_t LevelID = UINT8_MAX;               ///< Mission owning the active unit, including registered levels.
+        std::int32_t Unit = 0;                          ///< One-based gameplay unit, independent of the preloaded neighbour.
+        std::uint64_t Revision = 0;                     ///< Changes only as units stream in or out.
     };
 
     /// Transfers immutable geometry to the renderer on streaming changes.
@@ -72,6 +73,7 @@ namespace graphics::scene
         struct Identity
         {
             foundry::GPointer<black::UnitGeometry> Address; ///< Relocated unit header.
+            std::uint64_t Generation = 0;                   ///< Same load across moves to earlier scenery.
             std::int32_t Number = 0;                        ///< Resident unit number.
             std::uint8_t LevelID = 0;                       ///< Mission owning this unit, including registered levels.
             bool Opaque = false;                            ///< Include positions and triangle indices.
@@ -89,9 +91,10 @@ namespace graphics::scene
         const bjit::guest::Machine& machine;                         ///< Source of checked reads.
         SilhouetteLibrary library;                                   ///< Meshes standing in for cutouts.
         LightEditor editor;                                          ///< Title-thread profiles and debug controls.
-        std::array<Identity, 2> resident = {};                       ///< Last guest state copied from both slots.
-        std::array<LampBindings, 2> bindings;                        ///< Live light sources in each resident unit.
-        PropTable props;                                             ///< Part dictionaries for both streaming slots.
+        std::vector<Identity> resident;                              ///< Last guest state in stable snapshot order.
+        std::vector<std::size_t> sources;                            ///< Current borrowed slot for each snapshot index.
+        std::vector<LampBindings> bindings;                          ///< Live light sources in each resident unit.
+        PropTable props;                                             ///< Part dictionaries in snapshot order.
         std::vector<foundry::debug::BoxState> boxes;                 ///< Solid fixtures read on the title thread.
         std::array<std::vector<foundry::debug::BoxState>, 2> shapes; ///< Fixed and movable snapshots.
         Geometry current;                                            ///< Cached snapshot on the title thread.

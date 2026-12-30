@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bGraphics VERSION 0.27.45 LANGUAGES C CXX)
+project(bGraphics VERSION 0.27.46 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -15,6 +15,7 @@ add_library(graphics OBJECT
     src/fsr/Sampling.cpp
     src/raster/Lighting.cpp
     src/raster/LightSet.cpp
+    src/rt/GeometryBatch.cpp
     src/rt/LightFollower.cpp
     src/raster/ParticleTracker.cpp
     src/scene/Camera.cpp
@@ -149,5 +150,6 @@ if(BGRAPHICS_BUILD_TESTS)
     brunner_add_test(graphics-covers tests/CoverTest.cpp LIBRARIES bGraphics::SDK)
     brunner_add_test(graphics-lamp-states tests/LampTest.cpp LIBRARIES bGraphics::SDK)
     brunner_add_test(graphics-geometry-queue tests/GeometryQueueTest.cpp LIBRARIES bGraphics::SDK)
+    brunner_add_test(graphics-geometry-batch tests/GeometryBatchTest.cpp LIBRARIES bGraphics::SDK)
     brunner_add_test(graphics-silhouettes tests/SilhouetteTest.cpp LIBRARIES bGraphics::SDK DEFINITIONS MESH_DIRECTORY="${test_assets}/meshes")
 endif()

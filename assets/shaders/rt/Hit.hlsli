@@ -528,8 +528,26 @@ float3 sampleImage(uint unit, uint table, uint descriptor, float2 st)
                 lerp(unpackRGB(texel(unit, rows.y + low.x)), unpackRGB(texel(unit, rows.y + high.x)), f.x), f.y);
 }
 
-float3 sampleMip(uint unit, uint table, uint map, float2 st)
+// A packed bank keeps each unit's mip indices and texel addresses local.
+// The directory is sorted by both first world triangle (column 0) and
+// first material word (column 1). Only textured hits need this lookup.
+float3 sampleMip(uint unit, uint key, uint column, uint map, float2 st)
 {
+    uint table = Tables[unit] & 0x7fffffffu;
+    if (Tables[unit] & 0x80000000u)
+    {
+        uint first = 0, end = meshWord(unit, table);
+        [loop]
+        while (end > first + 1)
+        {
+            const uint middle = (first + end) / 2;
+            if (meshWord(unit, table + 1 + 2 * middle + column) <= key)
+                first = middle;
+            else
+                end = middle;
+        }
+        table += meshWord(unit, table + 2 + 2 * first);
+    }
     return sampleImage(unit, table, meshWord(unit, table + map), st);
 }
 
@@ -565,7 +583,7 @@ void material(uint unit, uint primitive, uint record, float2 bary, float3x3 inve
     normal = -direction;
     albedo = .38;
     // The first-person structure indexes the actor stream from its own start.
-    if (unit == 7)
+    if (unit == 8)
     {
         unit = 2;
         primitive += Cells.y;
@@ -584,7 +602,7 @@ void material(uint unit, uint primitive, uint record, float2 bary, float3x3 inve
         n = actorSurface(primitive, bary, albedo);
     else if (record && Tables[slot])
     {
-        const uint surface = Tables[slot] + (record >> 1);
+        const uint surface = (Tables[slot] & 0x7fffffffu) + (record >> 1);
         const uint colour = meshWord(slot, surface);
         const uint map = colour >> 24;
         const uint face = surface + 1 + primitive * (map ? 7 : 1);
@@ -596,7 +614,7 @@ void material(uint unit, uint primitive, uint record, float2 bary, float3x3 inve
         {
             const float2 st = (1 - bary.x - bary.y) * uvAt(slot, face + 1, 0)
                 + bary.x * uvAt(slot, face + 1, 1) + bary.y * uvAt(slot, face + 1, 2);
-            albedo = sampleMip(slot, Tables[slot], map, st);
+            albedo = sampleMip(slot, record >> 1, 1, map, st);
         }
     }
     else if (unit == 3 || unit == 4 || unit == 5)

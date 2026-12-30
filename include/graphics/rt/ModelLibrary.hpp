@@ -4,6 +4,7 @@
 
 #include <deque>
 #include <graphics/gpu/Resources.hpp>
+#include <graphics/rt/GeometryBatch.hpp>
 #include <graphics/scene/PropSet.hpp>
 #include <unordered_map>
 
@@ -25,9 +26,10 @@ namespace graphics::rt
         ModelLibrary(ModelLibrary&&) = default;
         /// @param commands Graphics queue recording the dependent top-level structure.
         /// @param parts Current model instances in this unit.
+        /// @param offsets Unit addresses in the packed geometry streams.
         /// @param scratch Build inputs retained by the recording submission.
         /// @param instances Destination for the model references.
-        void Append(VkCommandBuffer commands, std::span<const scene::RigidPart> parts, std::deque<gpu::Buffer>& scratch, std::vector<VkAccelerationStructureInstanceKHR>& instances);
+        void Append(VkCommandBuffer commands, std::span<const scene::RigidPart> parts, ModelOffsets offsets, std::deque<gpu::Buffer>& scratch, std::vector<VkAccelerationStructureInstanceKHR>& instances);
 
     private:
         /// One allocation for all the new parts encountered together.

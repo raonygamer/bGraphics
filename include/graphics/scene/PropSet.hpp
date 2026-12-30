@@ -42,20 +42,22 @@ namespace graphics::scene
     {
         std::shared_ptr<const PropMesh> Shape; ///< Shared geometry from the resident dictionary.
         Camera::Matrix Rows;                   ///< Three model-to-world dot products.
-        std::uint32_t ID;                      ///< Slot, pool, object index and part number, in that order.
+        std::uint64_t ID;                      ///< Resident index, pool, object index and part number, in that order.
 
-        /// @return Index of the owning streaming slot.
+        /// @return Stable snapshot index of the owning unit.
         unsigned Slot() const noexcept
         {
-            return ID >> 31;
+            return static_cast<unsigned>(ID >> 31);
         }
 
-        /// @return 24-bit ray instance tag. Low bits identify a rigid prop, the next bit selects the unit and the remaining bits address its coverage records.
-        std::uint32_t Tag() const noexcept
+        /// @param bank Physical descriptor bank containing the part's opacity.
+        /// @param coverage Bias of its local coverage records after packing.
+        /// @return 24-bit ray instance tag selecting a rigid prop, its bank and the first coverage record.
+        std::uint32_t Tag(unsigned bank, std::uint32_t coverage) const noexcept
         {
             if (Shape->Mask == UINT32_MAX)
                 return 7;
-            return 7 | (Slot() << 3) | ((Shape->Mask + 1) << 4);
+            return 7 | (bank << 3) | ((Shape->Mask + coverage + 1) << 4);
         }
 
         /// @param transform Title's row-vector transformation in world space.

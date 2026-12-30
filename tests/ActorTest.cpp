@@ -375,16 +375,16 @@ static int Run()
         if (coverage.WorldTriangles() != 2 || coverage.WorldDraws().size() != 1)
             return 70;
         coverage.Placed = 0;
-        if (coverage.WorldTriangles() || !coverage.WorldDraws().empty() || part.Tag() != 7)
+        if (coverage.WorldTriangles() || !coverage.WorldDraws().empty() || part.Tag(0, 0) != 7)
             return 71;
         auto card = std::make_shared<PropMesh>(*shape);
         card->Mask = 2;
         RigidPart placed = { card, part.Rows, 1u << 31 };
-        if (placed.Tag() != 63)
+        if (placed.Tag(1, 0) != 63)
             return 72;
         card->Mask = 0;
         placed.ID = 0;
-        if (placed.Tag() != 23)
+        if (placed.Tag(0, 0) != 23)
             return 73;
         const auto resident = std::make_shared<PropSet>(std::span(&placed, 1));
         Actors objects;

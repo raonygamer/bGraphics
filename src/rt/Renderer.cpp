@@ -31,7 +31,7 @@ namespace graphics::rt
             scene::Camera::Vector Viewport;            ///< Pixel origin and extent.
             UInt4 Options;                             ///< Diagnostic view.
             scene::Camera::Vector SampleShift;         ///< Change from this ray to the previous one per metre of view depth, w for a fixed camera.
-            std::array<std::uint32_t, 2> IndexOffsets; ///< Triangle list byte offset per streamed unit.
+            std::array<std::uint32_t, 2> IndexOffsets; ///< Triangle list byte offset per descriptor bank.
             std::array<float, 2> Jitter;               ///< Projection shift in render pixels for cached surface lighting.
             scene::Camera::Vector VolumeProjection;    ///< Sample offset in pixels and previous lens centre before jitter.
         };
