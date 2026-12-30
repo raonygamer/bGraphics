@@ -18,6 +18,7 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `joint-ages` | Disk frames, disk visibility, AO frames and the negative of the remaining motion response |
 | `surface-raw` | Surface signal after tracing and accumulation, before spatial filtering |
 | `air-raw` | Local scattering before spatial filtering. The magnitude of alpha is the sample count. A negative value marks a change of emitter. |
+| `air-span` | Near and far view depths of the equivalent illuminated segment. A thin surface beyond this interval receives the whole local scattering integral. |
 | `occlusion-moments` | First and second moment of the AO signal, frames accumulated and reuse state |
 | `occlusion-accumulated` | AO and its variance after accumulation, as the wavelet passes receive it |
 | `occlusion-filtered`, `occlusion-refined` | AO after the wavelet passes, and after the thin-surface pass |

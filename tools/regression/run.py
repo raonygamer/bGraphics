@@ -127,10 +127,15 @@ class Game:
         time.sleep(.1)
         self.wait(arrived, 95, "the scenario")
 
-    def record(self, name, scenario, track):
+    def record(self, name, scenario, track, weapon=None):
         """Record a track from the stage's beginning and return its status once the file is complete."""
         self.wait(lambda: "error" not in self.call("bgraphics-recorder.play", name=name, **track), 20, "the recorder")
         self.enter(scenario, track["fire"] > 0)
+        if weapon:
+            result = self.call("player", action="weapon", weapon=weapon, rounds=8)
+            if not result.get("ok"):
+                raise RuntimeError(f"{name}: failed to equip {weapon}: {result}")
+            self.wait(lambda: self.call("mission").get("player", {}).get("weapon") == weapon, 10, weapon)
         frame = self.call("bgraphics-recorder.status").get("frame")
         if frame is None or frame > track["lead"] - max(AIM, track["fire"]):
             raise RuntimeError(f"{name}: at the view in frame {frame}, too late for a lead of {track['lead']}")
@@ -183,14 +188,21 @@ def inside(profile, output, scenes):
             name = scene["name"]
             try:
                 track = {"keys": keys(scene["scenario"], scene["path"]), "steps": scene["steps"], "lead": scene.get("lead", LEAD), "fire": scene.get("fire", 0)}
-                # The path starts right after firing: what the flashes leave behind is what is being tested.
-                motion = game.record("motion", scene["scenario"], track | {"settle": 0 if scene.get("fire") else SETTLE})
-                settled = game.record("settled", scene["scenario"], track | {"settle": SETTLE, "hold": scene["hold"], "average": scene["average"]})
-                for part in ("motion", "settled"):
-                    if black(recordings / f"{part}.rgb", settled["width"] * settled["height"] * 3):
+                # A blast needs an absolute check while the light changes. Holding a tick
+                # for a second recording would give the light time to converge.
+                parts = {"motion": {"settle": 0 if scene.get("fire") else SETTLE}}
+                if "blast" not in scene:
+                    parts["settled"] = {"settle": SETTLE, "hold": scene["hold"], "average": scene["average"]}
+                arrivals = []
+                for part, timing in parts.items():
+                    clip = game.record(part, scene["scenario"], track | timing, scene.get("weapon"))
+                    arrivals.append(clip["arrival"])
+                    if black(recordings / f"{part}.rgb", clip["width"] * clip["height"] * 3):
                         raise RuntimeError(f"{part}: black pictures, the stage needs a longer lead")
                     shutil.move(recordings / f"{part}.rgb", output / f"{name}.{part}.rgb")
-                results[name] = {"width": settled["width"], "height": settled["height"], "frames": settled["expected"], "arrivals": [motion["arrival"], settled["arrival"]]}
+                results[name] = {"width": clip["width"], "height": clip["height"], "frames": clip["expected"], "arrivals": arrivals}
+                if "blast" in scene:
+                    results[name]["blast"] = scene["blast"]
                 print(f"{name}: recorded", flush=True)
             except RuntimeError as error:
                 results[name] = {"error": str(error)}

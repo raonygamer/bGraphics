@@ -102,6 +102,7 @@ namespace graphics::rt
         gpu::Buffer Probes;                 ///< Two independent generations of hashed world-space irradiance.
         bool ProbeFailure = false;          ///< Avoid retrying a failed allocation on every draw.
         bool FilterAir = false;             ///< Preserve raw and reconstructed scattering between submissions.
+        gpu::Image BeamSpan;                ///< View depths bounding local scattering on each ray.
         gpu::Image Direct;                  ///< Direct illumination outside the diffuse filter.
         std::unique_ptr<Signals> Disk;      ///< Samples of the solar disk at every pixel and their filter's storage, when the sun is traced there.
         std::array<gpu::Image, 2> Held;     ///< Light and guide of the late first-person cells, created on first use.
@@ -168,23 +169,24 @@ namespace graphics::rt
         /// @param stride Width of a sampling cell.
         /// @param history Retain the previous signal and guide for reprojection.
         /// @param mixed Integrate indirect light separately from direct shadows.
+        /// @param volume Allocate the finite scattering interval.
         /// @param filterAir Reconstruct scattered light before upsampling.
         /// @param pixel How to trace the sun at every pixel.
-        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool filterAir, bool pixel) :
+        LightField(const gpu::Device& device, VkCommandBuffer commands, VkExtent2D full, unsigned stride, bool history, bool mixed, bool volume, bool filterAir, bool pixel) :
             Full(full),
             Grid{ (full.width + stride - 1) / stride, (full.height + stride - 1) / stride, stride, 0 }
         {
-            std::array<VkImageMemoryBarrier, 7> barriers = {};
+            std::array<VkImageMemoryBarrier, 8> barriers = {};
             unsigned count = 0;
             FilterAir = filterAir;
             if (pixel)
                 Disk = std::make_unique<Signals>(device, commands, full, 1, true, false);
-            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history ? &Guide[1] : nullptr, filterAir ? &Light[2] : nullptr, filterAir ? &Guide[2] : nullptr, mixed ? &Direct : nullptr };
+            const std::array images = { &Light[0], &Guide[0], history ? &Light[1] : nullptr, history ? &Guide[1] : nullptr, filterAir ? &Light[2] : nullptr, filterAir ? &Guide[2] : nullptr, mixed ? &Direct : nullptr, volume ? &BeamSpan : nullptr };
             for (auto* image : images)
             {
                 if (!image)
                     continue;
-                image->Create(device, { Grid[0], Grid[1] }, VK_FORMAT_R16G16B16A16_SFLOAT);
+                image->Create(device, { Grid[0], Grid[1] }, image == &BeamSpan ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT);
                 barriers[count++] = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = image->Handle, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
             }
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
@@ -279,7 +281,7 @@ namespace graphics::rt
             }
             const bool filterAir = &field == &air && parameters.Air[0] > 0;
             if (!field || field->FilterAir != filterAir || bool(field->Light[1].Handle) != history || bool(field->Direct.Handle) != mixed || bool(field->Disk) != pixel || field->Full.width != full.width || field->Full.height != full.height || field->Grid[2] != stride)
-                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, filterAir, pixel);
+                field = std::make_shared<LightField>(device, pass.Commands, full, stride, history, mixed, &field == &air, filterAir, pixel);
             auto& t = *field;
             mode |= options.Quality << 4;
             mode |= unsigned(options.JitterCache) << 6;
@@ -470,8 +472,10 @@ namespace graphics::rt
             const auto* signal = &t.Light[i];
             const bool history = t.Light[1].Handle != VK_NULL_HANDLE;
             const auto previousSample = t.Previous();
-            dispatch(trace, { .Previous = history ? &t.Guide[previousSample] : nullptr, .History = history ? &t.Light[previousSample] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = direct });
             const bool volume = trace == Stage::Scattering;
+            dispatch(trace, { .Previous = history ? &t.Guide[previousSample] : nullptr, .History = history ? &t.Light[previousSample] : nullptr, .Output = signal, .Mask = trace == Stage::Scattering ? VK_NULL_HANDLE : mask, .Second = &t.Guide[i], .Reservoirs = t.Reservoirs.Handle, .Probes = trace == Stage::Scattering ? VK_NULL_HANDLE : table, .Third = volume ? &t.BeamSpan : direct });
+            if (volume)
+                Keep(pass, "air-span", t.BeamSpan);
             Keep(pass, volume ? "air-guide" : "surface-guide", t.Guide[i]);
             Keep(pass, volume ? "air-raw" : "surface-raw", *signal);
             if (direct)
@@ -681,12 +685,13 @@ namespace graphics::rt
         {
             diagnostic.Guides = guide;
             diagnostic.Signal = signal;
+            diagnostic.BeamSpan = &field.BeamSpan;
             diagnostic.Air = true;
         }
         else if (capture)
             capture->Add(*pass, "air-background", pass->Colour, { info.Size.Width, info.Size.Height });
         Mark(pass->Commands, {});
-        pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = guide, .Signal = signal, .Mask = mask }));
+        pass->Draw(programs.Get(apply, *pass), programs.Layout, frame.Bind(*pass, apply, { .Guides = guide, .Signal = signal, .Moments = &field.BeamSpan, .Mask = mask }));
         Mark(pass->Commands, Name(apply));
         // The title still draws into this target before the interface.
         // Keep the actual resolve separate from those later effects.

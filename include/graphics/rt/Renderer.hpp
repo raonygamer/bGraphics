@@ -69,6 +69,7 @@ namespace graphics::rt
             const gpu::Image* Guides = nullptr;          ///< Surface or volume guide at the selected frame index.
             const gpu::Image* Signal = nullptr;          ///< Filtered light before the game's later passes.
             const gpu::Image* Sun = nullptr;             ///< Sun visibility at every pixel, when traced there.
+            const gpu::Image* BeamSpan = nullptr;        ///< Lit segment of each finite scattering ray.
             bool Air = false;                            ///< Whether to use the scattering resolve.
         };
 

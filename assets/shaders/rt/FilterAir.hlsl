@@ -65,6 +65,10 @@ float lampReference(int middle, int lamp, float depth)
 /// wall can pass on different sides of a lamp's housing.
 float3 filterLamps(int middle, int lamp, float depth, out bool changed)
 {
+    // A changed lamp (negative count) or a new ray has only one
+    // visibility sample. Comparing that sample to its neighbours would
+    // turn the sixteen interleaved visibility tests into sixteen edges.
+    const bool accumulated = s_Lamps[lamp].w >= 2;
     const float reference = lampReference(middle, lamp, depth);
     const float scale = rcp(.05 + .06 * depth);
     float4 lamps = 0;
@@ -80,7 +84,7 @@ float3 filterLamps(int middle, int lamp, float depth, out bool changed)
             const float4 tap = s_Lamps[lamp + y * 14 + x];
             const float strength = dot(tap.rgb, s_Luminance);
             const float contrast = (strength - reference) / (.001 + .28 * (strength + reference));
-            const float kernel = rcp(1 + contrast * contrast * contrast * contrast);
+            const float kernel = accumulated && tap.w >= 2 ? rcp(1 + contrast * contrast * contrast * contrast) : 1;
             lamps += w * kernel * float4(tap.rgb, 1);
             changed = changed || tap.w < 0;
         }

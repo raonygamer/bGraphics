@@ -4,6 +4,7 @@ Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Light : register(t5);
 #ifdef VOLUME
 Texture2D<float4> Surface : register(t6);
+Texture2D<float2> BeamSpan : register(t7);
 #else
 // The sun's filtered visibility over its disk at each pixel, when Cells.z is set.
 Texture2D<float> SunShadow : register(t6);
@@ -109,7 +110,13 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         // beam only contributes over the segment shared with the cell ray.
         const float error = (depth - z) / (.05 + .08 * z);
         const float w = kernel.x * kernel.y / (1 + error * error);
-        const float overlap = saturate(z / max(depth, .001));
+        float overlap = 1;
+        [branch]
+        if (depth > z && any(sample.rgb > 0))
+        {
+            const float2 span = BeamSpan.Load(int3(cell, 0));
+            overlap = saturate((z - span.x) / max(span.y - span.x, .001));
+        }
         // Sky radiance is per unit opacity. A lamp can sit behind a
         // ledge even when the two endpoints are close in view depth.
         // Keep that narrower support independent of the sky weights.
@@ -164,7 +171,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         weight += w;
     }
 #ifdef VOLUME
-    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12) + lamps.rgb / max(lamps.w, .0001));
+    // If a gap in the canopy misses every coarse endpoint, even the
+    // closest match has tiny support. Normalize the integral by that
+    // support, including light already gathered in front of the leaves.
+    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12) + lamps.rgb / max(lamps.w, 1e-12));
     if (Options.x == s_Scattering)
         return float4(sqrt(radiance), 0);
     // Surface shading uses a square-root transfer. Apply extinction in

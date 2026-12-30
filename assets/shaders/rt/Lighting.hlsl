@@ -8,6 +8,10 @@ Texture2D<float4> History : register(t6);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Light : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Guide : register(u1);
 
+#ifdef VOLUME
+[[vk::image_format("rg16f")]] RWTexture2D<float2> BeamSpan : register(u5);
+#endif
+
 #ifdef RESAMPLE
 #include "Reservoirs.hlsli"
 #endif
@@ -257,8 +261,10 @@ float3 skyScattering(float3 start, float3 end, uint2 cell, float age, float spre
 // A narrow aperture can enter or leave a whole row of cells during a
 // turn. Integrate over the angular footprint as well as along the ray.
 // Keep a permutation of all sixteen path strata in each 4x4 group.
-float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float spread)
+float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float spread, out float2 span)
 {
+    span = float2(0, depth);
+    float3 moments = 0;
     if (!Counts.x)
         return 0;
     const uint rank = stratum(cell);
@@ -304,11 +310,13 @@ float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float s
         // radiance sum for unobstructed paths through the entire patch.
         const float split = clamp(along, lo, hi);
         float3 origins[2], rays[2], shares[2];
+        float2 lengths[2];
         float2 limits = -1, footprints = 0;
         [unroll]
         for (uint side = 0; side < 2; ++side)
         {
             origins[side] = rays[side] = shares[side] = 0;
+            lengths[side] = 0;
             const float a = side ? split : lo, b = side ? hi : split;
             if (b <= a)
                 continue;
@@ -338,10 +346,12 @@ float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float s
                     radiance = falloff(p, source, axis, radius, flame) * phaseFunction(dot(direction, axis));
                 }
                 weights[k] = jacobian * 3.14159265 * radiance * exp(-Air.y * t);
+                lengths[side] += weights[k] * float2(t, t * t);
             }
             const float energy = dot(weights, 1.);
             if (energy <= 0)
                 continue;
+            lengths[side] /= energy;
             // Stratify visibility by radiant energy, avoiding steps as a
             // shadow cuts across the previous single centre-of-energy ray.
             const float target = energy * ((index + .5) / 16);
@@ -365,7 +375,17 @@ float3 lampScattering(float3 start, float depth, uint2 cell, uint frame, float s
                 continue;
             const float open = limits[side] > 0 ? airVisibility(origins[side], rays[side], footprints[side], 0, limits[side]) : 1;
             result += shares[side] * open;
+            moments += dot(shares[side], float3(.2126, .7152, .0722)) * open * float3(1, lengths[side]);
         }
+    }
+    // A rail in front of a distant wall can still be behind the entire
+    // illuminated part of the ray. Fit a uniform segment with the same
+    // mean distance and variance, using the quadrature already evaluated.
+    if (moments.x > 0)
+    {
+        const float2 mean = moments.yz / moments.x;
+        const float radius = sqrt(3 * max(0, mean.y - mean.x * mean.x));
+        span = clamp(mean.x + float2(-radius, radius), 0, distance) * (depth / distance);
     }
     return result;
 }
@@ -841,7 +861,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint sequence = Grid.w ? Trace.w & 255u : 0;
     const float spread = Grid.z / (Viewport.w * abs(ProjectionXY.y));
     float3 distant = Air.x > 0 ? skyScattering(start, position, id.xy, sequence, spread) : 0;
-    float3 local = Air.x > 0 ? lampScattering(start, depth, id.xy, sequence, spread) : 0;
+    float2 span = float2(0, depth);
+    float3 local = Air.x > 0 ? lampScattering(start, depth, id.xy, sequence, spread, span) : 0;
+    BeamSpan[id.xy] = span;
     // Keep both histories representable in RGBA16F before the separable
     // sky filter gives each sample a 25 by 25 cell footprint. Preserve the
     // paired visibility and phase weights when rejecting a sky estimate.

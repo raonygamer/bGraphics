@@ -33,6 +33,8 @@ Both are measured in 16 tiles of the screen, so that a fault in one corner is no
 
 A build that is meant to change the picture reports `look changed`. Look at the evidence, and use that build as the baseline from then on if the change is right.
 
+`tivliz-blast` fires an RPG under the first bridge. Its flash changes every tick, so it records one moving sequence per run. The scorer subtracts the unlit wall and averages equal phases of the lamp grid. A standard deviation above two red levels out of 255 fails. It also checks the railing against the bright sky for dark streaks shorter than ten pixels. More than 0.2% of the patch affected in any peak frame fails. The wall must brighten by at least 100 levels and the sky must reach 245 for at least three frames. These absolute limits also report faults in the reference runs.
+
 ## Results
 
 Everything goes to `out/regression/latest`. The previous results are kept under their date.

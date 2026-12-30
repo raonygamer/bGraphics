@@ -101,6 +101,42 @@ def allowance(spread, margin):
     return numpy.maximum(margin, FACTOR * near)
 
 
+def blast(frames, test):
+    """Measure the lamp sampling lattice on a flat face and short dark streaks against a lit sky."""
+    period = test["period"]
+    count, height, width, _ = frames.shape
+
+    def red(region):
+        x, y, w, h = (int(value * scale) for value, scale in zip(test[region], (width, height, width, height)))
+        return frames[:, y:y + h, x:x + w, 0].astype(numpy.float32)
+
+    # Subtract the wall before the blast, then average like phases of the
+    # repeating lattice. Taper the window so the lighting gradient cancels.
+    face = red("face")
+    h, w = (side // period * period for side in face.shape[1:])
+    light = face[:, :h, :w] - face[:1, :h, :w]
+    window = numpy.outer(numpy.hanning(h), numpy.hanning(w))
+    folded = (light * window).reshape(count, h // period, period, w // period, period).mean((1, 3)) / window.mean()
+    grid = folded.std((1, 2))
+    peak = float(light.mean((1, 2)).max())
+
+    # At peak intensity the lamp is in front of the bridge and foliage.
+    # Limit this check to the flash so real shadows and debris can return.
+    rail = red("rail")
+    lit = rail.mean((1, 2)) >= 245
+    dips = numpy.minimum(rail[:, :-10], rail[:, 10:]) - rail[:, 5:-5]
+    spots = (dips > 64).mean((1, 2)) * lit
+    failures = []
+    if peak < 100 or lit.sum() < 3:
+        failures.append("missing flash")
+    if grid.max() > 2:
+        failures.append("lamp grid")
+    if spots.max() > .002:
+        failures.append("dark streaks")
+    return {"peak": peak, "grid": float(grid.max()), "grid_frame": int(grid.argmax()), "spots": float(spots.max()),
+            "spots_frame": int(spots.argmax()), "lit_frames": int(lit.sum()), "verdict": failures}
+
+
 def encode(path, frames, rate):
     """Write pictures as a video, or one as a still."""
     height, width = frames[0].shape[:2]
@@ -134,7 +170,7 @@ def main():
     baseline, repeat = folders["baseline"], folders["repeat"]
     recorded = {name: json.loads((path / "recordings.json").read_text()) for name, path in folders.items()}
     versions = {name: json.loads((path / "build.json").read_text())["version"] for name, path in folders.items()}
-    model = load()
+    model = None
     report, failed = [], False
     print(f"{'scene':<18}{'build':<12}{'noise':>8}{'worst tile':>12}{'allowed':>9}{'look':>8}{'worst tile':>12}{'allowed':>9}  verdict")
     for scene in dict.fromkeys(name for results in recorded.values() for name in results):
@@ -145,6 +181,28 @@ def main():
             failed = True
             print(f"{scene:<18}{versions['baseline']:<12}no baseline: {broken['baseline'] or broken['repeat']}")
             continue
+        if "blast" in recorded["baseline"][scene]:
+            for name, folder in folders.items():
+                entry = {"scene": scene, "run": name, "version": versions[name]}
+                report.append(entry)
+                if broken[name]:
+                    failed = True
+                    entry["error"] = broken[name]
+                    print(f"{scene:<18}{versions[name]:<12}{broken[name]}")
+                    continue
+                frames = pictures(folder, scene, "motion")
+                entry.update(blast(frames, recorded["baseline"][scene]["blast"]))
+                if entry["verdict"]:
+                    failed |= name not in ("baseline", "repeat") or len(folders) == 2
+                    output = options.recordings / "evidence" / name
+                    output.mkdir(parents=True, exist_ok=True)
+                    for key in ("grid", "spots"):
+                        encode(output / f"{scene}-{key}.png", [frames[entry[f"{key}_frame"]]], 1)
+                print(f"{scene:<18}{versions[name]:<12}peak {entry['peak']:6.2f}    grid {entry['grid']:6.2f}    "
+                      f"streaks {entry['spots']:7.3%}  {', '.join(entry['verdict']) or 'ok'}", flush=True)
+            continue
+        if model is None:
+            model = load()
         reference, again = noise(model, baseline, scene), noise(model, repeat, scene)
         allowed = allowance(again - reference, NOISE)
         same = look(repeat, baseline, scene)
