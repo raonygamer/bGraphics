@@ -29,7 +29,7 @@ void reprojectAir(float3 ray, float depth, float opacity, float age, bool change
     if (travel >= .8)
         return;
     const float2 ndc = endpoint.xy / endpoint.z * OldLens.xy + VolumeProjection.zw;
-    const float2 grid = ((ndc * float2(.5, -.5) + .5) * Viewport.zw - float(Grid.z / 2) - .5) / Grid.z;
+    const float2 grid = latticePosition((ndc * float2(.5, -.5) + .5) * Viewport.zw);
     const int2 corner = int2(floor(grid));
     if (any(corner < 1) || any(corner + 2 >= int2(Grid.xy)))
         return;

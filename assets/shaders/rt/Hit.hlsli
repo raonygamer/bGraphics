@@ -9,6 +9,17 @@ ByteAddressBuffer Live[2] : register(t10); // Surviving panes and posed actors.
 
 static const float s_Horizon = 180;
 
+// Projection, interpolation and storage can move a distant receiver by
+// several depth steps. Project three 24-bit steps onto its normal using
+// dz/d(stored) = z² / |DepthTerms.y|. The dot product supplies one z,
+// so a grazing surface needs less offset and keeps its contact shadows.
+float shadowBias(float3 position, float3 normal, float depth)
+{
+    const float facing = abs(dot(position - cameraPosition(), normal));
+    const float error = (3.0 / 16777216) * depth * facing / abs(DepthTerms.y);
+    return max(error, min(.08, .009 + depth * .0008));
+}
+
 // For a thin solid caster a point sample can cover an entire lighting
 // cell and then disappear on the next camera step. Test the projected
 // triangle against the receiver footprint before committing that sample.
@@ -68,8 +79,10 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
     {
         if (s_Query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE)
             continue;
-        const float radius = pixelRadius > 0 ? max(pixelRadius, Sun.w * s_Query.CandidateTriangleRayT()) : 0;
-        const float fraction = coverage(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics(), radius);
+        // The centre ray estimates the whole disk. The per-pixel pass
+        // already samples the disk, so only filter its pixel footprint.
+        const float radius = nearest && pixelRadius > 0 ? max(pixelRadius, Sun.w * s_Query.CandidateTriangleRayT()) : pixelRadius;
+        const float fraction = coverage(streamOf(s_Query.CandidateInstanceID(), s_Query.CandidateGeometryIndex()), s_Query.CandidatePrimitiveIndex(), s_Query.CandidateTriangleBarycentrics(), radius, !nearest);
         if (fraction >= 1)
             s_Query.CommitNonOpaqueTriangleHit();
         else
@@ -79,7 +92,7 @@ float intersectLight(float3 origin, float3 direction, float distance, float pixe
         return clear - 1;
     const float gap = s_Query.CommittedRayT();
     hit = uint2(streamOf(s_Query.CommittedInstanceID(), s_Query.CommittedGeometryIndex()), s_Query.CommittedPrimitiveIndex());
-    if (pixelRadius > 0 && gap >= .025 && hit.x < 2)
+    if (nearest && pixelRadius > 0 && gap >= .025 && hit.x < 2)
         return solidShadow(origin, direction, normal, pixelRadius, hit.x, hit.y, s_Query.CommittedTriangleBarycentrics(), gap, clear);
     return gap;
 }

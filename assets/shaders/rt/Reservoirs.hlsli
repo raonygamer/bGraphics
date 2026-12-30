@@ -63,7 +63,7 @@ float3 resampled(uint2 cell, float3 position, float3 origin, float3 normal)
         const float3 old = mul(float4(pastPoint(position), 1), OldView).xyz;
         const float2 ndc = old.xy / max(old.z, .01) * OldLens.xy + OldLens.zw;
         const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
-        const int2 prior = int2(round((screen - float(Grid.z / 2) - .5) / Grid.z));
+        const int2 prior = int2(round(latticePosition(screen)));
         const int2 side = seed & 1 ? int2(1, 0) : int2(0, 1);
         for (uint i = 0; i < 2; ++i)
         {

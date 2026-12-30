@@ -206,8 +206,9 @@ def inside(profile, output, scenes):
                         raise RuntimeError(f"{part}: black pictures, the stage needs a longer lead")
                     shutil.move(recordings / f"{part}.rgb", output / f"{name}.{part}.rgb")
                 results[name] = {"width": clip["width"], "height": clip["height"], "frames": clip["expected"], "arrivals": arrivals}
-                if "blast" in scene:
-                    results[name]["blast"] = scene["blast"]
+                for check in ("blast", "stability"):
+                    if check in scene:
+                        results[name][check] = scene[check]
                 print(f"{name}: recorded", flush=True)
             except RuntimeError as error:
                 results[name] = {"error": str(error)}

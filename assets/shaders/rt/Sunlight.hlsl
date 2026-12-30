@@ -51,7 +51,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // At a subpixel rail the neighbouring depth can belong to the room.
     if (trust < 1 && recoverNormal(position, depth, normal, patterned(pixel)))
         trust = 1;
-    const float3 origin = position + normal * min(.08, .009 + depth * .0008);
+    const float3 origin = position + normal * shadowBias(position, normal, depth);
     // Each pixel turns its own copy of one low-discrepancy sequence, so
     // its history covers the disk and neighbours carry independent errors.
     // A surface turned away from the sun shadows itself: its ray could only
@@ -61,7 +61,10 @@ void main(uint3 id : SV_DispatchThreadID)
     uint2 hit = 0xffffffffu;
     float range = 1;
     if (!turned)
-        range = intersectLight(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon, 0, 0, false, hit);
+    {
+        const float pixelRadius = depth / (Viewport.w * abs(ProjectionXY.y));
+        range = intersectLight(origin, diskDirection(randomPair(id.xy, Trace.w & 4095u)), s_Horizon, pixelRadius, 0, false, hit);
+    }
     // The union of the actors' bounds can span the entire street. Only
     // their stream (2) and held receivers need the fast response. The
     // temporal pass carries it through the departure of the shadow.

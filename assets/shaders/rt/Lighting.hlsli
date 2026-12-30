@@ -49,10 +49,48 @@ float3 pastDirection(float3 direction)
     return s_Held ? heldDirection(direction, OldView) : direction;
 }
 
-// Integrate at the centre of a cell. Clamp the last partial cell inside the world viewport.
+float2 sampleShift(int2 cell)
+{
+#ifndef VOLUME
+    if (Grid.z == 2)
+        return float2(halfResolutionTap(cell)) * .5 - .25;
+#endif
+    return 0;
+}
+
+// The shift above is measured in cells from this centre in render pixels.
+float latticeOrigin()
+{
+#ifndef VOLUME
+    if (Grid.z == 2)
+        return 1;
+#endif
+    return float(Grid.z / 2) + .5;
+}
+
+float2 latticePosition(float2 pixel)
+{
+    return (pixel - latticeOrigin()) / Grid.z;
+}
+
+// Pick the texel in integer coordinates and add its centre once. The
+// last partial cell must still land inside the world viewport.
 float2 samplePixel(uint2 cell)
 {
-    return min(float2(cell * Grid.z + Grid.z / 2) + .5, Viewport.zw - .5);
+    uint2 offset = Grid.z / 2;
+#ifndef VOLUME
+    if (Grid.z == 2)
+        offset = halfResolutionTap(cell);
+#endif
+    return min(float2(cell * Grid.z + offset) + .5, Viewport.zw - .5);
+}
+
+// Quadratic B-spline at the actual displacement from the receiver, in cells.
+float2 lightKernel(float2 delta)
+{
+    const float2 d = abs(delta);
+    const float2 edge = max(0, 1.5 - d);
+    return select(d < .5, .75 - d * d, .5 * edge * edge);
 }
 
 // Receiver of a previous lattice cell in world space.

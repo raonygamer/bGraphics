@@ -412,7 +412,7 @@ float3 irradiance(uint2 cell, float3 position, float3 normal, float depth, bool 
     direct = 0;
     float3 gain = 0;
     blockerRange = 0;
-    const float3 origin = position + normal * min(.08, .009 + depth * .0008);
+    const float3 origin = position + normal * shadowBias(position, normal, depth);
     if (traceDirect)
     {
         // The cache lives on an unjittered lattice. Intersect the centre ray
@@ -594,7 +594,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
 #endif
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
     // Match the pixel centres used by samplePixel, including even strides.
-    const float2 lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
+    const float2 lattice = latticePosition(screen);
     if (any(screen < 0) || any(screen >= Viewport.zw))
 #ifdef VOLUME
         return 0;
@@ -663,7 +663,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
             const float3 offset = view * (prior.w - old.z) + float3((samplePixel(q) - screen) * slope * prior.w, 0);
             if (abs(dot(oldNormal, offset)) > .012 + old.z * .003)
                 continue;
-            const float2 kernel = 1 - abs(lattice - q);
+            const float2 kernel = saturate(1 - abs(lattice - q - sampleShift(q)));
             const float w = kernel.x * kernel.y;
             const float4 sample = diffuseHistory(History.Load(int3(q, 0)));
             total += w * float4(sample.rgb, abs(sample.w));

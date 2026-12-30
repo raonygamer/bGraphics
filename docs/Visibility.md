@@ -93,6 +93,12 @@ The diffuse filter measures the distance to the plane at each lighting sample. C
 
 ### Railings at Vratska Dockyard
 
+On High and Ultra, each 2 × 2 cell traces one surface sample. Taking the same corner in every cell can miss a whole post one pixel wide. The sample now alternates columns between cell rows and rows between cell columns. Every row and column in a 4 × 4 tile contains one sample, at the same location every frame. Reprojection, soft shadow filtering, the reflection and foreground resolves and shared AO rays all use that location. The air grid keeps its own spacing.
+
+The wall behind the cranes also flickered when the ray origin fell behind its own triangle. At 387 metres with a near plane of 8 cm, one step in 24-bit depth spans about 11 cm in view space, already more than the old 8 cm ceiling. The sun and surface lighting passes take the larger of the usual offset and three depth steps projected onto the surface normal. The old offset still wins close to the camera and at grazing angles.
+
+A per-pixel sun ray already samples the solar disk. On a leaf or blade it filters the bilinear mask value over the projected pixel radius, keeping partial coverage at the cutout. Only the centre ray used for a whole lighting cell also integrates the spread of the disk and takes additional mask samples.
+
 Between two rails, both two-pixel depth probes can land on the metal while the centre still sees pavement. The normal estimator first checks whether the immediate neighbours bracket the centre on a plane. With only one neighbour it bounds the slope by the projected width of a pixel. The lighting reconstruction normalizes a partially covered footprint so the pavement keeps its light along the rail.
 
 On a single-sampled target, the AO and surface lighting composites estimate coverage across a depth step from its continuation in the adjacent rows or columns. They mix only the two lighting contributions. The source colour, sky, foreground mask and air pass stay separate. Multisampled targets already have individual depth samples. On a one-pixel strip, or across different receiver classes, keep each surface's own light.

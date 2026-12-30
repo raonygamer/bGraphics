@@ -38,7 +38,7 @@ float sampleOpacity(ByteAddressBuffer data, Texture2D<float> atlas, uint address
     return lerp(lower, upper, frac(texel.y));
 }
 
-float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, float2 bary, float footprint, bool wind, bool ambient)
+float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, float2 bary, float footprint, bool wind, bool singleTap)
 {
     const uint base = 8 + primitive * 36;
     const float4 ab = asfloat(data.Load4(base));
@@ -63,9 +63,9 @@ float coverage(ByteAddressBuffer data, Texture2D<float> atlas, uint primitive, f
     const float band = clamp(radius * .32, 1. / 510., .5);
     const float lo = max(0., cutoff - band), hi = min(1., cutoff + band);
     float sum = smoothstep(lo, hi, centre);
-    // AO has several hemisphere samples already. Use the bilinear opacity
-    // at each intersection without taking the sun's additional mask taps.
-    if (ambient || radius < .25)
+    // Rays that already sample the light or hemisphere need only one
+    // bilinear opacity tap per intersection.
+    if (singleTap || radius < .25)
         return sum;
     static const float2 disc[4] = { float2(.36,.15), float2(-.26,.58), float2(.73,-.35), float2(.41,.81) };
     const float2 stepUV = min(radius, 6.) / size;
@@ -90,15 +90,15 @@ void resolveMask(inout uint slot, inout uint primitive)
     }
 }
 
-float coverage(uint slot, uint primitive, float2 bary, float footprint, bool ambient = false)
+float coverage(uint slot, uint primitive, float2 bary, float footprint, bool singleTap = false)
 {
     resolveMask(slot, primitive);
     // Constant descriptor indices also work without non-uniform indexing support.
     if (slot == 3)
-        return coverage(Masks[0], Atlases[0], primitive, bary, footprint, false, ambient);
+        return coverage(Masks[0], Atlases[0], primitive, bary, footprint, false, singleTap);
     if (slot == 4)
-        return coverage(Masks[1], Atlases[1], primitive, bary, footprint, false, ambient);
-    return coverage(Masks[2], Atlases[2], primitive, bary, footprint, true, ambient);
+        return coverage(Masks[1], Atlases[1], primitive, bary, footprint, false, singleTap);
+    return coverage(Masks[2], Atlases[2], primitive, bary, footprint, true, singleTap);
 }
 
 bool covered(uint slot, uint primitive, float2 bary)

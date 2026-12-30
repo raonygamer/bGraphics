@@ -48,13 +48,17 @@ float penumbra(int2 cell, float4 guide)
     const float facing = dot(ray, normal);
     const float2 scale = 2 * float(Grid.z) / (Viewport.zw * ProjectionXY.xy);
     const float2 slope = scale * float2(dot(ViewToWorld[0].xyz, normal), -dot(ViewToWorld[1].xyz, normal));
+    // Neighbours an odd number of columns away use the other row
+    // within their cell, and vice versa. Even offsets keep the phase.
+    const float2 alternate = -2 * sampleShift(cell);
     const float tolerance = rcp(.01 + depth * .004);
     float total = 0, count = 0;
     for (int y = -2; y <= 2; ++y)
         for (int x = -2; x <= 2; ++x)
         {
             const float2 tap = s_Blockers[centre + y * 14 + x];
-            const float error = (tap.x - depth) * facing + tap.x * dot(slope, float2(x, y));
+            const float2 delta = float2(x, y) + alternate * (int2(y, x) & 1);
+            const float error = (tap.x - depth) * facing + tap.x * dot(slope, delta);
             const float w = tap.x > 0 ? saturate(1 - abs(error) * tolerance) : 0;
             total += w * max(0, tap.y);
             count += tap.y > 0 ? w : 0;
@@ -82,8 +86,9 @@ float penumbra(int2 cell, float4 guide)
         for (int i = -3; i <= 3; ++i)
         {
             const float2 tap = s_Blockers[centre + j * 14 + i];
-            const float error = (tap.x - depth) * facing + tap.x * dot(slope, float2(i, j));
-            const float r2 = dot(float3(i * i, 2 * i * j, j * j), ellipse);
+            const float2 delta = float2(i, j) + alternate * (int2(j, i) & 1);
+            const float error = (tap.x - depth) * facing + tap.x * dot(slope, delta);
+            const float r2 = dot(float3(delta.x * delta.x, 2 * delta.x * delta.y, delta.y * delta.y), ellipse);
             const float disk = saturate(2 - 2 * r2);
             const float w = tap.x > 0 ? disk * saturate(1 - abs(error) * tolerance) : 0;
             shadow += obscured(tap.y) * w;

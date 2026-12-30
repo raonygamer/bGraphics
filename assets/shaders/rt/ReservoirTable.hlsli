@@ -42,7 +42,7 @@ bool previousLattice(float3 position, out float2 lattice)
         return false;
     const float2 ndc = old.xy / old.z * OldLens.xy + OldLens.zw;
     const float2 screen = (ndc * float2(.5, -.5) + .5) * Viewport.zw;
-    lattice = (screen - float(Grid.z / 2) - .5) / Grid.z;
+    lattice = latticePosition(screen);
     return true;
 }
 

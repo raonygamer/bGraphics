@@ -11,7 +11,7 @@ float diffuseVisibility(uint2 pixel)
 {
     if (!s_Share)
         return -1;
-    if (any((pixel & 1u) != 1u) || (Stencil.Load(int3(pixel, 0)) & 0x50u) == 0x10u)
+    if (any((pixel & 1u) != halfResolutionTap(pixel >> 1)) || (Stencil.Load(int3(pixel, 0)) & 0x50u) == 0x10u)
         return -1;
     const float age = Bounce.Load(int3(pixel >> 1, 0)).w;
     return abs(age) >= s_BounceScale ? float(age > 0) : -1;

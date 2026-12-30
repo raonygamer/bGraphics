@@ -94,7 +94,8 @@
     "name": "vratska-docks",
     "scenario": { "level": 6, "unit": 1, "position": [109.59158, 7.7496, 217.3439], "heading": -2.6924951, "pitch": 0.013, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.049, 0]],
-    "lead": 870, "steps": 60, "hold": 48, "average": 16
+    "lead": 870, "steps": 60, "hold": 48, "average": 16,
+    "stability": { "post": [0.3464, 0.4852, 0.0391, 0.0167], "wall": [0.6834, 0.4676, 0.0099, 0.0102] }
   },
   {
     "name": "vratska-fire",

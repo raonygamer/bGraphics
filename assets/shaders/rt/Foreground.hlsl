@@ -94,7 +94,7 @@ bool cellLight(float2 pixel, float3 centre, float3 normal, out float4 light)
     light = 0;
     float4 loose = 0;
     float looseWeight = 0;
-    const float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+    const float2 uv = latticePosition(pixel);
     const int2 base = int2(floor(uv + .5));
     const float2 f = uv - base;
     const float3 offset = worldDirection(centre);
@@ -111,8 +111,7 @@ bool cellLight(float2 pixel, float3 centre, float3 normal, out float4 light)
         const float3 delta = worldDirection(viewRay(samplePixel(cell)) * guide.w) - offset;
         const float plane = dot(facing, delta) / (.005 + .002 * centre.z);
         const float range = max(0, abs(guide.w - centre.z) / (.02 + .05 * centre.z) - 1);
-        const float2 outer = .5 + f * tap;
-        const float2 kernel = select(tap == 0, .75 - f * f, .5 * outer * outer);
+        const float2 kernel = lightKernel(f - tap - sampleShift(cell));
         const float support = rcp(1 + plane * plane + range * range);
         const float w = kernel.x * kernel.y * support * support;
         const float4 sample = CellLight.Load(int3(cell, 0));

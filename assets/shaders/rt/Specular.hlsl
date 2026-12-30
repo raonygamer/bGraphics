@@ -77,7 +77,7 @@ bool cellLight(float3 hit, float3 normal, out float3 light)
     const float2 pixel = (ndc - float2(-1, 1)) / float2(2, -2) * Viewport.zw + Viewport.xy;
     if (any(pixel < Viewport.xy) || any(pixel >= Viewport.xy + Viewport.zw))
         return false;
-    float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+    float2 uv = latticePosition(pixel);
     if (Trace.x)
         uv -= Jitter / Grid.z;
     const int2 base = int2(floor(uv + .5));
@@ -96,8 +96,7 @@ bool cellLight(float3 hit, float3 normal, out float3 light)
         const float3 delta = worldDirection(viewRay(samplePixel(cell)) * guide.w) - offset;
         const float plane = dot(facing, delta) / (.005 + .002 * view.z);
         const float range = max(0, abs(guide.w - view.z) / (.02 + .05 * view.z) - 1);
-        const float2 outer = .5 + f * tap;
-        const float2 kernel = select(tap == 0, .75 - f * f, .5 * outer * outer);
+        const float2 kernel = lightKernel(f - tap - sampleShift(cell));
         const float support = rcp(1 + plane * plane + range * range);
         const float w = kernel.x * kernel.y * support * support;
         sum += w * CellLight.Load(int3(cell, 0)).rgb;

@@ -84,6 +84,15 @@ bool samePlane(float3 ray, float3 normal, float depth, float prior)
            abs(dot(normal, delta)) <= .001 + .00065 * depth;
 }
 
+// At half resolution a fixed corner misses every other row and column.
+// Take one sample from each row and column of a four-pixel square. The
+// pattern stays fixed so a stationary receiver keeps its lighting history.
+// Cached AO can reuse a bounce only at this same receiver.
+uint2 halfResolutionTap(uint2 cell)
+{
+    return (cell.yx ^ uint2(1, 0)) & 1u;
+}
+
 // History ages are at most 64. A fresh diffuse ray has age >= 1, so a
 // power-of-two scale reserves a disjoint range without losing half precision.
 // A negative ordinary age queues a refresh. A negative scaled age means blocked.

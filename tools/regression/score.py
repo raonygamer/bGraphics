@@ -101,18 +101,43 @@ def allowance(spread, margin):
     return numpy.maximum(margin, FACTOR * near)
 
 
+def region(frames, rectangle, channel):
+    """Read one colour channel inside a rectangle given as fractions of the frame."""
+    height, width = frames.shape[1:3]
+    x, y, w, h = (int(value * scale) for value, scale in zip(rectangle, (width, height, width, height)))
+    return frames[:, y:y + h, x:x + w, channel].astype(numpy.float32)
+
+
+def stability(motion, settled, test):
+    """Follow the bright post during a pan and check the far wall after each camera step settles."""
+    # The post moves about one output pixel per frame. Integrate its width
+    # before comparing successive steps so subpixel motion alone is harmless.
+    columns = region(motion, test["post"], 1).mean(axis=1)
+    peak = ((columns[:, :-2] + columns[:, 1:-1] + columns[:, 2:]) / 3).max(axis=1)
+    contrast = float(numpy.median(peak - numpy.median(columns, axis=1)))
+    flicker = float(numpy.sqrt(numpy.mean(numpy.diff(peak, n=2) ** 2)))
+    # During motion shadow history can hide a bad depth reconstruction.
+    # After settling, a self-shadow darkens the whole patch in one step.
+    wall = region(settled, test["wall"], 1).mean(axis=(1, 2))
+    jump = float(numpy.max(numpy.abs(numpy.diff(wall))))
+    failures = []
+    if contrast < 6:
+        failures.append("missing post")
+    if flicker > 8:
+        failures.append("flashing post")
+    if jump > 2:
+        failures.append("unstable wall")
+    return {"post_contrast": contrast, "post_flicker": flicker, "wall_jump": jump}, failures
+
+
 def blast(frames, test):
     """Measure a lamp lattice on a wall, dark streaks in the flash and trails left by flying debris."""
     period = test["period"]
-    count, height, width, _ = frames.shape
-
-    def red(region):
-        x, y, w, h = (int(value * scale) for value, scale in zip(test[region], (width, height, width, height)))
-        return frames[:, y:y + h, x:x + w, 0].astype(numpy.float32)
+    count = len(frames)
 
     # Subtract the wall before the blast, then average like phases of the
     # repeating lattice. Taper the window so the lighting gradient cancels.
-    face = red("face")
+    face = region(frames, test["face"], 0)
     h, w = (side // period * period for side in face.shape[1:])
     light = face[:, :h, :w] - face[:1, :h, :w]
     window = numpy.outer(numpy.hanning(h), numpy.hanning(w))
@@ -122,7 +147,7 @@ def blast(frames, test):
 
     # At peak intensity the lamp is in front of the bridge and foliage.
     # Limit this check to the flash so real shadows and debris can return.
-    rail = red("rail")
+    rail = region(frames, test["rail"], 0)
     brightness = rail.mean((1, 2))
     lit = brightness >= 245
     dips = numpy.minimum(rail[:, :-10], rail[:, 10:]) - rail[:, 5:-5]
@@ -131,7 +156,7 @@ def blast(frames, test):
     # The sky between the bridge posts clears behind dark, rapidly moving
     # debris. Count a lingering midtone only on a vacated pixel with a
     # brighter background on both sides. Reject runs with no debris.
-    sky = red("debris")
+    sky = region(frames, test["debris"], 0)
     middle = sky[:, 5:-5, 5:-5]
     across = numpy.minimum(sky[:, 5:-5, :-10], sky[:, 5:-5, 10:])
     along = numpy.minimum(sky[:, :-10, 5:-5], sky[:, 10:, 5:-5])
@@ -243,6 +268,7 @@ def main():
                 report.append({"scene": scene, "run": name, "version": versions[name], "error": broken[name]})
                 continue
             rows.append((name, noise(model, folder, scene), look(folder, baseline, scene)))
+        check = next((data[scene]["stability"] for data in recorded.values() if "stability" in data.get(scene, {})), None)
         for name, errors, differences in rows:
             # The tile that goes furthest beyond what it may lose decides.
             worse, differences = errors - reference, numpy.zeros_like(same) if differences is None else differences
@@ -252,6 +278,11 @@ def main():
             verdict = [text for text, wrong in (("noisier", noisier > allowed[place[1]]), ("look changed", changed > unlike[where[1]])) if judged and wrong]
             entry = {"scene": scene, "run": name, "version": versions[name], "noise": float(errors.mean()), "noise_worse": noisier, "noise_allowed": float(allowed[place[1]]), "noise_tile": int(place[1]),
                      "look": float(differences.mean()), "look_worst": changed, "look_allowed": float(unlike[where[1]]), "look_tile": int(where[1]), "verdict": verdict}
+            if check:
+                measures, failures = stability(pictures(folders[name], scene, "motion"), pictures(folders[name], scene, "settled"), check)
+                entry.update(measures)
+                if judged or len(folders) == 2:
+                    verdict.extend(failures)
             if verdict:
                 failed = True
                 output = options.recordings / "evidence" / name

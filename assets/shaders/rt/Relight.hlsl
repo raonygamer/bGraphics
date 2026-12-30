@@ -67,9 +67,10 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // Reuse the sun ray's normal unless it hit another surface or the
     // tangents couldn't establish a reliable direction.
     const float4 surface = Cells.z ? Receivers.Load(int3(pixel, 0)) : 0;
-    const bool oriented = !grass && abs(surface.w - z) <= .005 + .001 * z && dot(surface.xyz, surface.xyz) > .9;
+    const bool matched = Cells.z && abs(surface.w - z) <= .005 + .001 * z;
+    const bool oriented = !grass && matched && dot(surface.xyz, surface.xyz) > .9;
 #endif
-    float2 uv = (pixel - float(Grid.z / 2) - .5) / Grid.z;
+    float2 uv = latticePosition(pixel);
 #ifdef VOLUME
     uv -= VolumeProjection.xy / Grid.z;
 #else
@@ -104,9 +105,8 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const int2 cell = clamp(base + offset, 0, int2(Grid.xy) - 1);
         const float4 guide = Guide.Load(int3(cell, 0));
         const float depth = guide.w;
-        // A quadratic footprint keeps neighbouring cells in play even at a grid centre.
-        const float2 outer = .5 + f * offset;
-        const float2 kernel = select(offset == 0, .75 - f * f, .5 * outer * outer);
+        const float2 displacement = f - offset - sampleShift(cell);
+        const float2 kernel = lightKernel(displacement);
         const float4 sample = Light.Load(int3(cell, 0));
 #ifdef VOLUME
         // Integrate the sky and sun to the pixel's own endpoint. A finite
@@ -159,7 +159,7 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float d = (depth - z) / (.01 + .007 * z);
         // The solar disk already covers a finite area on the receiver.
         // Interpolate coverage without widening it by another whole cell.
-        const float2 tent = saturate(1 - abs(f - offset));
+        const float2 tent = saturate(1 - abs(displacement));
         const float area = tent.x * tent.y;
         const float sunlight = depth > 0 ? area * support * support : 0;
         const float shadow = depth > 0 ? max(sunlight, area / (1 + d * d)) : 0;
@@ -196,9 +196,11 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     const float3 transmitted = Surface.Load(int3(pixel, 0)).rgb * attenuation;
     return float4(sqrt(transmitted * transmitted + radiance) - transmitted, attenuation);
 #else
-    // Thin blades and gaps between them may only reach an outer tap.
-    // Use the visible footprint for both diffuse light and its sky fallback.
-    const float minimum = grass ? .055 : max(.055, .375 * (1 - foreground));
+    // A blade or a strip too narrow to measure both tangents may only
+    // reach an outer tap. Use its visible footprint for diffuse light and
+    // the sky fallback. A different MSAA surface cannot establish this.
+    const bool thin = grass || (matched && !oriented);
+    const float minimum = thin ? .055 : max(.055, .375 * (1 - foreground));
     const float3 lighting = sum.rgb / max(weight, minimum);
     // A pixel's own sun ray needs no support from the lattice.
     const float visibility = Cells.z ? 1 - traced * (Options.x == s_Shadows ? 1 : .68 * Tint.w) :
