@@ -195,7 +195,8 @@ namespace graphics::raster
 
     bool Surfaces::HasModelMap(const Key& key, const DrawCall& draw) noexcept
     {
-        return draw.Pipeline.Bindings[0].Stride == 36 && key.Textures[2] == TextureKind::None && draw.Textures[2].Texture;
+        const auto stride = draw.Pipeline.Bindings[0].Stride;
+        return (stride == 24 || stride == 36) && key.Textures[2] == TextureKind::None && draw.Textures[2].Texture;
     }
 
     Surfaces::Receiver Surfaces::ApplyReceiver(const Key& key, DrawCall& draw, bool sphere, bool glossy, bool cutout, std::uint64_t base) noexcept
@@ -241,11 +242,14 @@ namespace graphics::raster
         if (!atlas && (!(sphere || plain) || (stride != 24 && stride != 36)))
             return {};
         const bool relight = atlas ? settings.Unbaked : settings.Relight;
+        // The rigid version of a model may have no original environment
+        // stage. Its prepared colour map still carries specular coverage.
+        const bool prepared = !atlas && HasModelMap(key, draw);
         const bool mapped = sphere || glossy;
         const auto replacement = atlas ? scenery : model;
         // BLACK writes RGB only on these opaque draws. Reuse the spare
         // alpha channel in the existing scene snapshot for specular coverage.
-        const bool mask = mapped && settings.TraceReflections && blend.WriteMask == 7 && (draw.Pipeline.ColorFormat == Format::BGRA8 || draw.Pipeline.ColorFormat == Format::RGBA16);
+        const bool mask = (mapped || prepared) && settings.TraceReflections && blend.WriteMask == 7 && (draw.Pipeline.ColorFormat == Format::BGRA8 || draw.Pipeline.ColorFormat == Format::RGBA16);
         if (glossy && settings.TraceReflections && !mask)
             return {};
         if (blend.Enable)
@@ -271,10 +275,9 @@ namespace graphics::raster
         }
         std::memcpy(&uniforms.Fog, bytes + offsetof(Constants, FogColor), sizeof(Vector));
         // An unlit set replaces the colour while relit and may add material channels.
-        // A prepare observer can pair a replacement skinned mesh with its own
+        // A prepare observer can pair a replacement mesh with its own
         // tangent map in an unused stage. The original texture hash refers
         // to a different UV layout, so never pair it with the replacement.
-        const bool prepared = !atlas && HasModelMap(key, draw);
         const auto* set = relight && !atlas && !prepared && base ? library.Find(base) : nullptr;
         bool channels = false;
         if (prepared && AttachMaterial(draw.Pipeline.Samples))

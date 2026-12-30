@@ -274,6 +274,8 @@ namespace graphics::scene
                 // the whole polygon at full coverage when its mask is missing.
                 if (glossy)
                     reference = (reference & ~Transparent) | Glossy;
+                else if (!sphere && materials)
+                    reference |= Reflective;
                 reference |= ReflectionMask;
             }
         }

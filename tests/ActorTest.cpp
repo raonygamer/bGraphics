@@ -1,3 +1,4 @@
+#include <graphics/raster/Surfaces.hpp>
 #include <graphics/rt/Options.hpp>
 #include <graphics/scene/Actors.hpp>
 #include <runner/tests/Suite.hpp>
@@ -11,6 +12,28 @@
 static int Run()
 {
     using namespace graphics::scene;
+    {
+        using graphics::raster::Surfaces;
+        using namespace foundry::host::shader::nv2a;
+        FragmentShaderKey key = {};
+        foundry::host::render::DrawCall draw = {};
+        draw.Pipeline.Bindings[0].Stride = 24;
+        if (Surfaces::HasModelMap(key, draw))
+            return 82;
+        draw.Textures[2].Texture = { 1 };
+        if (!Surfaces::HasModelMap(key, draw))
+            return 83;
+        key.Textures[2] = TextureKind::Normalized2D;
+        if (Surfaces::HasModelMap(key, draw))
+            return 84;
+        key.Textures[2] = TextureKind::None;
+        draw.Pipeline.Bindings[0].Stride = 28;
+        if (Surfaces::HasModelMap(key, draw))
+            return 85;
+        draw.Pipeline.Bindings[0].Stride = 36;
+        if (!Surfaces::HasModelMap(key, draw))
+            return 86;
+    }
     {
         DiffuseMip mip = {};
         const std::array colours = { 0xff0000u, 0x00ff00u, 0xffu, 0xffu };

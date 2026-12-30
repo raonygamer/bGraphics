@@ -72,7 +72,7 @@ namespace graphics::raster
         };
 
         /// @param key Original combiner and texture stages.
-        /// @param draw Skinned draw after scene preparation.
+        /// @param draw Rigid or skinned draw after scene preparation.
         /// @return Whether a replacement mesh supplied a tangent map in the unused third stage.
         static bool HasModelMap(const foundry::host::shader::nv2a::FragmentShaderKey& key, const foundry::host::render::DrawCall& draw) noexcept;
 
