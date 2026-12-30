@@ -6,6 +6,7 @@
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Muzzle.hpp>
 #include <foundry/black/ResourceKey.hpp>
+#include <foundry/fixes/UnitResidency.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 #include <foundry/host/d3d/D3DLayout.hpp>
@@ -149,9 +150,10 @@ namespace graphics::scene
         /// Collect world emitters before the title clips or rotates their individual sprites.
         /// @param system Current title effect pools.
         /// @param lights Destination for the frame, with no borrowed effect data.
-        /// @param time Simulation clock shared by all emitters.
-        void CaptureEffects(const black::ParticleSystem& system, raster::LightSet& lights, float time)
+        /// @param world Simulation clock and earlier placements for the current mission.
+        void CaptureEffects(const black::ParticleSystem& system, raster::LightSet& lights, const black::World& world)
         {
+            const auto time = world.Timer.Time;
             if (system.Playing && system.PlayingCount <= system.Capacity && system.Capacity <= system.Transient.size())
                 for (unsigned i = 0; i < system.PlayingCount; ++i)
                 {
@@ -169,10 +171,15 @@ namespace graphics::scene
                     if (slot < system.Attached.size())
                         CaptureEffect(system.Attached[slot], lights, time);
                 }
-            for (const auto& unit : system.Units)
-                if (unit.Instances)
-                    for (unsigned i = 0; i < unit.Count; ++i)
-                        CaptureEffect(unit.Instances[i].Effect, lights, time);
+            const auto capturePlaced = [&](std::span<const black::UnitEffects> units)
+            {
+                for (const auto& unit : units)
+                    if (unit.Instances)
+                        for (unsigned i = 0; i < unit.Count; ++i)
+                            CaptureEffect(unit.Instances[i].Effect, lights, time);
+            };
+            capturePlaced(system.Units);
+            capturePlaced(foundry::fixes::UnitResidency::GetRetainedEffects(world));
         }
     }
 
@@ -263,7 +270,7 @@ namespace graphics::scene
                         collecting = true;
                         if (particles && *particles)
                         {
-                            CaptureEffects(**particles, enabled, world->Timer.Time);
+                            CaptureEffects(**particles, enabled, *world);
                             CaptureMuzzle(world->Local, (*particles)->Flash, enabled);
                         }
                         enabled.EndEffects();
