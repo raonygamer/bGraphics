@@ -95,6 +95,8 @@ The diffuse filter measures the distance to the plane at each lighting sample. C
 
 On High and Ultra, each 2 × 2 cell traces one surface sample. Taking the same corner in every cell can miss a whole post one pixel wide. The sample now alternates columns between cell rows and rows between cell columns. Every row and column in a 4 × 4 tile contains one sample, at the same location every frame. Reprojection, soft shadow filtering, the reflection and foreground resolves and shared AO rays all use that location. The air grid keeps its own spacing.
 
+The four diffuse history samples around a projected point form a parallelogram. A horizontal step reverses the vertical shift and a vertical step reverses the horizontal shift. Reprojection chooses the two steps that enclose the point and computes bilinear weights along those edges. Choosing neighbours on a rectangular grid dropped bright samples partway through the Spetriniv lamp pan. At zero shift the same calculation gives ordinary bilinear weights.
+
 The wall behind the cranes also flickered when the ray origin fell behind its own triangle. At 387 metres with a near plane of 8 cm, one step in 24-bit depth spans about 11 cm in view space, already more than the old 8 cm ceiling. The sun and surface lighting passes take the larger of the usual offset and three depth steps projected onto the surface normal. The old offset still wins close to the camera and at grazing angles.
 
 A per-pixel sun ray already samples the solar disk. On a leaf or blade it filters the bilinear mask value over the projected pixel radius, keeping partial coverage at the cutout. Only the centre ray used for a whole lighting cell also integrates the spread of the disk and takes additional mask samples.

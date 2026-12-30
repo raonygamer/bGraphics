@@ -644,7 +644,14 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
     // otherwise switch a surface between two independent sample sequences.
     if (Trace.y && any(abs(screen - samplePixel(cell)) >= .12))
     {
-        const int2 corner = int2(floor(lattice));
+        // Each step flips the shift on the other axis. Find the surrounding
+        // four samples, then interpolate along their two slanted edges.
+        // Using the unshifted cell corners drops a neighbour mid-pan.
+        const float2 shift = sampleShift(cell);
+        const float2 delta = lattice - cell - shift;
+        const int2 side = select(delta + 2 * shift * abs(delta.yx) < 0, -1, 1);
+        const float determinant = side.x * side.y - 4 * shift.x * shift.y;
+        const float2 blend = saturate((side.yx * delta + 2 * shift * delta.yx) / determinant);
         // Compare each tap to the receiver plane in the previous view. On
         // sloping floors a one-cell offset can exceed the depth tolerance.
         const float3 oldNormal = mul(float4(normal, 0), OldView).xyz;
@@ -654,7 +661,8 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
         float second = 0, weight = 0;
         for (int i = 0; i < 4; ++i)
         {
-            const int2 q = corner + int2(i & 1, i >> 1);
+            const int2 index = int2(i & 1, i >> 1);
+            const int2 q = cell + index * side;
             if (any(q < 0) || any(q >= int2(Grid.xy)))
                 continue;
             const float4 prior = Previous.Load(int3(q, 0));
@@ -663,7 +671,7 @@ float4 reproject(float3 position, float3 ray, float depth, float3 normal, float 
             const float3 offset = view * (prior.w - old.z) + float3((samplePixel(q) - screen) * slope * prior.w, 0);
             if (abs(dot(oldNormal, offset)) > .012 + old.z * .003)
                 continue;
-            const float2 kernel = saturate(1 - abs(lattice - q - sampleShift(q)));
+            const float2 kernel = select(index == 0, 1 - blend, blend);
             const float w = kernel.x * kernel.y;
             const float4 sample = diffuseHistory(History.Load(int3(q, 0)));
             total += w * float4(sample.rgb, abs(sample.w));
