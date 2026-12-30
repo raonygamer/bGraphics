@@ -23,14 +23,29 @@ void main(int2 pixel : SV_DispatchThreadID)
     const float boundary = smoothstep(0.5, 2.0, length(difference));
 
     // Late particles have the depth and velocity of the world behind them.
-    // Compare against the footprint of the previous sample, including both
-    // jitter offsets. A thin edge can move within that footprint each frame.
+    // Project into the previous raster, including both sample offsets.
     const float2 uv = (pixel + 0.5 - Jitter() + PreviousFrameJitter()) / RenderSize() + surface;
     const float4 last = LastLuma.GatherRed(s_LinearClamp, uv);
     const float low = min(min(last.x, last.y), min(last.z, last.w));
     const float high = max(max(last.x, last.y), max(last.z, last.w));
     const float now = rw_current_luma[pixel];
-    const float change = abs(now - clamp(now, low, high));
-    const float reactive = FrameIndex() > 0 ? smoothstep(.035, .14, change) : 0;
+    // A blade or rail can miss all four old samples and cover the new
+    // centre. Reject history only if the two luminance ranges are disjoint.
+    // Most pixels overlap at the centre and need no additional reads.
+    float reactive = 0;
+    [branch]
+    if (FrameIndex() > 0 && max(now - high, low - now) > .035)
+    {
+        const int2 limit = RenderSize() - 1;
+        const float2 leftRight = float2(GetCurrentFrameLuma(max(pixel - int2(1, 0), 0)),
+                                        GetCurrentFrameLuma(min(pixel + int2(1, 0), limit)));
+        const float2 upDown = float2(GetCurrentFrameLuma(max(pixel - int2(0, 1), 0)),
+                                     GetCurrentFrameLuma(min(pixel + int2(0, 1), limit)));
+        const float2 lower = min(leftRight, upDown);
+        const float2 upper = max(leftRight, upDown);
+        const float change = max(min(now, min(lower.x, lower.y)) - high,
+                                 low - max(now, max(upper.x, upper.y)));
+        reactive = smoothstep(.035, .14, change);
+    }
     MotionBoundary[pixel] = max(boundary, reactive);
 }

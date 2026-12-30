@@ -3,7 +3,7 @@
 #include "Lighting.hlsli"
 
 Texture2D<float4> Previous : register(t4); // Distant radiance per unit opacity and endpoint.
-Texture2D<float4> History : register(t6); // Local lamp radiance and opacity.
+Texture2D<float4> History : register(t6); // Local lamp radiance and beam end.
 
 /// Catmull-Rom weights for the adjacent samples of a projected ray.
 /// Repeated linear interpolation would diffuse a beam on every turn.

@@ -18,6 +18,18 @@
     "steps": 60, "hold": 48, "average": 16
   },
   {
+    "name": "treneska-grass",
+    "scenario": { "level": 1, "unit": 3, "position": [-252.605, 10, -11.6659], "heading": -2.44, "pitch": -0.078, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.049, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "treneska-beam",
+    "scenario": { "level": 1, "unit": 3, "position": [-252.605, 10, -11.6659], "heading": -1.71042, "pitch": 0, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.049, 0]],
+    "steps": 60, "hold": 48, "average": 16
+  },
+  {
     "name": "veblensk-strafe",
     "scenario": { "level": 0, "unit": 1, "position": [-71.06, -3.64, 53.93], "heading": 0.6, "pitch": 0.0, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[-2, 0.2, 0, 0, 0], [2, 0.2, 0, 0, 0]],
@@ -77,6 +89,12 @@
     "scenario": { "level": 4, "unit": 5, "position": [-320.0751, 10.2027, -12.2102], "heading": -1.56621, "pitch": -0.10472, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
     "path": [[0, 0, 0, 0, 0], [0, 0, 0, 0.35, 0]],
     "steps": 60, "hold": 48, "average": 16
+  },
+  {
+    "name": "vratska-docks",
+    "scenario": { "level": 6, "unit": 1, "position": [109.59158, 7.7496, 217.3439], "heading": -2.6924951, "pitch": 0.013, "hud": false, "viewmodel": false, "enemies": false, "freeze": true },
+    "path": [[0, 0, 0, 0, 0], [0, 0, 0, -0.049, 0]],
+    "lead": 870, "steps": 60, "hold": 48, "average": 16
   },
   {
     "name": "vratska-fire",

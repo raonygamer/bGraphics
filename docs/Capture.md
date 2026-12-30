@@ -24,8 +24,8 @@ The files go to `captures/<name>` in the mod's data directory, one NumPy array p
 | `occlusion-filtered`, `occlusion-refined` | AO after the wavelet passes, and after the thin-surface pass |
 | `surface-direct` | Direct visibility when it has its own history |
 | `surface-filtered` | Surface signal applied to the world |
-| `air-filtered` | Local scattering in RGB and opacity in alpha. Add `air-distant.rgb * air-filtered.a` to reconstruct the cell integral. |
-| `air-distant` | Filtered sky and sun radiance per unit opacity |
+| `air-filtered` | Local scattering in RGB. From 0.27.45, alpha carries the far view depth from `air-span.y`. Earlier builds stored opacity there. |
+| `air-distant` | Filtered sky and sun radiance per unit opacity. Multiply RGB by `1 - exp(-extinction * rayLength)` before adding local scattering. Alpha holds the view depth of the endpoint. |
 | `air-background`, `air-composite` | Full-resolution colour immediately before and after the volume pass. In the scattering debug view only the composite is captured. |
 | `reflection-raw`, `reflection-hits` | Rough reflection signal, and mirror hits as three planes stacked vertically |
 | `scene` | World before the interface |

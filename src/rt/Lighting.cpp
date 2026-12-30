@@ -486,7 +486,7 @@ namespace graphics::rt
                 // the two images they just consumed, keeping the last resolve
                 // readable until it becomes next frame's trace destination.
                 const auto lastResolve = t.Next();
-                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Previous = &t.Light[lastResolve], .Signal = signal, .History = &t.Guide[lastResolve], .Output = &t.Guide[previousSample], .Second = &t.Light[previousSample] });
+                dispatch(Stage::FilterAir, { .Guides = &t.Guide[i], .Previous = &t.Light[lastResolve], .Signal = signal, .History = &t.Guide[lastResolve], .Moments = &t.BeamSpan, .Output = &t.Guide[previousSample], .Second = &t.Light[previousSample] });
                 Keep(pass, "air-filtered", t.Guide[previousSample]);
                 Keep(pass, "air-distant", t.Light[previousSample]);
             }

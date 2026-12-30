@@ -4,6 +4,7 @@
 
 Texture2D<float4> Guide : register(t3);
 Texture2D<float4> Signal : register(t5);
+Texture2D<float2> BeamSpan : register(t7);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Result : register(u0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Distant : register(u1);
 
@@ -15,10 +16,11 @@ Texture2D<float4> Signal : register(t5);
 // Diffuse illumination varies over the hemisphere. The disk and finite
 // lamps retain much narrower support. Reuse the tile across both axes.
 // Keep the RGBA16F guide packed in shared memory. Even with the halo
-// and both scratch arrays the workgroup uses less than 16 KiB.
+// and the lamp endpoints the workgroup uses 16,208 bytes.
 groupshared uint2 s_Sky[32 * 32];
 groupshared float4 s_Rows[32 * 8];
 groupshared float4 s_Lamps[14 * 14];
+groupshared float s_Ends[14 * 14];
 
 static const float s_Hemisphere[13] = { 1, 0.98361, 0.93602, 0.86178, 0.76762, 0.66151, 0.55154, 0.44489, 0.3472, 0.26215, 0.1915, 0.13534, 0.09254 };
 static const float s_Sun[6] = { 1, 0.90981, 0.68518, 0.42713, 0.22041, 0.09414 };
@@ -69,7 +71,10 @@ float3 filterLamps(int middle, int lamp, float depth, out bool changed)
     // visibility sample. Comparing that sample to its neighbours would
     // turn the sixteen interleaved visibility tests into sixteen edges.
     const bool accumulated = s_Lamps[lamp].w >= 2;
-    const float reference = lampReference(middle, lamp, depth);
+    const float end = s_Ends[lamp];
+    const float reserve = rcp(.05 + .025 * depth);
+    const float centre = dot(s_Lamps[lamp].rgb, s_Luminance);
+    const float reference = lerp(lampReference(middle, lamp, depth), centre, saturate((depth - end) * reserve));
     const float scale = rcp(.05 + .06 * depth);
     float4 lamps = 0;
     changed = false;
@@ -79,13 +84,19 @@ float3 filterLamps(int middle, int lamp, float depth, out bool changed)
         [unroll]
         for (int x = -3; x <= 3; ++x)
         {
-            const float error = (loadSky(middle + y * 32 + x).w - depth) * scale;
-            const float w = s_Source[abs(x)] * s_Source[abs(y)] / (1 + error * error);
-            const float4 tap = s_Lamps[lamp + y * 14 + x];
+            const int index = lamp + y * 14 + x;
+            const float other = loadSky(middle + y * 32 + x).w;
+            const float4 tap = s_Lamps[index];
             const float strength = dot(tap.rgb, s_Luminance);
             const float contrast = (strength - reference) / (.001 + .28 * (strength + reference));
             const float kernel = accumulated && tap.w >= 2 ? rcp(1 + contrast * contrast * contrast * contrast) : 1;
-            lamps += w * kernel * float4(tap.rgb, 1);
+            // A leaf and the sky behind it see the same beam when both
+            // segments end beyond the light. Keep all sixteen strata in
+            // that case, even when only one endpoint has a long history.
+            const float clear = saturate((min(depth, other) - max(end, s_Ends[index])) * reserve);
+            const float error = (other - depth) * scale;
+            const float w = s_Source[abs(x)] * s_Source[abs(y)] * lerp(kernel / (1 + error * error), 1., clear);
+            lamps += w * float4(tap.rgb, 1);
             changed = changed || tap.w < 0;
         }
     }
@@ -152,6 +163,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     {
         const int2 cell = clamp(base + int2(i % 14, i / 14) - 3, 0, int2(Grid.xy) - 1);
         s_Lamps[i] = Signal.Load(int3(cell, 0));
+        s_Ends[i] = BeamSpan.Load(int3(cell, 0)).y;
     }
     GroupMemoryBarrierWithGroupSync();
     for (uint row = index; row < 32 * 8; row += 64)
@@ -194,5 +206,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint i
     Distant[id.xy] = float4(source, depth);
     // Preserve lamp radiance directly. Subtracting the sky from a rounded
     // half-float total would feed its rounding error back on every turn.
-    Result[id.xy] = float4(localBeam, opacity);
+    // The resolve can identify complete segments without another texture
+    // read. It needs the start of the beam only where geometry cuts it.
+    Result[id.xy] = float4(localBeam, s_Ends[lamp]);
 }

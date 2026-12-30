@@ -83,9 +83,12 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     float weight = 0;
 #ifdef VOLUME
     const float attenuation = exp(-.5 * Air.y * z * length(viewRay(pixel)));
+    if (Air.x <= 0)
+        return Options.x == s_Scattering ? 0 : float4(0, 0, 0, attenuation);
     const float opacity = 1 - attenuation * attenuation;
     const float scale = rcp(.035 + .02 * z);
-    float4 lamps = 0;
+    float4 lamps = 0, complete = 0;
+    float agreement = 0;
 #else
     float foreground = 0;
     float shadowWeight = 0;
@@ -112,17 +115,25 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
         const float w = kernel.x * kernel.y / (1 + error * error);
         float overlap = 1;
         [branch]
-        if (depth > z && any(sample.rgb > 0))
+        if (sample.w > z && any(sample.rgb > 0))
         {
-            const float2 span = BeamSpan.Load(int3(cell, 0));
-            overlap = saturate((z - span.x) / max(span.y - span.x, .001));
+            const float start = BeamSpan.Load(int3(cell, 0)).x;
+            overlap = saturate((z - start) / max(sample.w - start, .001));
         }
         // Sky radiance is per unit opacity. A lamp can sit behind a
         // ledge even when the two endpoints are close in view depth.
         // Keep that narrower support independent of the sky weights.
         const float gap = max(0, abs(depth - z) * scale - .5);
-        const float local = kernel.x * kernel.y / (1 + gap * gap * gap * gap);
-        lamps += local * float4(overlap * sample.rgb, 1);
+        const float local = rcp(1 + gap * gap * gap * gap);
+        const float area = kernel.x * kernel.y;
+        const float4 beam = float4(overlap * sample.rgb, 1);
+        lamps += area * local * beam;
+        // Spread the same finite beam across distant silhouettes. A
+        // second lamp behind a ledge can illuminate only the longer ray,
+        // so let taps at the pixel's depth decide whether this is safe.
+        const float clear = smoothstep(0, 1, (min(depth, z) - sample.w) * scale);
+        complete += area * lerp(local, 1., clear) * beam;
+        agreement += area * local * clear;
         sum.rgb += w * (guide.rgb * opacity);
 #else
         // Compare the receiver to the guide plane. Depth alone rejects samples
@@ -174,7 +185,9 @@ float4 resolveLight(float2 pixel, float z, bool albedo, bool grass)
     // If a gap in the canopy misses every coarse endpoint, even the
     // closest match has tiny support. Normalize the integral by that
     // support, including light already gathered in front of the leaves.
-    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12) + lamps.rgb / max(lamps.w, 1e-12));
+    const float narrow = rcp(max(lamps.w, 1e-12));
+    const float3 beam = lerp(lamps.rgb * narrow, complete.rgb / max(complete.w, 1e-12), smoothstep(.05, .95, agreement * narrow));
+    const float3 radiance = max(0, sum.rgb / max(weight, 1e-12) + beam);
     if (Options.x == s_Scattering)
         return float4(sqrt(radiance), 0);
     // Surface shading uses a square-root transfer. Apply extinction in
